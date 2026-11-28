@@ -12,7 +12,7 @@ import { Check, ImagePlus, KeyRound, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PuzzleIcon } from "../components/icons/PuzzleIcon";
 import { Button, Input, PageHeader, Panel, PanelHeader } from "../components/ui";
-import { removeFromDock, showInDock, useDockPrefs } from "../lib/dockPrefs";
+import { FIXED_ON_DOCK, removeFromDock, showInDock, useDockPrefs } from "../lib/dockPrefs";
 import { SystemAppIcon, systemApps, useMenuSections } from "../components/pieces/systemApps";
 import markOnDark from "../assets/pom-mark-dark.png";
 import { useI18n } from "../i18n/provider";
@@ -308,7 +308,7 @@ function DockPreferences() {
           return (
             <li key={key}>
               <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-fg/5">
-                <input type="checkbox" checked={shown} onChange={() => (shown ? removeFromDock(key) : showInDock(key))} />
+                <input type="checkbox" checked={shown} disabled={key === FIXED_ON_DOCK} onChange={() => (shown ? removeFromDock(key) : showInDock(key))} />
                 <span className="scale-75">
                   <SystemAppIcon app={app} />
                 </span>

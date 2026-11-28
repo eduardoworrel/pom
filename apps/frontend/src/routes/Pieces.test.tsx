@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../i18n/provider";
 import { Pieces } from "./Pieces";
 import { PiecesProvider } from "../components/pieces/PiecesProvider";
-import { keepInDock } from "../lib/dockPrefs";
+import { keepInDock, removeFromDock } from "../lib/dockPrefs";
 import { BackgroundServicesWidget } from "../components/pieces/NotificationCenter";
 import { Dock } from "../components/pieces/Dock";
 import { ProfileProvider } from "../lib/profile";
@@ -434,6 +434,18 @@ describe("Services", () => {
     fireEvent.click(within(launcher).getByTestId("launcher-app-goose"));
     await waitFor(() => expect(mocks.openPlugin).toHaveBeenCalledWith("goose"));
     expect(screen.queryByTestId("pieces-launcher")).toBeNull();
+  });
+
+  it("lists the screens taken off the dock in the launcher, and never takes Pieces off", () => {
+    mocks.plugins = [];
+    mount("admin");
+    const dock = screen.getByTestId("services-dock");
+    act(() => removeFromDock("system:models"));
+    act(() => removeFromDock("system:pieces"));
+    expect(within(dock).getByTestId("dock-system-pieces")).toBeTruthy();
+    fireEvent.click(within(within(dock).getByTestId("dock-system-pieces")).getByRole("button"));
+    expect(within(screen.getByTestId("pieces-launcher")).getByTestId("launcher-screen-models")).toBeTruthy();
+    localStorage.clear();
   });
 
   it("says so when no plugin is installed", () => {

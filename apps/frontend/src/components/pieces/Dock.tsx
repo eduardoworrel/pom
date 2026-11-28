@@ -54,7 +54,10 @@ export function Dock() {
   const [launcher, setLauncher] = useState(false);
   const dockRef = useRef<HTMLUListElement>(null);
   // The POM screens the operator took off the dock stay off (Settings > Appearance brings them back).
-  const system = inOrder(systemApps(useMenuSections()).filter((app) => !hidden.has(`system:${app.key}`)), (app) => `system:${app.key}`, order);
+  const allSystem = systemApps(useMenuSections());
+  const system = inOrder(allSystem.filter((app) => !hidden.has(`system:${app.key}`)), (app) => `system:${app.key}`, order);
+  // The screens taken off the dock stay reachable from the launcher.
+  const offDock = allSystem.filter((app) => hidden.has(`system:${app.key}`));
   // The network Chat lives in Networks: its unread messages (and the lobby's,
   // for an admin) are a red count on that icon, like the phone menu's.
   const unread = useChatUnread().total;
@@ -123,7 +126,7 @@ export function Dock() {
         data-testid={`dock-system-${app.key}`}
         onContextMenu={(event) => {
           event.preventDefault();
-          setMenu({ key: `system:${app.key}`, x: event.clientX, y: event.clientY });
+          if (app.to !== PIECES_ROUTE) setMenu({ key: `system:${app.key}`, x: event.clientX, y: event.clientY });
         }}
         {...reorder(`system:${app.key}`)}
         className={clsx("group relative flex flex-col items-center gap-0.5", dragKey === `system:${app.key}` && "opacity-40")}
@@ -274,7 +277,15 @@ export function Dock() {
           {closable.map(tile)}
         </ul>
       </section>
-      {launcher && <Launcher onClose={() => setLauncher(false)} />}
+      {launcher && (
+        <Launcher
+          screens={offDock}
+          onOpenScreen={(app) =>
+            app.to === PIECES_ROUTE ? pieces.goTo(PIECES_ROUTE) : openApp(`system:${app.key}`, t(app.labelKey), app.to, <SystemAppIcon app={app} />)
+          }
+          onClose={() => setLauncher(false)}
+        />
+      )}
       {menu && (
         <div
           role="menu"

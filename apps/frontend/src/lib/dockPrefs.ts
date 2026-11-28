@@ -44,7 +44,11 @@ export function keepInDock(codes: string[], beforeKey: string | null) {
   writeDockOrder(at < 0 ? [...order, ...keys] : [...order.slice(0, at), ...keys, ...order.slice(at)]);
 }
 
+/** Pieces opens the launcher, the way back to everything else: it never leaves the dock. */
+export const FIXED_ON_DOCK = "system:pieces";
+
 export function removeFromDock(key: string) {
+  if (key === FIXED_ON_DOCK) return;
   if (key.startsWith("plugin:")) writeList(KEPT_KEY, readList(KEPT_KEY).filter((code) => `plugin:${code}` !== key));
   else writeList(HIDDEN_KEY, [...new Set([...readList(HIDDEN_KEY), key])]);
 }
@@ -55,7 +59,7 @@ export function showInDock(key: string) {
 
 /** The dock's state, read again on every change. */
 export function useDockPrefs(): { hidden: ReadonlySet<string>; kept: ReadonlySet<string>; order: string[]; setOrder: (order: string[]) => void } {
-  const read = useCallback(() => ({ hidden: new Set(readList(HIDDEN_KEY)), kept: new Set(readList(KEPT_KEY)), order: readDockOrder() }), []);
+  const read = useCallback(() => ({ hidden: new Set(readList(HIDDEN_KEY).filter((key) => key !== FIXED_ON_DOCK)), kept: new Set(readList(KEPT_KEY)), order: readDockOrder() }), []);
   const [state, setState] = useState(read);
   useEffect(() => {
     const reload = () => setState(read());
