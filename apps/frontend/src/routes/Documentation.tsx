@@ -593,7 +593,7 @@ export function Documentation() {
         className={clsx(
           // Translucent in a dock window, like a macOS sidebar (the frame is see-through).
           "w-full shrink-0 flex-col border-r border-line sm:flex sm:w-[16.5rem]",
-          isWindowFrame() ? "bg-white/[0.08]" : "bg-surface",
+          isWindowFrame() ? "bg-surface/75" : "bg-surface",
           mobileReaderOpen ? "hidden" : "flex",
         )}
       >

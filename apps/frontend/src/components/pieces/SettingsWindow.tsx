@@ -43,7 +43,7 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
     .sort((a, b) => b.to.length - a.to.length)[0];
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col sm:flex-row">
-      <nav aria-label={app.labelKey ? t(app.labelKey) : undefined} className="hidden w-56 shrink-0 overflow-y-auto border-r border-white/10 bg-white/[0.08] px-2 pb-3 pt-11 sm:block">
+      <nav aria-label={app.labelKey ? t(app.labelKey) : undefined} className="hidden w-56 shrink-0 overflow-y-auto border-r border-white/10 bg-surface/65 px-2 pb-3 pt-11 sm:block">
         {app.panes.map((pane) => (
           <div key={pane.labelKey || "pages"} className="mb-4">
             {pane.labelKey && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{t(pane.labelKey)}</p>}
