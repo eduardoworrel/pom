@@ -17,6 +17,9 @@ import { isWindowFrame, windowApp } from "../../lib/windowFrame";
 import { useActiveApp } from "../../lib/activeApp";
 import { isInApp, useMenuSections, usePluginApp, useSettingsApp } from "./systemApps";
 
+/** The screens drawn over the wallpaper with one tint (`App.tsx` uses it in full screen too). */
+export const SEE_THROUGH: ReadonlySet<string> = new Set(["/", "/chat", "/deploy"]);
+
 export function SettingsWindow({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
@@ -40,8 +43,8 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
     // desktop through (the window frame is transparent, `index.css`).
     // Documentation draws its own translucent side list and opaque reader.
     if (pathname === "/documentation") return <>{children}</>;
-    // The Chat and the Dashboard are see-through too, tinted enough to read.
-    const tint = pathname === "/chat" || pathname === "/" ? "bg-ink/80" : "bg-ink";
+    // The Chat, the Dashboard and Deploy are see-through too, tinted enough to read.
+    const tint = SEE_THROUGH.has(pathname) ? "bg-ink/80" : "bg-ink";
     return isWindowFrame() ? <div className={clsx("flex h-full min-h-0 flex-col", tint)}>{children}</div> : <>{children}</>;
   }
   const leaves = app.panes.flatMap((pane) => pane.leaves);

@@ -22,7 +22,7 @@ import { DeployTabs } from "./components/DeployTabs";
 import { ShellWallpaper } from "./components/pieces/WallpaperView";
 import { isWindowFrame } from "./lib/windowFrame";
 import { PiecesProvider } from "./components/pieces/PiecesProvider";
-import { SettingsWindow } from "./components/pieces/SettingsWindow";
+import { SEE_THROUGH, SettingsWindow } from "./components/pieces/SettingsWindow";
 import { WindowLeadInset } from "./components/pieces/WindowLeadInset";
 import { PluginLoading } from "./components/PluginLoading";
 import { PluginBridge, PluginContextBridge } from "./components/PluginBridge";
@@ -842,7 +842,7 @@ export default function App() {
               isChat || isFullBleed ? "min-h-0 flex-1 overflow-hidden" : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain",
               location.pathname !== "/pieces" && "pt-8",
               // A screen over the wallpaper: the Chat lets more of it through.
-              piecesEnabled && location.pathname !== "/pieces" && (isChat || location.pathname === "/" ? "bg-ink/80" : "bg-ink/90"),
+              piecesEnabled && location.pathname !== "/pieces" && (SEE_THROUGH.has(location.pathname) ? "bg-ink/80" : "bg-ink/90"),
             )}
           >
             <RouteContent />

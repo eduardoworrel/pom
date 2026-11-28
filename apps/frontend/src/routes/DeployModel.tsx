@@ -1443,7 +1443,7 @@ export function DeployModel() {
   return (
     <>
       <section
-        className="-mx-1 flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-line bg-ink/80 shadow-[0_20px_70px_rgba(0,0,0,0.18)]"
+        className="-mx-1 flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-line shadow-[0_20px_70px_rgba(0,0,0,0.18)]"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
