@@ -18,6 +18,7 @@ import { PluginScreen } from "./components/PluginScreen";
 import { LogsTabs } from "./components/LogsTabs";
 import { Dock } from "./components/pieces/Dock";
 import { WindowLayer, WindowsProvider } from "./components/pieces/windows";
+import { ShellWallpaper } from "./components/pieces/WallpaperView";
 import { isWindowFrame } from "./lib/windowFrame";
 import { PiecesProvider } from "./components/pieces/PiecesProvider";
 import { SettingsWindow } from "./components/pieces/SettingsWindow";
@@ -826,6 +827,9 @@ export default function App() {
           {/* The windows open over the screen, below the top bar: a layer over
               the whole column put their title bars under it. */}
           <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* The wallpaper behind every screen, as behind the windows: Pieces
+              draws its own, the others are tinted over this one. */}
+          {piecesEnabled && location.pathname !== "/pieces" && <ShellWallpaper />}
           {/* In full screen mode, Settings and a plugin with several pages list
               them on the side, as in their windows. */}
           <SettingsWindow>
@@ -833,8 +837,11 @@ export default function App() {
               through it; every other screen starts below the bar. */}
           <main
             className={clsx(
+              "relative",
               isChat || isFullBleed ? "min-h-0 flex-1 overflow-hidden" : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain",
               location.pathname !== "/pieces" && "pt-8",
+              // A screen over the wallpaper: the Chat lets more of it through.
+              piecesEnabled && location.pathname !== "/pieces" && (isChat ? "bg-ink/80" : "bg-ink/90"),
             )}
           >
             <RouteContent />

@@ -15,8 +15,7 @@ import { Layers, Settings2 } from "lucide-react";
 import clsx from "clsx";
 import { useRef, useState } from "react";
 import { Empty } from "../components/ui";
-import { PuzzleBackdrop } from "../components/PuzzleBackdrop";
-import { NetworkBackdrop } from "../components/NetworkBackdrop";
+import { WallpaperView } from "../components/pieces/WallpaperView";
 import { AppIcon } from "../components/pieces/shared";
 import { usePieces } from "../components/pieces/PiecesProvider";
 import { useI18n } from "../i18n/provider";
@@ -244,32 +243,7 @@ export function Pieces() {
       )}
       {/* The wallpaper chosen on Settings > Appearance (kept on the node), or
           the night sky and the POM pieces, behind everything. */}
-      {!wallpaper.ready ? null : wallpaper.url ? (
-        <>
-          <div
-            data-testid="pieces-wallpaper"
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-cover bg-center"
-            style={{ backgroundImage: `url("${wallpaper.url}")` }}
-          />
-          {wallpaper.credit && (
-            // Unsplash asks that its photos name their author.
-            <a
-              href={wallpaper.credit.photoUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="absolute bottom-2 left-3 z-20 rounded bg-black/40 px-2 py-0.5 text-[0.65rem] text-white/80 backdrop-blur hover:text-white"
-            >
-              {t("appearance.photoBy", { name: wallpaper.credit.author })} · Unsplash
-            </a>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_10%,#1a1035_0%,#0a0718_55%,#05030c_100%)]" />
-          {wallpaper.choice.kind === "default" && wallpaper.choice.animation === "network" ? <NetworkBackdrop /> : <PuzzleBackdrop />}
-        </>
-      )}
+      <WallpaperView wallpaper={wallpaper} credit />
       {plugins.length === 0 ? (
         <div className="relative z-10 flex h-full items-center justify-center">
           <Empty icon={<Layers size={18} />} title={t("backgroundServices.empty")} />

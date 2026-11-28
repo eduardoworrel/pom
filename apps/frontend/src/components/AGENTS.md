@@ -241,6 +241,10 @@ Per-file list:
   `data-dragging` makes every iframe yield the pointer. A minimized window
   stays mounted. Without the provider (tests) the dock navigates instead) and
   `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
+- `pieces/WallpaperView.tsx` - the chosen wallpaper drawn to fill its parent
+  (Pieces' desk, with the Unsplash credit) and `ShellWallpaper`, the shell's
+  copy behind every other screen in full screen mode, where `App.tsx` tints
+  the screen over it (`bg-ink/90`, the Chat `bg-ink/80`).
 - `NetworkBackdrop.tsx` - the second POM animation for the Pieces desktop
   (`{kind: "default", animation: "network"}`): the Chat's POM mark in the
   middle with pulsing rings, machines as drifting nodes on a grid and requests
