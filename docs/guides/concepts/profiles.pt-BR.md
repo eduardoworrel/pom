@@ -20,7 +20,7 @@ O principal da rede, provado pela cadeia de confiança. Faz tudo: configuraçõe
 ### Admin secundário (promovido)
 Um admin que o principal promoveu, com a concessão assinada na cadeia de confiança. Implanta e desimplanta modelos, vê logs e telemetria, aprova ou recusa admissões e remove workers e visitantes. Configurações, chaves e mudanças de admins continuam com o principal.
 ### Worker
-Uma máquina admitida para processar: recebe fatias e serve a faixa de camadas que lhe cabe, mostra o modelo e a carga locais e pode sair da rede quando quiser. Um worker é **delegado** ou **não delegado**: delegado, os admins da rede podem baixar modelos e instalar, ativar, configurar e remover plugins nele a partir do próprio painel, para que um admin opere a rede inteira de uma tela só; não delegado, só o próprio operador faz isso.
+Uma máquina admitida para processar: recebe fatias e serve a faixa de camadas que lhe cabe, mostra o modelo e a carga locais e pode sair da rede quando quiser. Um worker é **delegado** ou **não delegado**: delegado, os admins da rede podem baixar modelos, enviar arquivos sem pedir, e instalar, ativar, configurar e remover plugins nele a partir do próprio painel, para que um admin opere a rede inteira de uma tela só; não delegado, só o próprio operador faz isso.
 ### Visitante
 Uma vista reduzida para conversar com os modelos pelo próprio nó: Chat, documentação, a própria chave de API e o Chat da rede quando a rede o abre. Nunca guarda nem serve um modelo.
 :::

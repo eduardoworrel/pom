@@ -246,7 +246,9 @@ session gate; another node goes through `caller_may_ask` (`gateway/state.rs`).
   `LocalOnly` (refused to every node, an admin included, `local_operator_only`);
   a delegated one opens its whole plugin surface (`/api/ui/plugins*`,
   `/api/ui/plugin-catalog*` - installing, activating licenses, configuring,
-  updating, removing) to any admin of the chain (`AnyAdmin`). Nothing else of
+  updating, removing) to any admin of the chain (`AnyAdmin`), and accepts a
+  file transfer offer an admin signed without its operator's click
+  (`transfer.rs::accepts_for_admin`). Nothing else of
   the operator's opens. An admin node and a visitor ignore the flag: an admin's
   downloads stay `AnyAdmin` and its plugins `LocalOnly`. The flag is announced
   as `admin/delegated-v1` and shown in `/api/ui/node`, for the screens only;

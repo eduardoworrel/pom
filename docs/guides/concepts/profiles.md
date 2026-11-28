@@ -20,7 +20,7 @@ The network's principal, proven by the trust chain. Does everything: settings, k
 ### Secondary admin (promoted)
 An admin the principal promoted, with the grant signed in the trust chain. Deploys and undeploys models, sees logs and telemetry, approves or declines admissions and removes workers and visitors. Settings, keys and admin changes stay with the principal.
 ### Worker
-A machine admitted to process: it receives slices and serves its layer range, shows the local model and load, and can leave the network whenever it wants. A worker is **delegated** or **not delegated**: delegated, the network's admins may download models and install, activate, configure and remove plugins on it from their own dashboard, so one admin can run the whole network from one screen; not delegated, only its own operator does that.
+A machine admitted to process: it receives slices and serves its layer range, shows the local model and load, and can leave the network whenever it wants. A worker is **delegated** or **not delegated**: delegated, the network's admins may download models, send it files without asking, and install, activate, configure and remove plugins on it from their own dashboard, so one admin can run the whole network from one screen; not delegated, only its own operator does that.
 ### Visitor
 A reduced view for talking to the models through its own node: Chat, documentation, its own API key and the Network Chat when the network opens it. It never holds or serves a model.
 :::
