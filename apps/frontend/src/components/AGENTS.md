@@ -154,7 +154,9 @@ Per-file list:
 - `PluginClusterDialog.tsx` - one plugin on the cluster, opened from a plugin
   card's Cluster button: a row per machine (`lib/pluginCluster.ts`) with its
   version and its next step (install, update to, activate license), a
-  checkbox, Select all and "Apply to N machines"; each machine runs on its own
+  checkbox, Select all, "Apply to N machines" and, behind a confirmation,
+  "Uninstall from N machines" (or a row's trash button; the same
+  `/api/ui/plugins/:code/deactivate` the card uses, `uninstallFromMachine`); each machine runs on its own
   with its running/done/failed state and Try again. A license key field shows
   for a licensed plugin and is never saved. Workers that did not delegate are
   listed greyed. Tests in `PluginClusterDialog.test.tsx`.

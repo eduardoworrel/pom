@@ -126,6 +126,11 @@ export function useMachinesPlugins(machines: ClusterMachine[], enabled: boolean)
   return new Map(live.map((machine, index) => [machine.nodeId ?? "self", results[index]]));
 }
 
+/** Uninstalls `code` from one machine, whatever installed it (license, GitHub or a local build). */
+export async function uninstallFromMachine(machine: ClusterMachine, code: string): Promise<void> {
+  await api.post(withPluginTarget(`/api/ui/plugins/${encodeURIComponent(code)}/deactivate`, machine.nodeId));
+}
+
 /** Carries out one machine's action. `licenseKey` is needed by `activate-license`. */
 export async function runMachineAction(
   machine: ClusterMachine,

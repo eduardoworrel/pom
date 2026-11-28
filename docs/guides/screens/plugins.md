@@ -38,7 +38,7 @@ Free plugins install with one click. A paid plugin opens the purchase page in yo
 ### Keeping them current
 **Check for updates** asks every installed plugin and PoM itself at once, and lists what is newer. PoM installs last, because it restarts the node.
 ### The cluster
-Install and the other card buttons act on this machine. On an admin, when workers have delegated their management, each plugin card also gets **Cluster** and a line saying on how many machines it is installed. Cluster opens a window with the version on every machine and the step it can take - install, update to the newest version for that machine, or activate the license - one machine at a time or several checked at once. Workers that did not delegate are listed greyed: their operator manages their plugins.
+Install and the other card buttons act on this machine. On an admin, when workers have delegated their management, each plugin card also gets **Cluster** and a line saying on how many machines it is installed. Cluster opens a window with the version on every machine and the step it can take - install, update to the newest version for that machine, or activate the license - and uninstall it, one machine at a time or several checked at once. Workers that did not delegate are listed greyed: their operator manages their plugins.
 :::
 
 :::note Develop your plugin

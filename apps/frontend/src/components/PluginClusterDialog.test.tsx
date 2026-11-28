@@ -61,9 +61,9 @@ describe("PluginClusterDialog", () => {
     expect(screen.getByText("Not delegated: its operator manages its plugins")).toBeTruthy();
     // The greyed worker cannot be checked; this machine has nothing to do.
     expect((screen.getByLabelText("Select own-box") as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Select admin-01") as HTMLInputElement).disabled).toBe(true);
 
-    fireEvent.click(screen.getByText("Select all"));
+    fireEvent.click(screen.getByLabelText("Select gpu-box"));
+    fireEvent.click(screen.getByLabelText("Select rack-3"));
     fireEvent.click(screen.getByTestId("plugin-cluster-apply"));
     await waitFor(() => {
       expect(mocks.post).toHaveBeenCalledWith("/api/ui/plugins/github-repositories/r1/install?node_id=gpu", { release_id: "rel2" });
@@ -71,5 +71,21 @@ describe("PluginClusterDialog", () => {
       expect(mocks.post).toHaveBeenCalledWith("/api/ui/plugins/github-repositories/r1/install?node_id=rack", { release_id: "rel2" });
     });
     expect(mocks.post.mock.calls.some(([path]) => !String(path).includes("node_id="))).toBe(false);
+  });
+
+  it("uninstalls from the checked machines behind a confirmation", async () => {
+    mount();
+    await screen.findByText("Installed: 1.1.0");
+    // An installed, current machine is selectable for uninstalling.
+    fireEvent.click(screen.getByLabelText("Select admin-01"));
+    fireEvent.click(screen.getByLabelText("Select gpu-box"));
+    fireEvent.click(screen.getByTestId("plugin-cluster-uninstall"));
+    expect(mocks.post).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Uninstall" }));
+    await waitFor(() => {
+      expect(mocks.post).toHaveBeenCalledWith("/api/ui/plugins/x/deactivate");
+      expect(mocks.post).toHaveBeenCalledWith("/api/ui/plugins/x/deactivate?node_id=gpu");
+    });
+    expect(mocks.post).toHaveBeenCalledTimes(2);
   });
 });

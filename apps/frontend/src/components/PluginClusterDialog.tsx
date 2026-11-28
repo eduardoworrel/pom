@@ -1,19 +1,20 @@
-import { CheckCircle2, Download, RefreshCw, RotateCcw, XCircle } from "lucide-react";
+import { CheckCircle2, Download, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "../i18n/provider";
 import {
   machinePlugin,
   runMachineAction,
+  uninstallFromMachine,
   type ClusterMachine,
   type MachinePlugin,
   useMachinesPlugins,
 } from "../lib/pluginCluster";
-import { Modal } from "./Confirm";
+import { Confirm, Modal } from "./Confirm";
 import { Badge, Button, Input } from "./ui";
 
 type Ready = Extract<MachinePlugin, { kind: "ready" }>;
-type Run = { state: "running" } | { state: "done" } | { state: "failed"; message: string };
+type Run = { state: "running" } | { state: "done" } | { state: "failed"; message: string; uninstall: boolean };
 /** Failures this screen raises itself, worded; anything else is the node's text. */
 const KNOWN_ERRORS = ["no_compatible_release", "license_key_required", "license_does_not_grant_plugin"];
 
@@ -48,6 +49,8 @@ export function PluginClusterDialog({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const [licenseKey, setLicenseKey] = useState("");
+  // The machines a confirmed uninstall will remove the plugin from.
+  const [removing, setRemoving] = useState<ClusterMachine[] | null>(null);
 
   const keyOf = (machine: ClusterMachine) => machine.nodeId ?? "self";
   const stateOf = (machine: ClusterMachine): MachinePlugin => {
@@ -58,21 +61,27 @@ export function PluginClusterDialog({
     }
     return machinePlugin(code, repositoryUrl, requiresLicense, result.data.statuses, result.data.repositories);
   };
-  const actionable = machines.filter((machine) => {
+  const idle = (machine: ClusterMachine) => !machine.withheld && runs[keyOf(machine)]?.state !== "running";
+  const ready = (machine: ClusterMachine) => {
     const state = stateOf(machine);
-    return !machine.withheld && state.kind === "ready" && state.action !== null && runs[keyOf(machine)]?.state !== "running";
-  });
+    return state.kind === "ready" ? state : null;
+  };
+  const actionable = machines.filter((machine) => idle(machine) && ready(machine)?.action != null);
+  const installed = machines.filter((machine) => idle(machine) && ready(machine)?.version != null);
+  const selectable = machines.filter((machine) => actionable.includes(machine) || installed.includes(machine));
   const chosen = actionable.filter((machine) => selected.has(keyOf(machine)));
+  const chosenInstalled = installed.filter((machine) => selected.has(keyOf(machine)));
   const needsKey = chosen.some((machine) => (stateOf(machine) as Ready).action?.type === "activate-license");
 
-  async function run(targets: ClusterMachine[]) {
+  async function run(targets: ClusterMachine[], uninstall = false) {
     await Promise.all(targets.map(async (machine) => {
       const state = stateOf(machine);
-      if (state.kind !== "ready" || !state.action) return;
+      if (state.kind !== "ready" || (uninstall ? !state.version : !state.action)) return;
       const key = keyOf(machine);
       setRuns((current) => ({ ...current, [key]: { state: "running" } }));
       try {
-        await runMachineAction(machine, code, state.action, licenseKey);
+        if (uninstall) await uninstallFromMachine(machine, code);
+        else await runMachineAction(machine, code, state.action!, licenseKey);
         setRuns((current) => ({ ...current, [key]: { state: "done" } }));
         setSelected((current) => {
           const next = new Set(current);
@@ -81,7 +90,7 @@ export function PluginClusterDialog({
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        setRuns((current) => ({ ...current, [key]: { state: "failed", message: KNOWN_ERRORS.includes(message) ? t(`plugins.cluster.error.${message}`) : message } }));
+        setRuns((current) => ({ ...current, [key]: { state: "failed", uninstall, message: KNOWN_ERRORS.includes(message) ? t(`plugins.cluster.error.${message}`) : message } }));
       }
       await queryClient.invalidateQueries({ queryKey: ["cluster-plugins", key] });
     }));
@@ -119,6 +128,15 @@ export function PluginClusterDialog({
         <>
           <Button variant="ghost" onClick={onClose}>{t("plugins.cluster.close")}</Button>
           <Button
+            variant="danger"
+            data-testid="plugin-cluster-uninstall"
+            disabled={chosenInstalled.length === 0}
+            icon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => setRemoving(chosenInstalled)}
+          >
+            {t("plugins.cluster.uninstallSelected", { count: chosenInstalled.length })}
+          </Button>
+          <Button
             variant="primary"
             data-testid="plugin-cluster-apply"
             disabled={chosen.length === 0 || (needsKey && !licenseKey.trim())}
@@ -136,8 +154,8 @@ export function PluginClusterDialog({
           <Button
             size="sm"
             variant="ghost"
-            disabled={actionable.length === 0}
-            onClick={() => setSelected(new Set(actionable.map(keyOf)))}
+            disabled={selectable.length === 0}
+            onClick={() => setSelected(new Set(selectable.map(keyOf)))}
           >
             {t("plugins.cluster.selectAll")}
           </Button>
@@ -156,7 +174,7 @@ export function PluginClusterDialog({
             const state = machine.withheld ? null : stateOf(machine);
             const runState = runs[key];
             const action = state?.kind === "ready" ? state.action : null;
-            const canAct = !!action && runState?.state !== "running";
+            const canAct = selectable.includes(machine);
             return (
               <li key={key} data-testid={`plugin-cluster-row-${key}`} className={`flex flex-wrap items-center gap-3 px-3 py-2.5 ${machine.withheld ? "opacity-60" : ""}`}>
                 <input
@@ -189,16 +207,27 @@ export function PluginClusterDialog({
                 )}
                 {runState?.state === "done" && <CheckCircle2 aria-label={t("plugins.cluster.done")} className="h-4 w-4 text-aqua" />}
                 {runState?.state === "failed" && <XCircle aria-hidden="true" className="h-4 w-4 text-rose" />}
+                {state?.kind === "ready" && state.version && runState?.state !== "running" && (
+                  <button
+                    type="button"
+                    aria-label={t("plugins.cluster.uninstallFrom", { name: machine.name })}
+                    title={t("plugins.cluster.uninstallFrom", { name: machine.name })}
+                    onClick={() => setRemoving([machine])}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-line/40 hover:text-rose"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
                 {action && (
                   <Button
                     size="sm"
                     variant="outline"
                     loading={runState?.state === "running"}
                     disabled={action.type === "activate-license" && !licenseKey.trim()}
-                    icon={runState?.state === "failed" ? <RotateCcw className="h-3 w-3" /> : <Download className="h-3 w-3" />}
+                    icon={runState?.state === "failed" && !runState.uninstall ? <RotateCcw className="h-3 w-3" /> : <Download className="h-3 w-3" />}
                     onClick={() => void run([machine])}
                   >
-                    {runState?.state === "failed" ? t("plugins.cluster.retry") : actionLabel(action)}
+                    {runState?.state === "failed" && !runState.uninstall ? t("plugins.cluster.retry") : actionLabel(action)}
                   </Button>
                 )}
               </li>
@@ -219,6 +248,19 @@ export function PluginClusterDialog({
           </label>
         )}
       </div>
+      <Confirm
+        open={removing !== null}
+        title={t("plugins.cluster.uninstallConfirmTitle", { name, count: removing?.length ?? 0 })}
+        description={t("plugins.cluster.uninstallConfirmDescription", { machines: (removing ?? []).map((machine) => machine.name).join(", ") })}
+        confirmLabel={t("plugins.cluster.uninstall")}
+        tone="danger"
+        onConfirm={() => {
+          const targets = removing ?? [];
+          setRemoving(null);
+          void run(targets, true);
+        }}
+        onCancel={() => setRemoving(null)}
+      />
     </Modal>
   );
 }
