@@ -680,7 +680,8 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
   );
 
   if (variant === "center") {
-    if (!open) return null;
+    // Nothing to show: no card at all in the Notification Center.
+    if (!open || !hasItems) return null;
     return (
       <section data-testid="center-notifications" className="pom-widget overflow-hidden">
         {content}
