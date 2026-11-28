@@ -16,6 +16,7 @@ import clsx from "clsx";
 import { useRef, useState } from "react";
 import { Empty } from "../components/ui";
 import { PuzzleBackdrop } from "../components/PuzzleBackdrop";
+import { NetworkBackdrop } from "../components/NetworkBackdrop";
 import { AppIcon } from "../components/pieces/shared";
 import { usePieces } from "../components/pieces/PiecesProvider";
 import { useI18n } from "../i18n/provider";
@@ -266,7 +267,7 @@ export function Pieces() {
       ) : (
         <>
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_10%,#1a1035_0%,#0a0718_55%,#05030c_100%)]" />
-          <PuzzleBackdrop />
+          {wallpaper.choice.kind === "default" && wallpaper.choice.animation === "network" ? <NetworkBackdrop /> : <PuzzleBackdrop />}
         </>
       )}
       {plugins.length === 0 ? (

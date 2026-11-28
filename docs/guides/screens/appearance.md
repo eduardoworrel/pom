@@ -19,6 +19,9 @@ Add one or more images from your computer (PNG, JPEG, WebP, GIF or AVIF, up to 2
 ### Dock
 The POM screens shown on the dock. Right click an icon or drag it off the dock to remove it; check it here to bring it back. Apps dragged from the Pieces desktop onto the dock stay there, closed, where you dropped them.
 
+### The network animation
+A second POM animation: the POM mark in the middle, the machines as glowing nodes and the requests running between them.
+
 ### Unsplash photos
 Free photos from Unsplash, by category: nature, space, mountains, ocean, city, abstract, forest and minimal. Unsplash asks each person for a free Access Key: create an app at unsplash.com/developers and paste its Access Key here once. The photo you pick names its author on the desktop, as Unsplash asks.
 

@@ -3765,6 +3765,7 @@ appearance.wallpaper,Pieces wallpaper,Papel de parede do Pieces
 appearance.wallpaperDetail,"The desktop behind your apps, kept on this machine: every browser that opens it sees the same one.","A área de trabalho atrás dos seus apps, guardada nesta máquina: todo navegador que abri-la vê a mesma."
 appearance.defaultTitle,POM,POM
 appearance.default,The POM puzzle animation,A animação do quebra-cabeça do POM
+appearance.network,The POM network at work,A rede do POM trabalhando
 appearance.ownTitle,Your images,Suas imagens
 appearance.addImages,Add images,Adicionar imagens
 appearance.ownEmpty,No images yet. Add one or more from this computer.,Nenhuma imagem ainda. Adicione uma ou mais deste computador.

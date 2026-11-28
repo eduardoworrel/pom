@@ -14,6 +14,7 @@ import { PuzzleIcon } from "../components/icons/PuzzleIcon";
 import { Button, Input, PageHeader, Panel, PanelHeader } from "../components/ui";
 import { removeFromDock, showInDock, useDockPrefs } from "../lib/dockPrefs";
 import { SystemAppIcon, systemApps, useMenuSections } from "../components/pieces/systemApps";
+import markOnDark from "../assets/pom-mark-dark.png";
 import { useI18n } from "../i18n/provider";
 import { useToast } from "../lib/toast";
 import {
@@ -131,9 +132,17 @@ export function Appearance() {
           <section>
             <h3 className="mb-2 text-sm font-semibold text-fg">{t("appearance.defaultTitle")}</h3>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Tile selected={choice.kind === "default"} label={t("appearance.default")} onClick={() => choose({ kind: "default" })}>
+              <Tile selected={choice.kind === "default" && !choice.animation} label={t("appearance.default")} onClick={() => choose({ kind: "default" })}>
                 <span className="flex h-full w-full items-center justify-center bg-[radial-gradient(120%_90%_at_50%_10%,#1a1035_0%,#0a0718_55%,#05030c_100%)] text-white">
                   <PuzzleIcon size={34} />
+                </span>
+              </Tile>
+              <Tile selected={choice.kind === "default" && choice.animation === "network"} label={t("appearance.network")} onClick={() => choose({ kind: "default", animation: "network" })}>
+                <span className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_50%,#140b2e_0%,#090616_60%,#030209_100%)]">
+                  <img src={markOnDark} alt="" className="relative h-10 w-auto opacity-90" />
+                  <span className="absolute inset-3 rounded-full border border-iris/30" />
+                  <span className="absolute left-3 top-4 h-1.5 w-1.5 rounded-full bg-aqua shadow-[0_0_8px] shadow-aqua" />
+                  <span className="absolute bottom-4 right-5 h-1.5 w-1.5 rounded-full bg-iris shadow-[0_0_8px] shadow-iris" />
                 </span>
               </Tile>
             </div>

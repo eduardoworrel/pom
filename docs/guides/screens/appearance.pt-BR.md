@@ -19,6 +19,9 @@ Adicione uma ou mais imagens do seu computador (PNG, JPEG, WebP, GIF ou AVIF, at
 ### Dock
 As telas do POM mostradas no dock. Clique com o botão direito num ícone ou arraste-o para fora do dock para removê-lo; marque aqui para trazê-lo de volta. Apps arrastados do desktop do Pieces para o dock ficam lá, fechados, onde você os soltou.
 
+### A animação da rede
+Uma segunda animação do POM: a marca do POM no centro, as máquinas como pontos brilhantes e as requisições correndo entre elas.
+
 ### Fotos do Unsplash
 Fotos gratuitas do Unsplash, por categoria: natureza, espaço, montanhas, oceano, cidade, abstrato, floresta e minimalista. O Unsplash pede a cada pessoa uma chave de acesso gratuita: crie um app em unsplash.com/developers e cole a chave de acesso aqui uma vez. A foto escolhida mostra o nome do autor na área de trabalho, como o Unsplash pede.
 

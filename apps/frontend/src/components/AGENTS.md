@@ -241,6 +241,10 @@ Per-file list:
   `data-dragging` makes every iframe yield the pointer. A minimized window
   stays mounted. Without the provider (tests) the dock navigates instead) and
   `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
+- `NetworkBackdrop.tsx` - the second POM animation for the Pieces desktop
+  (`{kind: "default", animation: "network"}`): the Chat's POM mark in the
+  middle with pulsing rings, machines as drifting nodes on a grid and requests
+  running along the links to it as packets; one still frame under reduced motion.
 - `PuzzleBackdrop.tsx` - the Pieces desktop's background (and, with `loop`, `PluginLoading`'s): the site's hero
   animation (four glowing particle pieces drift in, spiral, lock, light runs
   along the seams, then they drift apart) on a canvas that fills its parent,

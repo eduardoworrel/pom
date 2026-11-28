@@ -12,7 +12,8 @@ import { api, postRaw, requestBlob } from "./api";
 import { storageKey } from "./brand";
 
 export type WallpaperChoice =
-  | { kind: "default" }
+  /** A POM animation: the puzzle (no `animation`) or the network at work (`"network"`). */
+  | { kind: "default"; animation?: "network" }
   | { kind: "unsplash"; url: string; thumb: string; author: string; authorUrl: string; photoUrl: string }
   | { kind: "own"; id: string }
   /** A random photo of a category, changed on every load (`every_minutes: 0`) or every so many minutes. */
