@@ -28,6 +28,7 @@
  * Address: `?tab=`, `?guide=` and `?doc=` - every page is a shareable link.
  */
 import clsx from "clsx";
+import { isWindowFrame } from "../lib/windowFrame";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, BookOpen, ChevronRight, FileText, Layers, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -590,7 +591,9 @@ export function Documentation() {
       */}
       <nav
         className={clsx(
-          "w-full shrink-0 flex-col border-r border-line bg-surface sm:flex sm:w-[16.5rem]",
+          // Translucent in a dock window, like a macOS sidebar (the frame is see-through).
+          "w-full shrink-0 flex-col border-r border-line sm:flex sm:w-[16.5rem]",
+          isWindowFrame() ? "bg-white/[0.08]" : "bg-surface",
           mobileReaderOpen ? "hidden" : "flex",
         )}
       >
@@ -808,7 +811,7 @@ export function Documentation() {
         ref={readerRef}
         data-testid="docs-reader"
         className={clsx(
-          "min-w-0 flex-1 overflow-y-auto sm:block",
+          "min-w-0 flex-1 overflow-y-auto bg-ink sm:block",
           mobileReaderOpen ? "block" : "hidden",
         )}
       >

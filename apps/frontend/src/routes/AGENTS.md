@@ -464,6 +464,8 @@ while the node does not answer.
   `import.meta.glob` + the manifest - no node route, so it renders on any
   machine serving `dist/`, even one that never had the repo.
   Three decisions that are not cosmetic:
+  - **In a dock window its side list is translucent** (`isWindowFrame`), like
+    the Settings window's, and the reader stays opaque.
   - **The screen is full-bleed** (`App.tsx` lists `/documentation` alongside `/`
     in `isFullBleed`) and owns its scrolling: the nav column and the reader
     scroll independently, each a flex child with `min-h-0`. Without that

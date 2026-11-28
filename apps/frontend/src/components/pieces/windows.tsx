@@ -408,7 +408,7 @@ function Window({ window: w }: { window: AppWindow }) {
       onPointerDownCapture={() => windows.focus(w.key)}
       style={w.maximized ? { zIndex: w.z } : { left: w.x, top: w.y, width: w.width, height: w.height, zIndex: w.z }}
       className={clsx(
-        "pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border bg-ink/25 shadow-[0_24px_70px_rgb(0_0_0/0.55)] backdrop-blur-2xl backdrop-saturate-150",
+        "pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border bg-ink/15 shadow-[0_24px_70px_rgb(0_0_0/0.55)] backdrop-blur-2xl backdrop-brightness-125 backdrop-saturate-150",
         // Zoomed, it fills the layer down to the dock's band.
         w.maximized ? "inset-2 bottom-[84px]" : "",
         focused ? "border-white/20" : "border-white/10",
