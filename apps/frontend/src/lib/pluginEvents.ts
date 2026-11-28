@@ -312,7 +312,18 @@ export async function runPluginCommand(command: unknown): Promise<NotificationRe
     if (outcome !== "delivered") return fail(outcome);
     return respond(code, { request_id: requestId, kind, action: "delivered" });
   }
-  if (!executor) return fail("host_unavailable");
+  if (!executor) {
+    // A plugin screen in a dock window (an iframe of this panel) has no
+    // executor of its own: the shell's runs the command - its bell, dialog
+    // and toasts - and the answer is published here, where the plugin listens.
+    const shell = parentRunner();
+    if (!shell) return fail("host_unavailable");
+    try {
+      return respond(code || "*", await shell(command));
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error));
+    }
+  }
   if (!code || !executor.isPlugin(code)) return fail("plugin_unknown");
   try {
     if (value.type === "notification.notify") {
@@ -331,6 +342,24 @@ export async function runPluginCommand(command: unknown): Promise<NotificationRe
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));
   }
+}
+
+type Runner = (command: unknown) => Promise<NotificationResponse>;
+const RUNNER = "__pomRunPluginCommand";
+
+/** The shell's command runner, seen from a dock window's frame (same origin). */
+function parentRunner(): Runner | null {
+  try {
+    if (typeof window === "undefined" || window.parent === window) return null;
+    return ((window.parent as unknown as Record<string, unknown>)[RUNNER] as Runner | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// The top window offers its runner to the frames of its dock windows.
+if (typeof window !== "undefined" && window.parent === window) {
+  (window as unknown as Record<string, unknown>)[RUNNER] = runPluginCommand;
 }
 
 /** Channels without the SDK: `CustomEvent` on the `window` and same-origin `postMessage`. */

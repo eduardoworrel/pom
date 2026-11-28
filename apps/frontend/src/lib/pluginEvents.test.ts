@@ -90,6 +90,19 @@ describe("pom-plugin-events/v1", () => {
     expect(responses.map((event) => event.payload.action)).toEqual(["cancelled", "delivered"]);
   });
 
+  it("hands a dock window's command to the shell's runner and answers in the window", async () => {
+    const shell = vi.fn().mockResolvedValue({ request_id: "r1", kind: "notify", action: "delivered" });
+    const parent = Object.getOwnPropertyDescriptor(window, "parent");
+    Object.defineProperty(window, "parent", { configurable: true, value: { __pomRunPluginCommand: shell } });
+    try {
+      const command = { protocol: PLUGIN_EVENTS_PROTOCOL, id: "r1", type: "notification.notify", plugin_code: "base", payload: { title: "x" } };
+      await expect(runPluginCommand(command)).resolves.toMatchObject({ action: "delivered" });
+      expect(shell).toHaveBeenCalledWith(command);
+    } finally {
+      if (parent) Object.defineProperty(window, "parent", parent);
+    }
+  });
+
   it("refuses unknown plugins, bad protocols and invalid requests without calling the host", async () => {
     const host = executor();
     await expect(runPluginCommand({ protocol: "other", type: "notification.notify", plugin_code: "base", payload: { title: "x" } }))

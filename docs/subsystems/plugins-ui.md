@@ -930,7 +930,11 @@ through
 `CustomEvent("pom:plugin-request", {detail: {protocol, id, type, plugin_code, payload}})`
 and same-origin `postMessage`. `runPluginCommand` validates protocol, active
 plugin and payload, and always answers with a `notification.response`
-addressed to the plugin:
+addressed to the plugin. A plugin screen in a dock window runs in an iframe
+of the panel with no executor of its own: its commands go to the top
+window's runner (`window.__pomRunPluginCommand`, same origin), so the bell,
+dialogs and toasts are the shell's, and the answer is published in the
+window where the plugin listens:
 
 | Command | Payload | Result |
 |---|---|---|
