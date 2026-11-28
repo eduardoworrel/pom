@@ -234,7 +234,25 @@ session gate; another node goes through `caller_may_ask` (`gateway/state.rs`).
   download (`POST /api/ui/model-provider/downloads...`) and
   `/api/ui/models/rescan` take an admin's signature, not a worker's
   (`node_to_node_scope`): a worker downloads for itself, only an admin makes
-  another machine download. Reading the downloads stays `ServingMember`.
+  another machine download - and on a worker only when it delegated its
+  management (below). Reading the downloads stays `ServingMember`.
+- **Admin delegation.** A worker is delegated or not
+  (`Config.admin_delegated`): its operator picks it when asking to join (the
+  admission request carries it, so the admins see it before deciding) and may
+  give or withdraw it on My Machine at any time
+  (`POST /api/ui/network/admin-delegation`, `LocalOnly`). The worker enforces
+  it in its own gate (`node_to_node_scope` with `RemoteManagement`): a worker
+  that did not delegate takes a remote download start/cancel/retry/dismiss as
+  `LocalOnly` (refused to every node, an admin included, `local_operator_only`);
+  a delegated one opens its whole plugin surface (`/api/ui/plugins*`,
+  `/api/ui/plugin-catalog*` - installing, activating licenses, configuring,
+  updating, removing) to any admin of the chain (`AnyAdmin`). Nothing else of
+  the operator's opens. An admin node and a visitor ignore the flag: an admin's
+  downloads stay `AnyAdmin` and its plugins `LocalOnly`. The flag is announced
+  as `admin/delegated-v1` and shown in `/api/ui/node`, for the screens only;
+  the admission record keeps what the worker said when it asked. A file saved
+  before the flag existed reads as not delegated, so such a worker stops
+  taking remote downloads until its operator delegates (release note).
 - A forwarded `POST /api/ui/leave` (removing another machine) needs an admin's
   signature, and the principal's when the machine leaving is an admin.
 - **The administrative UI** uses an in-memory session with an `HttpOnly`,

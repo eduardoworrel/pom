@@ -37,6 +37,8 @@ Plugins gratuitos instalam com um clique. Um plugin pago abre a página de compr
 **Adicionar do GitHub** recebe o endereço de um repositório público e instala a versão mais nova compatível com esta máquina. Um plugin de fora da equipe do PoM pede uma confirmação antes: o código dele não foi revisado.
 ### Mantendo em dia
 **Verificar atualizações** consulta todos os plugins instalados e o próprio PoM de uma vez, e lista o que há de mais novo. O PoM é instalado por último, porque reinicia o nó.
+### Outra máquina
+Num admin, quando há workers que delegaram o gerenciamento, um seletor **Máquina** no topo gerencia um deles em vez desta máquina: os plugins instalados, licenças, configurações, repositórios e atualizações. As telas do próprio plugin continuam abrindo naquela máquina.
 :::
 
 :::note Desenvolva seu plugin

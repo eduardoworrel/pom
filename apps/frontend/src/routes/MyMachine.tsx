@@ -45,6 +45,7 @@ export function MyMachine() {
   // unavailable - the panel stays out then, as the relay card does.
   const [transport, setTransport] = useState<TransportView | null>(null);
   const [transportSaving, setTransportSaving] = useState(false);
+  const [delegationSaving, setDelegationSaving] = useState(false);
 
   // Load once: re-syncing on every poll would fight the operator's typing.
   useEffect(() => {
@@ -106,6 +107,20 @@ export function MyMachine() {
       toast.fromError(t("network.addrSaveFailed"), e);
     } finally {
       setAddrSaving(false);
+    }
+  }
+
+  // The operator gives or withdraws admin delegation; the worker enforces it.
+  async function saveDelegation(adminDelegated: boolean) {
+    setDelegationSaving(true);
+    try {
+      await api.post("/api/ui/network/admin-delegation", { admin_delegated: adminDelegated });
+      toast.success(t(adminDelegated ? "myMachine.delegationGiven" : "myMachine.delegationWithdrawn"));
+      invalidate();
+    } catch (e) {
+      toast.fromError(t("myMachine.delegationSaveFailed"), e);
+    } finally {
+      setDelegationSaving(false);
     }
   }
 
@@ -195,6 +210,26 @@ export function MyMachine() {
             </dl>
           )}
         </Panel>
+
+        {node.data?.profile === "worker" && (
+          <Panel data-testid="admin-delegation">
+            <PanelHeader
+              title={t("myMachine.delegationTitle")}
+              subtitle={t(node.data.admin_delegated ? "myMachine.delegationOn" : "myMachine.delegationOff")}
+              actions={
+                <Button
+                  variant={node.data.admin_delegated ? "ghost" : "primary"}
+                  loading={delegationSaving}
+                  data-testid="admin-delegation-toggle"
+                  onClick={() => void saveDelegation(!node.data?.admin_delegated)}
+                >
+                  {t(node.data.admin_delegated ? "myMachine.delegationWithdraw" : "myMachine.delegationGive")}
+                </Button>
+              }
+            />
+            <p className="px-5 pb-4 text-xs leading-relaxed text-muted">{t("myMachine.delegationDetail")}</p>
+          </Panel>
+        )}
 
         <Panel>
           <PanelHeader

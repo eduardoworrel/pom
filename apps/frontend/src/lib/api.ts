@@ -11,6 +11,7 @@
  * administrative surface; it is kept in memory for this browser tab.
  */
 
+import { withPluginTarget } from "./pluginTarget";
 import { getActiveLocale } from "../i18n/locales";
 import { storageKey } from "./brand";
 import { modelSearchPath, type ModelSearchPathOptions } from "./modelProvider";
@@ -230,9 +231,11 @@ export interface RequestOptions {
 }
 
 export async function request<T>(
-  path: string,
+  requestedPath: string,
   { method = "GET", body, auth = true, signal }: RequestOptions = {},
 ): Promise<T> {
+  // The Plugins screen may manage a delegated worker (`pluginTarget`).
+  const path = withPluginTarget(requestedPath);
   const inference = isInferencePath(path);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const headers: Record<string, string> = {};

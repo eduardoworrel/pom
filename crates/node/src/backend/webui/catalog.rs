@@ -20,6 +20,9 @@ pub struct NodeInfo {
     /// A worker admitted as a validator (`Config.validator`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub validator: bool,
+    /// A worker whose operator delegated its management to the admins
+    /// (`Config.admin_delegated`).
+    pub admin_delegated: bool,
     /// Human-facing network name shown by the leave action in the main menu.
     pub network_name: String,
     /// This node is the principal of the network it is in: its own network,
@@ -290,6 +293,7 @@ pub(super) async fn node_info(
         pom_dev_mode: crate::pom_dev_mode_enabled(),
         profile,
         validator: state.network.is_validator(),
+        admin_delegated: state.network.is_admin_delegated(),
         network_name,
         own_network: state.admin_trust.document().primary.pubkey
             == state.authority_principal.pubkey,
@@ -1873,6 +1877,51 @@ pub(super) async fn save_node_name(
     info!("machine name updated from the interface: {hostname}");
 
     Json(json!({ "node_name": node_name, "hostname": hostname })).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SaveAdminDelegationRequest {
+    admin_delegated: bool,
+}
+
+/// `POST /api/ui/network/admin-delegation` - this worker's operator gives or
+/// withdraws admin delegation (`Config.admin_delegated`). Saved, applied to
+/// this node's gate at once and announced with the next gossip, so the
+/// admins' screens follow. Only a worker is ever delegated.
+pub(super) async fn save_admin_delegation(
+    _auth: ConnectionAuth,
+    State(state): State<GatewayState>,
+    Json(req): Json<SaveAdminDelegationRequest>,
+) -> Response {
+    {
+        let mut cfg = state.auth.write().await;
+        if req.admin_delegated && cfg.profile != crate::profile::NodeProfile::Worker {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "only a worker delegates its management to the admins",
+                    "reason": "not_a_worker",
+                })),
+            )
+                .into_response();
+        }
+        let previous = cfg.admin_delegated;
+        cfg.admin_delegated = req.admin_delegated;
+        if let Err(e) = cfg.save() {
+            cfg.admin_delegated = previous;
+            return bad_request(format!("could not write pom.json: {e}"));
+        }
+    }
+    state.network.set_admin_delegated(req.admin_delegated);
+    info!(
+        "admin delegation {} from the interface",
+        if req.admin_delegated {
+            "given"
+        } else {
+            "withdrawn"
+        }
+    );
+    Json(json!({ "admin_delegated": req.admin_delegated })).into_response()
 }
 
 /// The relay options of this machine and what it does with them.

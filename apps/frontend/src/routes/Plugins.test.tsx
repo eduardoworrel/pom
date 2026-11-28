@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { LocaleProvider } from "../i18n/provider";
 import { PAGE_SIZE, Plugins } from "./Plugins";
 import { ApiError } from "../lib/api";
+import { pluginTarget, setPluginTarget } from "../lib/pluginTarget";
 
 function pluginStatus(code: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -126,6 +127,7 @@ const mocks = vi.hoisted(() => ({
     data: { system: { os: "linux", arch: "x86_64" } },
   },
   catalogQueries: [] as unknown[],
+  cluster: { data: undefined as { peers: unknown[] } | undefined },
 }));
 
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => mocks.queryClient }));
@@ -148,6 +150,7 @@ vi.mock("../lib/queries", () => ({
   },
   usePublicPlugin: () => ({ data: null, isLoading: false }),
   useNode: () => mocks.node,
+  useCluster: () => mocks.cluster,
 }));
 vi.mock("../lib/pluginPurchase", () => ({ navigateToPluginPurchase: mocks.navigateToPluginPurchase, navigateToPluginContact: mocks.navigateToPluginContact }));
 
@@ -187,10 +190,36 @@ describe("Plugins", () => {
     mocks.catalog.refetch.mockReset();
     mocks.catalogQueries.length = 0;
     mocks.node.data = { system: { os: "linux", arch: "x86_64" } };
+    mocks.cluster.data = undefined;
+    setPluginTarget(null);
     mocks.navigateToPluginPurchase.mockReset();
     mocks.navigateToPluginContact.mockReset();
     mocks.queryClient.invalidateQueries.mockReset();
     localStorage.clear();
+  });
+
+  it("lets an admin pick a worker that delegated its management, and only such a worker", () => {
+    mocks.node.data = { profile: "admin", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    const worker = (node_id: string, hostname: string, admin_delegated: boolean) => ({
+      node_id,
+      short_id: node_id.slice(0, 12),
+      is_self: false,
+      node: { profile: "worker", hostname, admin_delegated, system: { os: "linux", arch: "aarch64" } },
+    });
+    mocks.cluster.data = { peers: [worker("w-delegated", "gpu-box", true), worker("w-self", "own-box", false)] };
+    renderPage("en");
+    const picker = screen.getByTestId("plugins-machine") as HTMLSelectElement;
+    const labels = Array.from(picker.options).map((option) => option.textContent);
+    expect(labels).toEqual(["This machine", "gpu-box (delegated)"]);
+    fireEvent.change(picker, { target: { value: "w-delegated" } });
+    expect(pluginTarget()).toBe("w-delegated");
+  });
+
+  it("shows no machine picker without a delegated worker or to a worker", () => {
+    mocks.node.data = { profile: "worker", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    mocks.cluster.data = { peers: [{ node_id: "w", short_id: "w", is_self: false, node: { profile: "worker", admin_delegated: true } }] };
+    renderPage("en");
+    expect(screen.queryByTestId("plugins-machine")).toBeNull();
   });
 
   it("has no Services tab any more: the apps moved to Pieces", () => {

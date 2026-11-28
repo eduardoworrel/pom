@@ -1546,7 +1546,8 @@ authorizes the signature by its own route policy (`ServingMember`: an admin,
 or an attested worker; never a visitor) and downloads with its own Hugging
 Face token into its own models folder: only the call crosses, never a file.
 From another node the writes take an admin's signature (`node_to_node_scope`,
-see `security-model.md`). The start body also takes `extra_files`, other files
+see `security-model.md`), and a worker that did not delegate its management
+refuses them to every node (`local_operator_only`). The start body also takes `extra_files`, other files
 of the same repository (split parts, a projector, an MTP draft) started as
 their own rows; the answer adds `extra_download_ids`, `skipped` (already
 installed or downloading) and `failed` (`{ filename, code }`).
@@ -2128,3 +2129,32 @@ production equivalent is `--no-discovery`.
 None open in this file. (The `/admin/transfer-offers` stub now returns the real
 offers, and the `/api/ui` read GETs are behind the administrative surface
 boundary.)
+
+## Admin delegation
+
+A worker that delegated its management (`Config.admin_delegated`,
+`security-model.md`) lets the admins download models and manage its plugins
+from their own dashboard.
+
+- **`POST /api/ui/network/admin-delegation`** - `LocalOnly`. Body
+  `{ admin_delegated: bool }`; answers `{ admin_delegated }`. Saved to the
+  config, applied to the gate at once and announced as `admin/delegated-v1`
+  with the next gossip. Only a worker delegates: `true` on another profile is
+  409 `not_a_worker`. `GET /api/ui/node` carries `admin_delegated`.
+- **Joining.** `POST /api/ui/network-chat/lobby/admission` takes
+  `admin_delegated` (ignored for a visitor); the lobby request
+  (`LobbyRequest::Admission`) and the principal's `AdmissionRecord` carry it,
+  so the admission lists show it before an admin decides. Joining writes this
+  machine's own choice to its config, never what the grant says. Older nodes
+  send none: not delegated.
+- **Plugin calls to another machine.** Any `/api/ui/plugins*` or
+  `/api/ui/plugin-catalog*` call with `?node_id=<another member>` is forwarded
+  by this node to that machine, signed by itself, after this node's own gate
+  let its operator through (`remote_management::forward_layer`), and the answer
+  comes back unchanged (404 `node_not_found`, 502 `node_unreachable`,
+  `{ error: { code, message } }`). A plugin's own interface (`/proxy`,
+  `/assets/`, `/api/ui/plugins/events`, `/api/ui/plugins/ui`) is never
+  forwarded, and a call another node signed is never forwarded again. The
+  worker decides: delegated, an admin's signature passes (`AnyAdmin`);
+  otherwise `local_operator_only`.
+

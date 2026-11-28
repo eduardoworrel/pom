@@ -262,6 +262,19 @@ relative path (`api.ts`) and the browser never learns a peer's address.
 - `speculation.ts` - the single speculation choice (`none`/`mtp`/`lookup`) over
   `mtp_enabled` + `speculative_decoding_enabled`, and `MTP_MIN_PROBABILITY`
   (0.75, the node's default), written when MTP is chosen.
+- `adminDelegation.ts` - admin delegation as the screens read it, from each
+  peer's `node.admin_delegated`: `adminMayManage` (this node, an admin, or a
+  delegated worker), `withholdsManagement` (a worker known not to delegate:
+  DeployModel hides "Download here" there), `delegatedWorkers` (the Plugins
+  screen's targets) and `delegationLabel` (the "Delegated" / "Not delegated"
+  tag on admission records). The worker enforces it; these only avoid
+  offering what it would refuse.
+- `pluginTarget.ts` - which machine the Plugins screen manages: `null` is this
+  node, a `node_id` a delegated worker. `api.ts::request` adds `?node_id=` to
+  the plugin management calls (`withPluginTarget`; never a plugin's screens,
+  assets, events, RPC or lifecycle) and the node forwards them
+  (`remote_management`). The plugin queries key on the target; the screen
+  resets it when it unmounts.
 - `pluginCatalog.ts` - reads the public plugin catalog through this node
   (`/api/ui/plugin-catalog`, `api.ts`), so the page never leaves its own origin
   and the store's CORS policy does not matter; `fetchPublicPluginCatalog` takes an

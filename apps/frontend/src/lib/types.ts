@@ -479,6 +479,8 @@ export interface NodeInfo {
   pom_dev_mode: boolean;
   /** A worker admitted as a validator: it re-runs sampled work, serves no model. */
   validator?: boolean;
+  /** A worker whose operator delegated its management to the admins. */
+  admin_delegated?: boolean;
   /** The name the operator gave this machine; `null` means the system hostname. */
   node_name: string | null;
   /** Address pinned by the operator. `null` when nothing was pinned. */
@@ -696,6 +698,8 @@ export interface LobbyExchange {
     standing?: boolean;
     /** When declined: the Unix second from which this machine may ask again. */
     retry_at?: number | null;
+    /** This machine asked to join with its management delegated to the admins. */
+    admin_delegated?: boolean;
   } | null;
 }
 

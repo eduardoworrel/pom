@@ -62,6 +62,7 @@ import {
 } from "lucide-react";
 import { LayerRangeSlider, rangeBounds } from "../components/LayerRangeSlider";
 import { api, ApiError } from "../lib/api";
+import { withholdsManagement } from "../lib/adminDelegation";
 import { useCacheTypes, useCluster, useClusterCatalog, useInvalidate, useJobs, useNetworkRtt, useNode, useSidecarLinks } from "../lib/queries";
 import type { SidecarPick } from "../components/SidecarPicker";
 import { recallDeploy, rememberDeploy, usableSelection } from "../lib/deployMemory";
@@ -1620,9 +1621,11 @@ export function DeployModel() {
                       );
                       const lacksModel = !wholeModel.holders.includes(nodeId);
                       if (!lacksModel && sidecars.length === 0) return null;
+                      // Hidden only on a worker known not to delegate: it would refuse.
+                      const mayDownload = !withholdsManagement(liveCluster.data?.peers.find((peer) => peer.node_id === nodeId));
                       return (
                         <>
-                          {lacksModel && <ModelPresence nodeId={nodeId} machine={labelOf(nodeId)} model={wholeModel} />}
+                          {lacksModel && <ModelPresence nodeId={nodeId} machine={labelOf(nodeId)} model={wholeModel} mayDownload={mayDownload} />}
                           {sidecars.map((copy) => {
                             const source = fileSourceOn(cluster.data?.peers, copy.source_node_id, copy.name);
                             const what = t(copy.kind === "mtp" ? "deployStudio.lacksMtp" : "deployStudio.lacksMmproj", { name: copy.name });
@@ -1631,6 +1634,7 @@ export function DeployModel() {
                                 key={`${copy.kind}:${copy.name}`}
                                 nodeId={nodeId}
                                 machine={labelOf(nodeId)}
+                                mayDownload={mayDownload}
                                 source={source}
                                 missing={`${what} ${t(source ? "deployStudio.lacksFileDownload" : "deployStudio.lacksFilePlace")}`}
                               />

@@ -8,7 +8,9 @@ import { PlatformIcon } from "../components/PlatformIcon";
 import { useUpdatesCheck } from "../components/UpdatesCheck";
 import { compatibleReleases, sameVersion } from "../lib/pluginReleases";
 import { ApiError, api } from "../lib/api";
-import { keys, useDevelopmentPluginSources, useGithubRepositories, useNode, usePlugins, usePublicPlugin, usePublicPluginCatalog } from "../lib/queries";
+import { adminMayManage, delegatedWorkers } from "../lib/adminDelegation";
+import { setPluginTarget, usePluginTarget } from "../lib/pluginTarget";
+import { keys, useCluster, useDevelopmentPluginSources, useGithubRepositories, useNode, usePlugins, usePublicPlugin, usePublicPluginCatalog } from "../lib/queries";
 import { useSearchParams } from "react-router-dom";
 import type { DevelopmentPluginError, DevelopmentPluginRebuildResult, DevelopmentPluginSource, GithubRepository, GithubRepositoryRelease, PluginPreferences, PluginPreferencesSchema, PluginStatus } from "../lib/types";
 import { releaseForTarget, supportedPlatforms, type PublicPluginCatalogEntry } from "../lib/pluginCatalog";
@@ -867,9 +869,23 @@ export function Plugins() {
   const catalog = usePublicPluginCatalog();
   const githubRepositories = useGithubRepositories();
   const node = useNode();
+  // An admin manages the plugins of a worker that delegated its management,
+  // from here: the calls go through this node to it (`pluginTarget`).
+  const cluster = useCluster();
+  const isAdmin = node.data?.profile === "admin";
+  const managedWorkers = isAdmin && !readOnly ? delegatedWorkers(cluster.data?.peers) : [];
+  const pluginTarget = usePluginTarget();
+  const targetPeer = pluginTarget ? cluster.data?.peers.find((peer) => peer.node_id === pluginTarget) ?? null : null;
+  // Leaving the screen gives the plugin calls back to this machine; a target
+  // that withdrew its delegation (or left) is dropped too.
+  useEffect(() => () => setPluginTarget(null), []);
+  useEffect(() => {
+    if (pluginTarget && cluster.data && !adminMayManage(targetPeer)) setPluginTarget(null);
+  }, [pluginTarget, cluster.data, targetPeer]);
+  const targetNode = pluginTarget ? targetPeer?.node ?? null : node.data ?? null;
   // Local development builds install on this machine only, so every profile
   // gets them; `pom_dev_mode` is what turns them on.
-  const developmentEnabled = node.data?.pom_dev_mode === true;
+  const developmentEnabled = targetNode?.pom_dev_mode === true;
   const developmentSources = useDevelopmentPluginSources(developmentEnabled);
   // `?tab=` picks a tab (old links); Services moved to Pieces.
   const [searchParams] = useSearchParams();
@@ -1140,8 +1156,8 @@ export function Plugins() {
     </nav>
   );
   const licenseStatusAvailable = !plugins.isLoading && !plugins.isError && plugins.data !== undefined;
-  const targetOs = node.data?.system.os ?? null;
-  const targetArch = node.data?.system.arch ?? null;
+  const targetOs = targetNode?.system.os ?? null;
+  const targetArch = targetNode?.system.arch ?? null;
   const deactivateCard = deactivateTarget ? cardFor(deactivateTarget) : undefined;
   const deactivateName = deactivateCard?.entry?.display_name ?? deactivateCard?.repository?.manifest.display_name ?? deactivateTarget ?? "";
   const uninstallingPublicPlugin = deactivateCard?.status?.public_install === true;
@@ -1274,15 +1290,33 @@ export function Plugins() {
       <FullBleedHeader
         title={t("plugins.title")}
         subtitle={readOnly ? t("demo.readOnly") : t("plugins.subtitle")}
-        actions={readOnly || tab !== "catalog" ? undefined : (
-          <Button
+        actions={readOnly ? undefined : (
+          <div className="flex flex-wrap items-center gap-2">
+          {managedWorkers.length > 0 && (
+            <Select
+              compact
+              aria-label={t("plugins.machine")}
+              data-testid="plugins-machine"
+              value={pluginTarget ?? ""}
+              onChange={(event) => setPluginTarget(event.target.value || null)}
+            >
+              <option value="">{t("plugins.machineSelf")}</option>
+              {managedWorkers.map((peer) => (
+                <option key={peer.node_id} value={peer.node_id}>
+                  {t("plugins.machineDelegated", { name: peer.node?.hostname || peer.short_id })}
+                </option>
+              ))}
+            </Select>
+          )}
+          {tab === "catalog" && <Button
             variant="outline"
             loading={updatesCheck.checking}
             icon={<RefreshCw className="h-3.5 w-3.5" />}
             onClick={() => void updatesCheck.run()}
           >
             {t("plugins.updatesCheck")}
-          </Button>
+          </Button>}
+          </div>
         )}
       />
       {!readOnly && <Tabs

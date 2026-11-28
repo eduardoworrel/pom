@@ -247,7 +247,10 @@ breaks the whole product.
   of the trust chain, routes of a serving node take a worker, and the
   connection key alone opens none of them - every member holds it. A machine's
   own operator routes (API keys, plugins, its name, networks, logs) are reached
-  by no other node at all. **The trust chain names the admins only**: a worker's
+  by no other node at all - except that a worker whose operator **delegated**
+  its management (`Config.admin_delegated`, picked when joining, changed on My
+  Machine) lets any admin download models and manage its plugins; a worker
+  that did not delegate refuses even an admin's download. **The trust chain names the admins only**: a worker's
   or a visitor's role travels in the roster - the admission list the admins
   hold, and its entries signed as vouches that reach every node
   (`AdminTrust::vouched_role`) - checked against the chain alone, so admitting

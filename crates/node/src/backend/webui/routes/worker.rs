@@ -26,6 +26,10 @@ pub(super) fn routes() -> Router<GatewayState> {
         )
         .route("/api/ui/network/node-name", post(save_node_name))
         .route(
+            "/api/ui/network/admin-delegation",
+            post(save_admin_delegation),
+        )
+        .route(
             "/api/ui/network/transport",
             get(get_transport).post(save_transport),
         )

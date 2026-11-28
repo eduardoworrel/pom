@@ -816,7 +816,9 @@ Per-file list:
   member or candidate, the principal's refusal codes as sentences, and the
   hardware card the network sees. On a configured node its side panel also
   requests admission (`POST <endpoint>/admission` with the role, limited to
-  the network's `accepted_enrollments`), shows the request's state and, once
+  the network's `accepted_enrollments`; a worker must pick delegated or not
+  delegated first, sent as `admin_delegated`, and asking again keeps what the
+  pending request said), shows the request's state and, once
   approved, joins behind a confirmation (`admissionsApi.join`). A `standing`
   approval - the machine was admitted to that network before - is not an
   answer to anything: the panel says it already holds the credentials and its
@@ -1012,7 +1014,8 @@ Key logic carriers:
   capture); the two range inputs under it serve the keyboard and screen
   readers only.
 - `ModelPresence.tsx` - `FilePresence` is the generic card foot for a file a machine lacks (`source`, `missing`
-  text); `ModelPresence` wraps it for the model, and the studio uses it for each `mmproj`/`mtp` entry of
+  text; `mayDownload={false}` on a worker that did not delegate its management hides **Download here**
+  and says why); `ModelPresence` wraps it for the model, and the studio uses it for each `mmproj`/`mtp` entry of
   `DeployPlan.copies` aimed at that machine, with the source from `fileSourceOn` (`lib/wholeModels.ts`).
   The foot of a machine card (`DeployNetworkCanvas` `cardFooter`) when the
   machine lacks the selected whole model: its running download from `useMachineDownloads`, or

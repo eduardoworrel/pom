@@ -37,6 +37,8 @@ Free plugins install with one click. A paid plugin opens the purchase page in yo
 **Add from GitHub** takes the address of a public repository and installs its newest release compatible with this machine. A plugin outside the PoM team asks for a confirmation first: its code was not reviewed.
 ### Keeping them current
 **Check for updates** asks every installed plugin and PoM itself at once, and lists what is newer. PoM installs last, because it restarts the node.
+### Another machine
+On an admin, when workers have delegated their management, a **Machine** picker at the top manages one of them instead of this machine: its installed plugins, licenses, settings, repositories and updates. Its own plugin screens still open on that machine.
 :::
 
 :::note Develop your plugin

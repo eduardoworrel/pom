@@ -86,6 +86,8 @@ mod db;
 mod decisions;
 #[path = "backend/delegation.rs"]
 mod delegation;
+#[path = "backend/remote_management.rs"]
+mod remote_management;
 #[path = "backend/deploy/mod.rs"]
 mod deploy;
 #[path = "models/deployment.rs"]
@@ -1209,6 +1211,7 @@ fn blank_config(gateway_port: u16, p2p_port: u16) -> config::Config {
     use crate::config::Config;
     Config {
         validator: false,
+        admin_delegated: false,
         // A new machine starts with iroh on: the hub line hides workers, but a
         // fresh network still reaches NAT-hidden visitors through relays
         // (spec 2026-11-15).

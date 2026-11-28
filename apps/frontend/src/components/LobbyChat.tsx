@@ -84,6 +84,9 @@ export function LobbyChat({ network, endpoint, onClose, layout = "modal", backLa
   // Validators are still in development: the option stays hidden for now.
   // A worker may ask to join as a validator: it re-runs sampled work and serves no model.
   const [asValidator, setAsValidator] = useState(false);
+  // A worker must say whether the admins may manage it on its behalf
+  // (download models, manage plugins): no default, the operator picks.
+  const [delegation, setDelegation] = useState<"delegated" | "self" | null>(null);
   const [asking, setAsking] = useState(false);
   const [joinConfirm, setJoinConfirm] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -191,6 +194,8 @@ export function LobbyChat({ network, endpoint, onClose, layout = "modal", backLa
           role,
           name: network?.name ?? "",
           ...(role === "worker" && asValidator ? { validator: true } : {}),
+          // Asking again keeps what the pending request already said.
+          ...(role === "worker" ? { admin_delegated: delegation ? delegation === "delegated" : admission?.admin_delegated === true } : {}),
         }),
       );
     } catch {
@@ -283,7 +288,21 @@ export function LobbyChat({ network, endpoint, onClose, layout = "modal", backLa
                       </span>
                     </label>
                   )}
-                  <Button size="sm" variant="primary" loading={asking} onClick={() => void requestAdmission()}>{t("lobby.admissionAsk")}</Button>
+                  {askRole === "worker" && (
+                    <fieldset className="space-y-1.5" data-testid="lobby-delegation">
+                      <legend className="mb-1 text-xs text-fg">{t("lobby.delegationLegend")}</legend>
+                      {(["delegated", "self"] as const).map((option) => (
+                        <label key={option} className="flex items-start gap-2 text-xs text-muted">
+                          <input type="radio" name="lobby-delegation" className="mt-0.5" data-testid={`lobby-delegation-${option}`} checked={delegation === option} onChange={() => setDelegation(option)} />
+                          <span>
+                            <span className="block text-fg">{t(`lobby.delegation.${option}`)}</span>
+                            <span className="block text-[0.68rem] text-faint">{t(`lobby.delegation.${option}Hint`)}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                  <Button size="sm" variant="primary" loading={asking} disabled={askRole === "worker" && delegation === null} onClick={() => void requestAdmission()}>{t("lobby.admissionAsk")}</Button>
                   <p className="text-[0.68rem] leading-relaxed text-faint">{t("lobby.admissionAskDetail")}</p>
                 </div>
               ))}
