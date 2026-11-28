@@ -207,6 +207,7 @@ export function Appearance() {
                       onClick={() => {
                         setCategory(name);
                         setPage(1);
+                        if (choice.kind === "unsplash_random") choose({ ...choice, query: name });
                       }}
                       className={clsx("rounded-full border px-3 py-1 text-xs transition-colors", category === name ? "border-iris bg-iris/15 text-fg" : "border-line text-muted hover:text-fg")}
                     >
@@ -216,6 +217,33 @@ export function Appearance() {
                   <Button size="sm" variant="ghost" loading={loading} icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => setPage((value) => value + 1)}>
                     {t("appearance.morePhotos")}
                   </Button>
+                </div>
+                {/* A random photo of the category instead of one picked here. */}
+                <div data-testid="appearance-random" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs">
+                  <label className="flex items-center gap-2 text-fg">
+                    <input
+                      type="checkbox"
+                      checked={choice.kind === "unsplash_random"}
+                      onChange={(event) =>
+                        choose(event.target.checked ? { kind: "unsplash_random", query: category, every_minutes: 0 } : { kind: "default" })
+                      }
+                    />
+                    {t("appearance.randomLabel", { category: t(`appearance.category.${choice.kind === "unsplash_random" ? choice.query : category}`) })}
+                  </label>
+                  {choice.kind === "unsplash_random" && (
+                    <select
+                      aria-label={t("appearance.randomEvery")}
+                      value={choice.every_minutes}
+                      onChange={(event) => choose({ ...choice, every_minutes: Number(event.target.value) })}
+                      className="rounded border border-line bg-surface px-2 py-1 text-fg"
+                    >
+                      {[0, 5, 15, 30, 60, 240].map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes === 0 ? t("appearance.randomOnLoad") : t("appearance.randomMinutes", { count: minutes })}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 {error && <p className="mb-2 text-xs text-rose">{error}</p>}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">

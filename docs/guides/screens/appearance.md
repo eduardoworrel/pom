@@ -18,6 +18,8 @@ The default: the POM puzzle animation on a night sky.
 Add one or more images from your computer (PNG, JPEG, WebP, GIF or AVIF, up to 25 MB each) and click one to use it. The first image you add becomes the wallpaper. Point at an image to remove it.
 ### Unsplash photos
 Free photos from Unsplash, by category: nature, space, mountains, ocean, city, abstract, forest and minimal. Unsplash asks each person for a free Access Key: create an app at unsplash.com/developers and paste its Access Key here once. The photo you pick names its author on the desktop, as Unsplash asks.
+
+Mark "A random photo of" a category to let Unsplash choose instead: a new photo on every reload of the page, or every 5, 15, 30, 60 or 240 minutes. Pieces shows a plain dark desk with a spinner until the wallpaper has loaded, so nothing else flashes first.
 :::
 
 :::deep docs/subsystems/web-ui.md

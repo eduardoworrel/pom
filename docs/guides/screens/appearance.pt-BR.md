@@ -18,6 +18,8 @@ O padrão: a animação do quebra-cabeça do POM num céu noturno.
 Adicione uma ou mais imagens do seu computador (PNG, JPEG, WebP, GIF ou AVIF, até 25 MB cada) e clique numa para usá-la. A primeira imagem que você adiciona vira o papel de parede. Passe o mouse sobre uma imagem para removê-la.
 ### Fotos do Unsplash
 Fotos gratuitas do Unsplash, por categoria: natureza, espaço, montanhas, oceano, cidade, abstrato, floresta e minimalista. O Unsplash pede a cada pessoa uma chave de acesso gratuita: crie um app em unsplash.com/developers e cole a chave de acesso aqui uma vez. A foto escolhida mostra o nome do autor na área de trabalho, como o Unsplash pede.
+
+Marque "Uma foto aleatória de" uma categoria para o Unsplash escolher: uma foto nova a cada recarga da página, ou a cada 5, 15, 30, 60 ou 240 minutos. O Pieces mostra uma área escura com um indicador de carregamento até o papel de parede carregar, para nada piscar antes.
 :::
 
 :::deep docs/subsystems/web-ui.md

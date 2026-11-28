@@ -220,9 +220,16 @@ export function Pieces() {
 
   return (
     <div data-testid="services-desktop" className="relative h-full min-h-[34rem] overflow-hidden bg-[#06040f]">
+      {/* Until the wallpaper is known and loaded, a plain dark desk with a
+          spinner, so the puzzle never flashes before a photo. */}
+      {!wallpaper.ready && (
+        <div data-testid="pieces-loading" className="absolute inset-0 z-30 flex items-center justify-center bg-[#06040f]">
+          <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
+        </div>
+      )}
       {/* The wallpaper chosen on Settings > Appearance (kept on the node), or
           the night sky and the POM pieces, behind everything. */}
-      {wallpaper.url ? (
+      {!wallpaper.ready ? null : wallpaper.url ? (
         <>
           <div
             data-testid="pieces-wallpaper"
@@ -230,15 +237,15 @@ export function Pieces() {
             className="pointer-events-none absolute inset-0 bg-cover bg-center"
             style={{ backgroundImage: `url("${wallpaper.url}")` }}
           />
-          {wallpaper.choice.kind === "unsplash" && (
+          {wallpaper.credit && (
             // Unsplash asks that its photos name their author.
             <a
-              href={wallpaper.choice.photoUrl}
+              href={wallpaper.credit.photoUrl}
               target="_blank"
               rel="noreferrer"
               className="absolute bottom-2 left-3 z-20 rounded bg-black/40 px-2 py-0.5 text-[0.65rem] text-white/80 backdrop-blur hover:text-white"
             >
-              {t("appearance.photoBy", { name: wallpaper.choice.author })} · Unsplash
+              {t("appearance.photoBy", { name: wallpaper.credit.author })} · Unsplash
             </a>
           )}
         </>

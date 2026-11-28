@@ -3774,6 +3774,10 @@ appearance.unsplashChangeKey,Change key,Trocar chave
 appearance.unsplashBadKey,Unsplash refused this key. Check it or change it.,O Unsplash recusou esta chave. Confira ou troque.
 appearance.unsplashFailed,Unsplash did not answer. Try again in a moment.,O Unsplash não respondeu. Tente de novo em instantes.
 appearance.morePhotos,More photos,Mais fotos
+appearance.randomLabel,A random photo of {category},Uma foto aleatória de {category}
+appearance.randomEvery,Change the photo,Trocar a foto
+appearance.randomOnLoad,On every reload,A cada recarga da página
+appearance.randomMinutes,Every {count} minutes,A cada {count} minutos
 appearance.photoBy,Photo by {name},Foto de {name}
 appearance.unsplashCredit,Photos from,Fotos do
 appearance.category.nature,Nature,Natureza

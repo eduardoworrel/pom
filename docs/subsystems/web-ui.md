@@ -207,7 +207,10 @@ screen itself. The operator drags the icons into any order within each group
 `localStorage` (`<slug>.dock.order`). Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash
-Access Key, credited on the desktop) or images the operator adds. The choice,
+Access Key, credited on the desktop), a random photo of a category
+(`unsplash_random`, a new one on every load or every N minutes, the current
+pick kept in `localStorage` per browser) or images the operator adds. Pieces
+holds a dark loading desk until the choice is known and its image decoded. The choice,
 the key and the images live on the node (`/api/ui/appearance`, see
 `http-api.md`), so every browser sees the same desktop; `lib/wallpaper.ts`
 reads them and tells the panel's other pages of a change through a `storage`

@@ -12,7 +12,7 @@ import type { Profile } from "../lib/profile";
 const manifest = (code: string) => ({ schema: "pom-plugin-ui/v1", plugin_code: code, menu: [], routes: [], screens: {}, assets: [] });
 
 const mocks = vi.hoisted(() => ({
-  wallpaper: null as null | { choice: { kind: string; author?: string; photoUrl?: string }; url: string | null },
+  wallpaper: null as null | { choice: { kind: string }; url: string | null; ready: boolean; credit: { author: string; photoUrl: string } | null },
   chatMessages: [] as unknown[],
   openPlugin: vi.fn(),
   closePlugin: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock("../lib/pluginUi", async (original) => {
 });
 // The wallpaper comes from the node; here, the default unless a test sets one.
 vi.mock("../lib/wallpaper", () => ({
-  useWallpaper: () => mocks.wallpaper ?? { choice: { kind: "default" }, url: null },
+  useWallpaper: () => mocks.wallpaper ?? { choice: { kind: "default" }, url: null, ready: true, credit: null },
 }));
 vi.mock("../lib/api", () => ({
   openPlugin: mocks.openPlugin,
@@ -320,7 +320,7 @@ describe("Services", () => {
 
   it("draws the wallpaper chosen on Appearance instead of the puzzle, crediting an Unsplash photo", () => {
     mocks.plugins = [{ code: "hermes", version: "0.2.0", manifest: manifest("hermes"), on_demand: true, running: false }];
-    mocks.wallpaper = { choice: { kind: "unsplash", author: "Ana", photoUrl: "https://unsplash.com/photos/x" }, url: "https://images.unsplash.com/photo-1" };
+    mocks.wallpaper = { choice: { kind: "unsplash" }, url: "https://images.unsplash.com/photo-1", ready: true, credit: { author: "Ana", photoUrl: "https://unsplash.com/photos/x" } };
     mount();
     expect(screen.getByTestId("pieces-wallpaper").style.backgroundImage).toContain("images.unsplash.com/photo-1");
     expect(screen.queryByTestId("puzzle-backdrop")).toBeNull();

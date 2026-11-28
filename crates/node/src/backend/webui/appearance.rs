@@ -32,7 +32,7 @@ fn appearance_dir() -> PathBuf {
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub(crate) struct AppearanceState {
     /// The wallpaper choice, as the interface writes it (`kind` is
-    /// `default`, `unsplash` or `own`).
+    /// `default`, `unsplash`, `unsplash_random` or `own`).
     #[serde(default)]
     pub wallpaper: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +86,20 @@ pub(crate) fn valid_wallpaper(
                 Ok(())
             } else {
                 Err("an Unsplash wallpaper must come from images.unsplash.com".into())
+            }
+        }
+        Some("unsplash_random") => {
+            let query = choice
+                .get("query")
+                .and_then(|q| q.as_str())
+                .unwrap_or_default();
+            let every = choice.get("every_minutes").and_then(|m| m.as_u64());
+            if query.is_empty() || query.len() > 64 {
+                return Err("a random Unsplash wallpaper needs a category".into());
+            }
+            match every {
+                Some(minutes) if minutes <= 24 * 60 => Ok(()),
+                _ => Err("every_minutes must be between 0 and 1440".into()),
             }
         }
         Some("own") => {
@@ -419,6 +433,21 @@ mod tests {
         .is_err());
         assert!(valid_wallpaper(&json!({ "kind": "own", "id": "abc" }), &[]).is_err());
         assert!(valid_wallpaper(&json!({ "kind": "script" }), &[]).is_err());
+        assert!(valid_wallpaper(
+            &json!({ "kind": "unsplash_random", "query": "space", "every_minutes": 15 }),
+            &[]
+        )
+        .is_ok());
+        assert!(valid_wallpaper(
+            &json!({ "kind": "unsplash_random", "query": "", "every_minutes": 0 }),
+            &[]
+        )
+        .is_err());
+        assert!(valid_wallpaper(
+            &json!({ "kind": "unsplash_random", "query": "space", "every_minutes": 5000 }),
+            &[]
+        )
+        .is_err());
         assert!(add_image(tempfile::tempdir().unwrap().path(), "x.svg", b"<svg/>", 0).is_err());
     }
 }
