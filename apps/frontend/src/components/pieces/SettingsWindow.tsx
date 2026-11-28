@@ -40,8 +40,8 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
     // desktop through (the window frame is transparent, `index.css`).
     // Documentation draws its own translucent side list and opaque reader.
     if (pathname === "/documentation") return <>{children}</>;
-    // The Chat is see-through too, tinted enough for its text to read.
-    const tint = pathname === "/chat" ? "bg-ink/80" : "bg-ink";
+    // The Chat and the Dashboard are see-through too, tinted enough to read.
+    const tint = pathname === "/chat" || pathname === "/" ? "bg-ink/80" : "bg-ink";
     return isWindowFrame() ? <div className={clsx("flex h-full min-h-0 flex-col", tint)}>{children}</div> : <>{children}</>;
   }
   const leaves = app.panes.flatMap((pane) => pane.leaves);

@@ -293,7 +293,8 @@ export function Dashboard() {
       : t("dashboard.localNoSliceDetail");
   const localLoad = localNode && typeof localNode.load === "number" ? localNode.load : null;
 
-  return <div className="flex h-full min-h-0 flex-col bg-ink">
+  // No background of its own: the window or the shell tints it over the wallpaper.
+  return <div className="flex h-full min-h-0 flex-col">
     <div data-testid="dashboard-toolbar" className="relative z-30 flex shrink-0 flex-wrap items-stretch justify-between gap-2 border-b border-line bg-surface/95 px-3 py-1 shadow-panel backdrop-blur-md">
       {/* One row of stats: the whole width on a phone, with the actions on the
           next line, scrolling sideways rather than stacking into a grid. */}
