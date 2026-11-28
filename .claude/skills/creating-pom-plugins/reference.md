@@ -78,11 +78,22 @@ Plugins card shows it. Declare `internet` when the plugin downloads anything
 or runs an engine whose processes talk over TCP (vLLM with several GPUs),
 `listen: "network"` only for a server other machines reach (Qdrant), `gpu` for
 any GPU work. Nodes released before this field refuse a manifest that has it.
-A sandboxed plugin on Linux writes only in its home (`dirname(POM_PLUGIN_DB)/
-<code>/`), the workspace and the model folders; its `HOME` and `TMPDIR` point
-inside its home (never hard-code `/tmp` or `~`), its `POM_PLUGIN_DB` becomes a
-symlink into its home, and it cannot see the node's files or touch other
-processes.
+A sandboxed plugin on Linux and macOS writes only in its home
+(`dirname(POM_PLUGIN_DB)/<code>/`), the workspace and the model folders; its
+`HOME` and `TMPDIR` point inside its home (never hard-code `/tmp` or `~`), its
+`POM_PLUGIN_DB` becomes a symlink into its home, and it cannot see the node's
+files or touch other processes. Anything it runs that lives outside those
+folders and its install folder (an engine runtime in another directory) goes
+in `read_paths`.
+
+**Pass `TMPDIR` to every child process.** `/tmp` is out of reach in the
+sandbox, so a child started with a cleared environment (`env_clear()`, a fixed
+list of kept variables in a Node launcher) falls back to `/tmp` and fails the
+first time it writes a temporary file: Triton's `gcc` under vLLM, pi's `jiti`
+cache in a terminal. Keep `TMPDIR` beside `PATH` and `HOME` in every such list
+(`.envs(std::env::var_os("TMPDIR").map(|dir| ("TMPDIR", dir)))`); the fixes in
+`pom-plugin-vllm`, `pom-plugin-goose`, `pom-plugin-harness`,
+`pom-plugin-code-server` and `pom-plugin-avalon` are the examples.
 
 Preference values live in `pom.db` per plugin, reach the plugin only through
 `host.configure` / `preferences.changed`, and never go to the license server.

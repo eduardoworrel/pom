@@ -419,15 +419,21 @@ node keeps the declaration of the installed release (license, GitHub and
 development installs, the last read from the source's `release/manifest.json`
 or root `manifest.json` at rebuild time) and the Plugins screen shows it as a
 badge on the card: "Not sandboxed" for a legacy plugin, "Sandbox declared"
-while the declaration is not applied (macOS and Windows, or
-`POM_DEV_MODE=1` with `POM_PLUGIN_SANDBOX=off`), "Sandbox" once the running
+while the declaration is not applied (Windows, `POM_DEV_MODE=1` with
+`POM_PLUGIN_SANDBOX=off`, or a host started before the release that declared
+it: a running plugin keeps its process until it is closed and opened again),
+"Sandbox" once the running
 host reported a level (`PluginStatus.sandbox_enforced`, `sandbox_level`); the
 tooltip lists what it asks for, the level and that the network is not
 isolated yet.
 
-On Linux the node resolves the declaration into a policy
+On Linux and macOS the node resolves the declaration into a policy
 (`plugins::sandbox_launch`) and `pom-plugin-host` applies it before loading the
-plugin (`crates/plugin-host/AGENTS.md`). What changes for a sandboxed plugin:
+plugin (`crates/plugin-host/AGENTS.md`): Landlock and seccomp on Linux, a
+Seatbelt profile through `sandbox_init` on macOS (level `baseline`, no PID
+namespace; a `TMPDIR` too long for engine sockets moves to
+`/private/tmp/pom-<code>` instead of `/dev/shm`). What changes for a sandboxed
+plugin (the `/proc`, `/dev/shm` and namespace points are Linux's):
 
 - it reads and writes only its home `<data dir>/<code>/`, the workspace and
   the model folders, and reads the system folders, its install folder and its
@@ -447,7 +453,9 @@ plugin (`crates/plugin-host/AGENTS.md`). What changes for a sandboxed plugin:
   namespaces: an AppArmor profile with `userns,` for `pom-plugin-host` on
   Ubuntu 23.10 and later, and in Docker a seccomp profile that allows
   `unshare`, an AppArmor profile and `systempaths=unconfined`
-  (`docs/reports/2026-11-27-plugin-sandbox-linux-spike.md`);
+  (`docs/reports/2026-11-27-plugin-sandbox-linux-spike.md`); the host profile
+  is `packaging/apparmor/pom-plugin-host` and the Docker opt-in is in
+  `packaging/docker/README.md`;
 - the network is not filtered yet: Landlock cannot tell loopback from the
   internet. A network namespace with the node reached over
   `host_api.socket_path` and the plugin's servers bridged for the proxy is the

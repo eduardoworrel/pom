@@ -21,8 +21,14 @@
 //! The network is not filtered: Landlock rules are per port, never per
 //! address, so they cannot tell loopback from the internet.
 //!
-//! macOS and Windows get their sandbox in later phases; until then the host
-//! reports no level and the plugin runs as before.
+//! macOS: the policy becomes a Seatbelt (SBPL) profile handed to
+//! `sandbox_init` (`macos::profile`): deny by default, read the system and the
+//! policy's read-only folders, read and write the policy's read-write folders,
+//! no access to other processes; the network and the GPU (Metal goes through
+//! IOKit and Mach services) stay open. The level is `baseline`.
+//!
+//! Windows gets its sandbox in a later phase; until then the host reports no
+//! level and the plugin runs as before.
 use enterprise_protocol::{HostSandboxPolicy, SandboxLevel};
 use std::io;
 
@@ -64,14 +70,18 @@ const DEVICES: &[&str] = &[
 #[cfg(target_os = "linux")]
 const MIN_LANDLOCK_ABI: i32 = 6;
 
-/// Applies the policy. `Ok(None)` on a system without a sandbox yet (macOS,
-/// Windows); an error means the plugin must not be loaded.
+/// Applies the policy. `Ok(None)` on a system without a sandbox yet
+/// (Windows); an error means the plugin must not be loaded.
 pub fn apply(policy: &HostSandboxPolicy) -> io::Result<Option<SandboxLevel>> {
     #[cfg(target_os = "linux")]
     {
         linux::apply(policy).map(Some)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::apply(policy).map(Some)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = policy;
         Ok(None)
@@ -371,5 +381,161 @@ mod linux {
         })?;
         seccompiler::apply_filter(&program)
             .map_err(|error| io::Error::other(format!("sandbox_unavailable: seccomp: {error}")))
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+mod macos {
+    use super::*;
+
+    /// What every program reads on macOS: the system, the developer tools,
+    /// Homebrew, and the device files a terminal or Python opens.
+    const SYSTEM_READ_ONLY: &[&str] = &[
+        "/System",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/Library",
+        "/private/etc",
+        "/private/var/db",
+        "/opt",
+        "/Applications/Xcode.app",
+        "/Library/Developer",
+        "/dev",
+    ];
+
+    /// Devices written by any program (a terminal's pseudo-terminals included).
+    const DEVICE_WRITES: &[&str] = &[
+        "/dev/null",
+        "/dev/zero",
+        "/dev/tty",
+        "/dev/ptmx",
+        "/dev/dtracehelper",
+    ];
+
+    /// Seatbelt matches resolved paths (`/tmp` is `/private/tmp`), so every
+    /// folder is resolved when it exists.
+    fn resolved(path: &str) -> String {
+        std::fs::canonicalize(path)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| path.to_owned())
+    }
+
+    /// An SBPL string literal.
+    fn quoted(path: &str) -> String {
+        format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+
+    /// The Seatbelt profile for a policy.
+    pub fn profile(policy: &HostSandboxPolicy) -> String {
+        let subpaths = |paths: &mut dyn Iterator<Item = String>| {
+            paths
+                .map(|path| format!(" (subpath {})", quoted(&path)))
+                .collect::<String>()
+        };
+        let read_write = subpaths(&mut policy.read_write.iter().map(|path| resolved(path)));
+        let read_only = subpaths(
+            &mut SYSTEM_READ_ONLY
+                .iter()
+                .map(|path| (*path).to_owned())
+                .chain(policy.read_only.iter().map(|path| resolved(path))),
+        );
+        let devices = DEVICE_WRITES
+            .iter()
+            .map(|path| format!(" (literal {})", quoted(path)))
+            .collect::<String>();
+        format!(
+            "(version 1)\n\
+             (deny default)\n\
+             (import \"system.sb\")\n\
+             ; Itself and what it starts; nothing outside its tree.\n\
+             (allow process-fork)\n\
+             (allow process-exec)\n\
+             (allow process-info* (target same-sandbox))\n\
+             (allow signal (target same-sandbox))\n\
+             (allow sysctl-read)\n\
+             ; The network is not filtered yet, as on Linux.\n\
+             (allow network*)\n\
+             ; Services, shared memory and IOKit: Metal and the system frameworks.\n\
+             (allow mach-lookup)\n\
+             (allow mach-register)\n\
+             (allow ipc-posix*)\n\
+             (allow iokit-open)\n\
+             (allow iokit-get-properties)\n\
+             (allow user-preference-read)\n\
+             ; Seeing that a folder exists is not reading it.\n\
+             (allow file-read-metadata)\n\
+             (allow file-read* (literal \"/\"){read_only})\n\
+             (allow file-read* file-write*{read_write})\n\
+             (allow file-write* file-ioctl{devices} (regex #\"^/dev/ttys[0-9]+$\"))\n"
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    extern "C" {
+        fn sandbox_init(
+            profile: *const libc::c_char,
+            flags: u64,
+            errorbuf: *mut *mut libc::c_char,
+        ) -> libc::c_int;
+        fn sandbox_free_error(errorbuf: *mut libc::c_char);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn apply(policy: &HostSandboxPolicy) -> io::Result<SandboxLevel> {
+        let text = std::ffi::CString::new(profile(policy)).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "sandbox profile with a NUL byte",
+            )
+        })?;
+        let mut error: *mut libc::c_char = std::ptr::null_mut();
+        // Flags 0: the first argument is the profile itself, not a named one.
+        let status = unsafe { sandbox_init(text.as_ptr(), 0, &mut error) };
+        if status != 0 {
+            let message = if error.is_null() {
+                "unknown error".to_owned()
+            } else {
+                let message = unsafe { std::ffi::CStr::from_ptr(error) }
+                    .to_string_lossy()
+                    .into_owned();
+                unsafe { sandbox_free_error(error) };
+                message
+            };
+            return Err(io::Error::other(format!(
+                "sandbox_unavailable: sandbox_init: {message}"
+            )));
+        }
+        Ok(SandboxLevel::Baseline)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_profile_denies_by_default_and_grants_only_the_policy() {
+            let policy = HostSandboxPolicy {
+                read_write: vec!["/nonexistent/home".into()],
+                read_only: vec!["/nonexistent/install \"x\"".into()],
+                gpu: true,
+                pid_namespace: false,
+            };
+            let text = profile(&policy);
+            assert!(text.starts_with("(version 1)\n(deny default)"), "{text}");
+            assert!(
+                text.contains("(allow file-read* file-write* (subpath \"/nonexistent/home\"))"),
+                "{text}"
+            );
+            assert!(
+                text.contains("(subpath \"/nonexistent/install \\\"x\\\"\")"),
+                "{text}"
+            );
+            assert!(
+                text.contains("(allow signal (target same-sandbox))"),
+                "{text}"
+            );
+            assert!(!text.contains("(allow signal)"), "{text}");
+        }
     }
 }

@@ -56,13 +56,23 @@ Delivered 2026-11-27 for files and processes; the network is the open step.
 - [ ] Network: a network namespace in the extra layer, the node over
   `host_api.socket_path`, the plugin's loopback servers bridged for the UI
   proxy (`ui.upstream`) and for the node's engine calls.
-- [ ] The Linux packages ship the AppArmor profile (`userns,`) for
-  `pom-plugin-host`; the compose file documents the Docker opt-in.
-- [ ] A live run of a sandboxed plugin on a cluster node.
+- [x] The AppArmor profile (`userns,`) for `pom-plugin-host` is
+  `packaging/apparmor/pom-plugin-host`; the Docker opt-in is documented in
+  `packaging/docker/README.md`. Shipping the profile inside the Linux packages
+  is still to do.
+- [x] A live run of sandboxed plugins on a cluster node, 2026-11-28:
+  `docs/reports/2026-11-28-plugin-sandbox-live-run.md`.
 
 ## Phase 3 - macOS
 
-- `sandbox/macos.rs` (SBPL generation + `sandbox_init`), same fixture tests.
+Delivered 2026-11-28 for files and processes; the network stays open, as on
+Linux.
+
+- [x] `crates/plugin-host/src/sandbox.rs` `macos`: SBPL generation and
+  `sandbox_init` before `dlopen`, level `baseline`; the node resolves the
+  policy on macOS too (`TMPDIR` fallback `/private/tmp/pom-<code>`).
+- [x] `tests/sandbox.rs` runs on macOS (the fixture's `probe` builds there).
+- [ ] A real plugin with Metal through a node built for macOS.
 
 ## Phase 4 - Windows
 
@@ -72,11 +82,21 @@ Delivered 2026-11-27 for files and processes; the network is the open step.
 
 ## Phase 5 - plugins
 
-- Every `pom-plugin-*` gets its `sandbox` section and a release; the
-  `creating-pom-plugins` skill template and reference document it.
+- [x] The `creating-pom-plugins` template declares a sandbox; its reference
+  documents the section and the rule to pass `TMPDIR` to child processes.
+- [x] Sandbox sections committed: base, goose, harness, openmausbot,
+  code-server, hugging-face, ghostly, deepseek-harness, jev, hermes,
+  imagestudio.
+- [ ] vllm, avalon and strata: their development runtime needs `read_paths` to
+  the mounted source; the released section goes without it.
+- [ ] logs: `logs.db` must move into the plugin's home first.
+- [ ] qdrant, llama.cpp, metering.
+- [ ] A release of each, after the POM release of phase 6 (released nodes
+  refuse a manifest with `sandbox`).
 
 ## Phase 6 - release
 
+- [x] Draft of the release notes: `docs/reports/2026-11-28-plugin-sandbox-release-notes.md`.
 - Release notes with the breaking change; `enterprise-licensing.md`,
   `plugins-ui.md`, `security-model.md`, `crates/plugin-host/AGENTS.md` and the
   Plugins screen guide updated.

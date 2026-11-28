@@ -96,7 +96,12 @@ unsafe extern "C" fn probe_query(_: PluginHandle, request: ByteSlice) -> ByteBuf
                 })
                 .into(),
             );
+            #[cfg(target_os = "linux")]
             let traced = libc::ptrace(libc::PTRACE_ATTACH, pid as i32, 0, 0);
+            #[cfg(target_os = "macos")]
+            let traced = libc::ptrace(libc::PT_ATTACHEXC, pid as i32, std::ptr::null_mut(), 0);
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            let traced = -1;
             answer.insert(
                 "ptrace".into(),
                 outcome(if traced == 0 {

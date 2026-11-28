@@ -42,8 +42,12 @@ plugin side is PID 1, a fresh `/proc`, private `/tmp` and `/dev/shm`), then
 filter (`ptrace`, cross-process memory, `unshare`, keyrings, modules). A kernel
 below Landlock ABI 6 is a refusal (`sandbox_unavailable:`); refused user
 namespaces only lower the level, logged on stderr. The network is not filtered.
-`ready` answers `sandbox: {level: baseline|pid_namespace}`. macOS and Windows
-report no level yet. `tests/sandbox.rs` runs this binary with the fixture's
+`ready` answers `sandbox: {level: baseline|pid_namespace}`. On macOS the
+policy becomes a Seatbelt profile (`sandbox::macos::profile`: deny by default,
+the system and the policy's read-only folders readable, its read-write folders
+writable, signals and process information only inside its own sandbox, the
+network, Mach services and IOKit open for Metal) applied with `sandbox_init`
+before `dlopen`; the level is `baseline`. Windows reports no level yet. `tests/sandbox.rs` (Linux and macOS) runs this binary with the fixture's
 `probe` entry point; `POM_TEST_PLUGIN_HOST` points it at a copy an AppArmor
 profile allows user namespaces for, to exercise the extra layer.
 

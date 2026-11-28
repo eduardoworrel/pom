@@ -5644,7 +5644,9 @@ const MAX_PLUGIN_TMPDIR: usize = 60;
 /// - read and write: the home, the workspace, the model folders; read only:
 ///   the install folder and the manifest's `read_paths` (`~/` from `user_home`).
 ///
-/// `None` on a system without a sandbox yet (macOS, Windows).
+/// `None` on a system without a sandbox yet (Windows). On macOS the long
+/// `TMPDIR` falls back to `/private/tmp/pom-<code>` (there is no `/dev/shm`)
+/// and there is no PID namespace to ask for.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sandbox_launch(
     code: &str,
@@ -5655,7 +5657,7 @@ pub(crate) fn sandbox_launch(
     model_dirs: &[String],
     user_home: Option<&std::path::Path>,
 ) -> std::io::Result<Option<crate::plugin_host::SandboxLaunch>> {
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         return Ok(None);
     }
     let data_dir = database
@@ -5664,6 +5666,8 @@ pub(crate) fn sandbox_launch(
     let home = data_dir.join(code);
     let tmp = if home.join("tmp").as_os_str().len() <= MAX_PLUGIN_TMPDIR {
         home.join("tmp")
+    } else if cfg!(target_os = "macos") {
+        std::path::PathBuf::from(format!("/private/tmp/pom-{code}"))
     } else {
         std::path::PathBuf::from(format!("/dev/shm/pom-{code}"))
     };
@@ -5673,7 +5677,7 @@ pub(crate) fn sandbox_launch(
     move_database_into_home(database, &home.join(format!("{code}.db")))?;
 
     let mut read_write = vec![home.to_string_lossy().into_owned()];
-    if tmp.starts_with("/dev/shm") {
+    if !tmp.starts_with(&home) {
         read_write.push(tmp.to_string_lossy().into_owned());
     }
     read_write.extend(workspace.filter(|path| !path.is_empty()).map(str::to_owned));
@@ -5697,7 +5701,7 @@ pub(crate) fn sandbox_launch(
             read_write,
             read_only,
             gpu: sandbox.gpu,
-            pid_namespace: true,
+            pid_namespace: cfg!(target_os = "linux"),
         },
         env: vec![
             ("HOME".into(), home.join("home").to_string_lossy().into_owned()),
@@ -6722,7 +6726,7 @@ mod tests {
         assert_eq!(version.to_string(), persisted.plugin_version);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_sandboxed_plugin_gets_its_database_moved_home_and_a_policy_of_its_folders() {
         let directory = tempfile::tempdir().unwrap();
@@ -6743,24 +6747,38 @@ mod tests {
             sandbox_launch("vllm", &artifact, &database, sandbox, Some("/w"), &["/m".to_owned()], Some(user_home))
         };
 
-        let started = launch(&sandbox).unwrap().expect("Linux has a sandbox");
+        let started = launch(&sandbox).unwrap().expect("Linux and macOS have a sandbox");
         let home = data.join("vllm");
+        // A temporary folder deep enough (macOS's) moves TMPDIR out of the home.
+        let tmp = if home.join("tmp").as_os_str().len() <= MAX_PLUGIN_TMPDIR {
+            home.join("tmp")
+        } else if cfg!(target_os = "macos") {
+            std::path::PathBuf::from("/private/tmp/pom-vllm")
+        } else {
+            std::path::PathBuf::from("/dev/shm/pom-vllm")
+        };
+        let mut expected_read_write = vec![home.to_string_lossy().into_owned()];
+        if !tmp.starts_with(&home) {
+            expected_read_write.push(tmp.to_string_lossy().into_owned());
+        }
+        expected_read_write.extend(["/w".to_owned(), "/m".to_owned()]);
         assert_eq!(std::fs::read(home.join("vllm.db")).unwrap(), b"main");
         assert_eq!(std::fs::read(home.join("vllm.db-wal")).unwrap(), b"wal");
         assert!(std::fs::symlink_metadata(&database).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(&database).unwrap(), b"main", "the plugin's path still opens it");
         assert!(!data.join("vllm.db-wal").exists());
         let policy = &started.policy;
-        assert_eq!(policy.read_write, [home.to_str().unwrap(), "/w", "/m"]);
+        assert_eq!(policy.read_write, expected_read_write);
         assert!(!policy.read_write.iter().any(|path| path == data.to_str().unwrap()), "never the data folder");
         assert_eq!(
             policy.read_only,
             [directory.path().join("plugins/vllm").to_str().unwrap(), "/home/someone/models", "/opt/cuda"]
         );
-        assert!(policy.gpu && policy.pid_namespace);
+        assert!(policy.gpu);
+        assert_eq!(policy.pid_namespace, cfg!(target_os = "linux"), "a PID namespace is Linux's");
         assert!(started.env.contains(&("HOME".into(), home.join("home").to_string_lossy().into_owned())));
-        assert!(started.env.contains(&("TMPDIR".into(), home.join("tmp").to_string_lossy().into_owned())));
-        assert!(home.join("tmp").is_dir() && home.join("home").is_dir());
+        assert!(started.env.contains(&("TMPDIR".into(), tmp.to_string_lossy().into_owned())));
+        assert!(tmp.is_dir() && home.join("home").is_dir());
 
         // Again, as on every start: nothing to move.
         launch(&sandbox).unwrap();

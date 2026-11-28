@@ -1,7 +1,8 @@
 //! The real `pom-plugin-host`, sandboxed by the policy the node hands it, with
 //! the fixture plugin's `probe` entry point asking from inside what it can
-//! reach. Linux only: the other systems get their sandbox in later phases.
-#![cfg(target_os = "linux")]
+//! reach. Linux (Landlock and seccomp) and macOS (Seatbelt); Windows gets its
+//! sandbox in a later phase.
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -17,14 +18,22 @@ fn fixture() -> PathBuf {
         .expect("build the fixture plugin");
     assert!(status.success(), "the fixture plugin did not build");
     let host = PathBuf::from(env!("CARGO_BIN_EXE_pom-plugin-host"));
-    let library = host
-        .parent()
-        .unwrap()
-        .join("libenterprise_plugin_fixture.so");
+    let library = host.parent().unwrap().join(if cfg!(target_os = "macos") {
+        "libenterprise_plugin_fixture.dylib"
+    } else {
+        "libenterprise_plugin_fixture.so"
+    });
     assert!(library.is_file(), "{}", library.display());
     library
 }
 
+/// The kernel's Landlock ABI; macOS has Seatbelt instead and passes.
+#[cfg(target_os = "macos")]
+fn landlock_abi() -> i64 {
+    6
+}
+
+#[cfg(target_os = "linux")]
 fn landlock_abi() -> i64 {
     unsafe {
         libc::syscall(
@@ -131,12 +140,19 @@ fn probe(host: &mut Host, layout: &Layout, pid: u32) -> Value {
     host.call(
         "query",
         json!({
-            "read": [layout.secret, layout.other.join("data"), "/etc/hostname"],
+            "read": [layout.secret, layout.other.join("data"), SYSTEM_FILE],
             "write": [layout.workspace.join("w"), layout.home.join("h"), layout.other.join("x")],
             "pid": pid,
         }),
     )
 }
+
+/// A system file every machine has, which the sandbox keeps readable.
+const SYSTEM_FILE: &str = if cfg!(target_os = "macos") {
+    "/usr/lib/dyld"
+} else {
+    "/etc/hostname"
+};
 
 fn refused(value: &Value) -> bool {
     value
@@ -185,7 +201,7 @@ fn the_baseline_keeps_the_plugin_to_its_folders_and_away_from_other_processes() 
         "another plugin's files: {answer}"
     );
     assert_eq!(
-        read["/etc/hostname"], "ok",
+        read[SYSTEM_FILE], "ok",
         "system files stay readable: {answer}"
     );
     assert_eq!(
@@ -209,6 +225,7 @@ fn the_baseline_keeps_the_plugin_to_its_folders_and_away_from_other_processes() 
     assert!(refused(&answer["ptrace"]), "no ptrace: {answer}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_extra_layer_hides_every_other_process_where_the_system_allows_it() {
     if landlock_abi() < 6 {

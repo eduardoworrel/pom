@@ -95,3 +95,22 @@ without them (a release from before they existed) stops the build.
 gh release download <tag> -R <owner>/<repo> -p 'pom-*-x86_64.AppImage' -O packaging/docker/pom.AppImage
 docker build -t pom:local --build-arg POM_RELEASE_VERSION=<tag> packaging/docker
 ```
+
+## Plugin sandbox in Docker
+
+A plugin whose release declares a sandbox runs in the baseline sandbox inside
+the container with no change: Landlock and seccomp need no privilege. The extra
+layer, which also hides every other process from the plugin, needs an
+unprivileged user namespace, which Docker's default seccomp and AppArmor
+profiles refuse. To allow it, opt in on the POM service:
+
+```yaml
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+```
+
+This loosens the container's own confinement for every process in it, so it is
+an operator's choice, not a default. Without it the node logs "sandbox extra
+layer unavailable, baseline only" and the plugin still runs sandboxed.

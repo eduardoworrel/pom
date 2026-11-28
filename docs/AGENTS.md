@@ -62,6 +62,11 @@ separately). Layout:
   on Linux: Landlock + seccomp works unprivileged on the host and in Docker
   (GPU included); process listing needs a PID namespace, which AppArmor and
   Docker's seccomp refuse by default; Landlock filters TCP by port only.
+- `2026-11-28-plugin-sandbox-live-run.md` - the sandbox run for real: the
+  plugins sandboxed on the cluster's GPU node (baseline level in Docker), the
+  `TMPDIR` rule it found, and the macOS Seatbelt tests.
+- `2026-11-28-plugin-sandbox-release-notes.md` - draft notes for the POM
+  release that ships the sandbox, with the breaking change for plugin releases.
 - `pipeline-telemetry.md` - distributed pipeline telemetry: the
   `outside-node` math, the missing second peer in decode and the
   `remote-stream` instrumentation.
