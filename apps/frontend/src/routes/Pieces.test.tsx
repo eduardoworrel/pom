@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within, act } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../i18n/provider";
 import { Pieces } from "./Pieces";
 import { PiecesProvider } from "../components/pieces/PiecesProvider";
+import { keepInDock } from "../lib/dockPrefs";
 import { BackgroundServicesWidget } from "../components/pieces/NotificationCenter";
 import { Dock } from "../components/pieces/Dock";
 import { ProfileProvider } from "../lib/profile";
@@ -173,7 +174,7 @@ describe("Services", () => {
     fireEvent.contextMenu(screen.getByTestId("background-service-goose"), { clientX: 100, clientY: 100 });
     const contextMenu = screen.getByTestId("app-context-menu");
     const labels = within(contextMenu).getAllByRole("menuitem").map((item) => item.textContent);
-    expect(labels).toEqual(["Go to screen", "Settings…", "Keep always on", "Close"]);
+    expect(labels).toEqual(["Go to screen", "Settings…", "Keep in Dock", "Keep always on", "Close"]);
     fireEvent.click(within(contextMenu).getByRole("menuitem", { name: "Keep always on" }));
     await waitFor(() => expect(mocks.setPluginLifecycle).toHaveBeenCalledWith("goose", "resident"));
     expect(screen.queryByTestId("app-context-menu")).toBeNull();
@@ -339,15 +340,41 @@ describe("Services", () => {
     expect(within(dock).getByTestId("dock-system-plugins")).toBeTruthy();
   });
 
-  it("closes an open app after a confirmation", async () => {
+  it("closes an open app at once, with no question", async () => {
     mocks.plugins = [{ code: "goose", version: "0.1.0", manifest: manifest("goose"), on_demand: true, running: true }];
     mocks.closePlugin.mockResolvedValue({ code: "goose", running: false });
     mount();
     fireEvent.click(screen.getByRole("button", { name: "Close Goose" }));
-    expect(mocks.closePlugin).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(mocks.closePlugin).toHaveBeenCalledWith("goose"));
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
+  });
+
+  it("asks before closing an engine that is serving a model", async () => {
+    mocks.plugins = [{ code: "vllm", version: "1.2.0", manifest: manifest("vllm"), on_demand: true, running: true }];
+    mocks.node = { plugin_services: [{ plugin_code: "vllm", id: "vllm", kind: "inference", name: "vLLM", status: "ready" }], config: { model_label: "Qwen3", inference_service: "vllm" } };
+    mocks.closePlugin.mockReset();
+    mocks.closePlugin.mockResolvedValue({ code: "vllm", running: false });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Close Vllm" }));
+    expect(mocks.closePlugin).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(mocks.closePlugin).toHaveBeenCalledWith("vllm"));
+    mocks.node = { plugin_services: [], config: null };
+  });
+
+  it("keeps an app dragged to the dock there, closed, and takes a screen off the dock", () => {
+    menu.items = [{ code: "hermes", id: "hermes", to: "/hermes/main" }];
+    mocks.plugins = [{ code: "hermes", version: "0.2.0", manifest: manifest("hermes"), on_demand: true, running: false }];
+    mount("admin");
+    const dock = screen.getByTestId("services-dock");
+    expect(within(dock).queryByTestId("background-service-hermes")).toBeNull();
+    act(() => keepInDock(["hermes"], null));
+    expect(within(dock).getByTestId("background-service-hermes")).toBeTruthy();
+    const models = within(dock).getByTestId("dock-system-models");
+    fireEvent.contextMenu(models, { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByTestId("dock-remove"));
+    expect(within(dock).queryByTestId("dock-system-models")).toBeNull();
+    menu.items = [];
   });
 
   it("opens an app's settings from its icon, where a stopped one is started", async () => {

@@ -11,7 +11,7 @@
  */
 import { Settings2, X } from "lucide-react";
 import clsx from "clsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { useI18n } from "../../i18n/provider";
 import type { ActivePluginUi } from "../../lib/pluginUi";
@@ -20,27 +20,7 @@ import { usePieces } from "./PiecesProvider";
 import { useWindows } from "./windows";
 import { useChatUnread } from "../../lib/networkChatUnread";
 import { setActiveApp } from "../../lib/activeApp";
-import { storageKey } from "../../lib/brand";
-
-/** The order the operator gave the dock's icons, kept in this browser. */
-const ORDER_KEY = storageKey("dock.order");
-
-function readOrder(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeOrder(order: string[]) {
-  try {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(order));
-  } catch {
-    // Blocked storage: the order lasts until the page reloads.
-  }
-}
+import { removeFromDock, useDockPrefs, writeDockOrder } from "../../lib/dockPrefs";
 
 /** `items` in the saved order; an icon never placed keeps its turn after the placed ones. */
 function inOrder<T>(items: T[], keyOf: (item: T) => string, order: string[]): T[] {
@@ -67,16 +47,20 @@ export function Dock() {
   // The same menu the Sidebar draws, so the dock opens nothing the menu hides.
   // The operator drags the icons into the order they want, within each group
   // (POM's screens, resident apps, closable apps); the order is saved here.
-  const [order, setOrder] = useState<string[]>(readOrder);
+  const { hidden, kept, order, setOrder } = useDockPrefs();
   const [dragKey, setDragKey] = useState<string | null>(null);
-  const system = inOrder(systemApps(useMenuSections()), (app) => `system:${app.key}`, order);
+  const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
+  const dockRef = useRef<HTMLUListElement>(null);
+  // The POM screens the operator took off the dock stay off (Settings > Appearance brings them back).
+  const system = inOrder(systemApps(useMenuSections()).filter((app) => !hidden.has(`system:${app.key}`)), (app) => `system:${app.key}`, order);
   // The network Chat lives in Networks: its unread messages (and the lobby's,
   // for an admin) are a red count on that icon, like the phone menu's.
   const unread = useChatUnread().total;
   const pinnedOpen = pathname === PIECES_ROUTE;
   // Apps with a screen go on the dock; the ones without (an inference engine)
   // are notifications on Pieces.
-  const docked = plugins.filter((plugin) => isOpen(plugin) && (routeOf(plugin.code) || launching === plugin.code));
+  // Apps kept on the dock stay there closed, in their place.
+  const docked = plugins.filter((plugin) => (isOpen(plugin) && (routeOf(plugin.code) || launching === plugin.code)) || (kept.has(plugin.code) && routeOf(plugin.code)));
   // Windows restored after a reload come without icons: the dock gives them theirs.
   const iconless = windows?.windows.filter((w) => w.icon == null).map((w) => w.key).join(",") ?? "";
   useEffect(() => {
@@ -115,15 +99,15 @@ export function Dock() {
       // Everything on the dock as now shown, with this group's new order, then
       // the remembered icons that are off the dock for now (a closed app).
       const shown = groups.map((keys) => (keys === group ? next : keys)).flat();
-      setOrder((all) => [...shown, ...all.filter((k) => !shown.includes(k))]);
+      setOrder([...shown, ...order.filter((k) => !shown.includes(k))]);
     },
     onDrop: (event: React.DragEvent) => event.preventDefault(),
-    onDragEnd: () => {
+    onDragEnd: (event: React.DragEvent) => {
       setDragKey(null);
-      setOrder((all) => {
-        writeOrder(all);
-        return all;
-      });
+      writeDockOrder(order);
+      // Dragged well above the dock and let go: off the dock, like macOS.
+      const top = dockRef.current?.getBoundingClientRect().top ?? 0;
+      if (event.clientY > 0 && event.clientY < top - 48) removeFromDock(key);
     },
   });
   const visible = pinnedOpen || shown;
@@ -135,6 +119,10 @@ export function Dock() {
       <li
         key={app.to}
         data-testid={`dock-system-${app.key}`}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenu({ key: `system:${app.key}`, x: event.clientX, y: event.clientY });
+        }}
         {...reorder(`system:${app.key}`)}
         className={clsx("group relative flex flex-col items-center gap-0.5", dragKey === `system:${app.key}` && "opacity-40")}
       >
@@ -192,7 +180,9 @@ export function Dock() {
           disabled={busy === plugin.code}
           data-dock-key={`plugin:${plugin.code}`}
           onClick={() =>
-            route
+            !isOpen(plugin) && route
+              ? pieces.launch(plugin)
+              : route
               ? openApp(
                   `plugin:${plugin.code}`,
                   name,
@@ -221,7 +211,7 @@ export function Dock() {
             <Settings2 size={11} />
           </button>
         )}
-        {plugin.on_demand && (
+        {plugin.on_demand && isOpen(plugin) && (
           <button
             type="button"
             disabled={busy === plugin.code}
@@ -240,7 +230,7 @@ export function Dock() {
         >
           {name}
         </span>
-        <span className="h-1 w-1 rounded-full bg-white/80" aria-hidden="true" />
+        <span className={clsx("h-1 w-1 rounded-full", isOpen(plugin) ? "bg-white/80" : "bg-transparent")} aria-hidden="true" />
       </li>
     );
   };
@@ -268,6 +258,7 @@ export function Dock() {
         )}
       >
         <ul
+          ref={dockRef}
           data-testid="services-dock"
           className="pointer-events-auto flex max-w-full flex-wrap items-end justify-center gap-x-2 gap-y-2 rounded-2xl border border-white/15 bg-[#0d0a1a]/70 px-2.5 pb-1 pt-2 shadow-[0_18px_50px_rgb(0_0_0/0.5)] backdrop-blur-2xl"
         >
@@ -281,6 +272,27 @@ export function Dock() {
           {closable.map(tile)}
         </ul>
       </section>
+      {menu && (
+        <div
+          role="menu"
+          style={{ left: menu.x, top: menu.y }}
+          className="fixed z-[70] -translate-y-full rounded-lg border border-fg/10 bg-surface/90 p-1 shadow-lift backdrop-blur-2xl"
+          onMouseLeave={() => setMenu(null)}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="dock-remove"
+            onClick={() => {
+              removeFromDock(menu.key);
+              setMenu(null);
+            }}
+            className="block w-full whitespace-nowrap rounded-md px-3 py-1.5 text-left text-[0.82rem] text-fg hover:bg-iris hover:text-white"
+          >
+            {t("backgroundServices.removeFromDock")}
+          </button>
+        </div>
+      )}
     </>
   );
 }

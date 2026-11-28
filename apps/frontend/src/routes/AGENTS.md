@@ -523,7 +523,8 @@ while the node does not answer.
   category (the operator's own Access Key, searched from the browser, credited
   and its use reported as Unsplash asks) or the operator's own images - all
   kept on the node through `/api/ui/appearance` (`lib/wallpaper.ts`), so every
-  browser sees the same desktop. Test: `Appearance.test.tsx`.
+  browser sees the same desktop; and which POM screens the dock shows
+  (`lib/dockPrefs.ts`, this browser). Test: `Appearance.test.tsx`.
 - `About.tsx` - an information screen at `/config/about`, the last leaf of
   Settings. It shows the repository's MIT `LICENSE` and the Open Source
   Initiative page, the risk/LGPD notice and links to the site (`pieceofmind.cloud`), contact

@@ -12,6 +12,8 @@ import { Check, ImagePlus, KeyRound, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PuzzleIcon } from "../components/icons/PuzzleIcon";
 import { Button, Input, PageHeader, Panel, PanelHeader } from "../components/ui";
+import { removeFromDock, showInDock, useDockPrefs } from "../lib/dockPrefs";
+import { SystemAppIcon, systemApps, useMenuSections } from "../components/pieces/systemApps";
 import { useI18n } from "../i18n/provider";
 import { useToast } from "../lib/toast";
 import {
@@ -276,6 +278,37 @@ export function Appearance() {
           </section>
         </div>
       </Panel>
+
+      <DockPreferences />
     </div>
+  );
+}
+
+/** The POM screens on the dock: each one taken off it can be put back here. */
+function DockPreferences() {
+  const { t } = useI18n();
+  const apps = systemApps(useMenuSections());
+  const { hidden } = useDockPrefs();
+  return (
+    <Panel className="mb-6" data-testid="appearance-dock">
+      <PanelHeader title={t("appearance.dockTitle")} subtitle={t("appearance.dockDetail")} />
+      <ul className="grid gap-1 px-5 py-4 sm:grid-cols-2">
+        {apps.map((app) => {
+          const key = `system:${app.key}`;
+          const shown = !hidden.has(key);
+          return (
+            <li key={key}>
+              <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-fg/5">
+                <input type="checkbox" checked={shown} onChange={() => (shown ? removeFromDock(key) : showInDock(key))} />
+                <span className="scale-75">
+                  <SystemAppIcon app={app} />
+                </span>
+                <span className="text-sm text-fg">{t(app.labelKey)}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
   );
 }

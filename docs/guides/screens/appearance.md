@@ -16,6 +16,9 @@ Appearance picks the wallpaper behind the apps on Pieces. It is kept on this mac
 The default: the POM puzzle animation on a night sky.
 ### Your images
 Add one or more images from your computer (PNG, JPEG, WebP, GIF or AVIF, up to 25 MB each) and click one to use it. The first image you add becomes the wallpaper. Point at an image to remove it.
+### Dock
+The POM screens shown on the dock. Right click an icon or drag it off the dock to remove it; check it here to bring it back. Apps dragged from the Pieces desktop onto the dock stay there, closed, where you dropped them.
+
 ### Unsplash photos
 Free photos from Unsplash, by category: nature, space, mountains, ocean, city, abstract, forest and minimal. Unsplash asks each person for a free Access Key: create an app at unsplash.com/developers and paste its Access Key here once. The photo you pick names its author on the desktop, as Unsplash asks.
 

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   deleteImage: vi.fn(),
 }));
 
+vi.mock("../components/pieces/systemApps", () => ({ systemApps: () => [], useMenuSections: () => [], SystemAppIcon: () => null }));
 vi.mock("../lib/toast", () => ({ useToast: () => ({ fromError: vi.fn() }) }));
 vi.mock("../lib/wallpaper", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/wallpaper")>()),

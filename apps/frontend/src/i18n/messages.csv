@@ -39,6 +39,8 @@ key,en,pt-BR
 "backgroundServices.openNamed","Open {name}","Abrir {name}"
 "backgroundServices.running","{count, plural, =0 {Open} one {Open (#)} other {Open (#)}}","{count, plural, =0 {Abertos} one {Abertos (#)} other {Abertos (#)}}"
 "backgroundServices.runningNow","Running","Rodando"
+"backgroundServices.removeFromDock","Remove from Dock","Remover do Dock"
+"backgroundServices.keepInDock","Keep in Dock","Manter no Dock"
 "backgroundServices.centerTitle","Running in the background","Rodando em segundo plano"
 "backgroundServices.ramUsed","{memory} RAM","{memory} de RAM"
 "backgroundServices.serving","serving {model}","servindo {model}"
@@ -3776,6 +3778,8 @@ appearance.unsplashChangeKey,Change key,Trocar chave
 appearance.unsplashBadKey,Unsplash refused this key. Check it or change it.,O Unsplash recusou esta chave. Confira ou troque.
 appearance.unsplashFailed,Unsplash did not answer. Try again in a moment.,O Unsplash não respondeu. Tente de novo em instantes.
 appearance.morePhotos,More photos,Mais fotos
+appearance.dockTitle,Dock,Dock
+appearance.dockDetail,"The POM screens shown on the dock. Right click an icon or drag it off the dock to remove it; check it here to bring it back.","As telas do POM mostradas no dock. Clique com o botão direito num ícone ou arraste-o para fora do dock para removê-lo; marque aqui para trazê-lo de volta."
 appearance.randomLabel,A random photo of {category},Uma foto aleatória de {category}
 appearance.randomEvery,Change the photo,Trocar a foto
 appearance.randomOnLoad,On every reload,A cada recarga da página

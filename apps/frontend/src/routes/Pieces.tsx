@@ -21,6 +21,7 @@ import { usePieces } from "../components/pieces/PiecesProvider";
 import { useI18n } from "../i18n/provider";
 import { storageKey } from "../lib/brand";
 import { useWallpaper } from "../lib/wallpaper";
+import { keepInDock } from "../lib/dockPrefs";
 import type { ActivePluginUi } from "../lib/pluginUi";
 
 type DeskPosition = { x: number; y: number };
@@ -150,10 +151,24 @@ export function Pieces() {
         return next;
       });
     };
-    const onPointerUp = () => {
+    const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
       const current = drag.current;
       drag.current = null;
       setDragging(false);
+      // Let go over the dock: kept there, before the icon under the pointer;
+      // the icons go back to their place on the desk.
+      const dock = document.querySelector<HTMLElement>("[data-testid=services-dock]");
+      const box = dock?.getBoundingClientRect();
+      if (current?.moved && box && box.width > 0 && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top - 16 && event.clientY <= box.bottom) {
+        const tiles = [...(dock?.querySelectorAll<HTMLElement>("[data-dock-key]") ?? [])];
+        const before = tiles.find((tile) => {
+          const r = tile.getBoundingClientRect();
+          return event.clientX < r.left + r.width / 2;
+        });
+        keepInDock(current.codes, before?.dataset.dockKey ?? null);
+        setPositions((all) => ({ ...all, ...current.from }));
+        return;
+      }
       if (current?.moved) {
         setPositions((all) => {
           writePositions(all);

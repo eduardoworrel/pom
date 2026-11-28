@@ -21,6 +21,7 @@ import type { PublicPluginCatalogEntry } from "../../lib/pluginCatalog";
 import { useToast } from "../../lib/toast";
 import { AppIcon, displayName, formatMemory } from "./shared";
 import { useWindows } from "./windows";
+import { keepInDock, removeFromDock, useDockPrefs } from "../../lib/dockPrefs";
 import { setActiveApp } from "../../lib/activeApp";
 
 /** How long a launched app bounces on the dock before the POM goes to its screen. */
@@ -76,6 +77,7 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
   const [settingsCode, setSettingsCode] = useState<string | null>(null);
   const [launching, setLaunching] = useState<string | null>(null);
   const windows = useWindows();
+  const dock = useDockPrefs();
   const [menu, setMenu] = useState<{ code: string; x: number; y: number } | null>(null);
 
   const entryOf = (code: string) => catalog.data?.plugins.find((entry) => entry.code === code);
@@ -157,7 +159,8 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
     launch,
     goTo: (route) => navigate(route),
     openSettings: setSettingsCode,
-    askClose: setConfirming,
+    // Only an engine serving a model right now asks first; anything else just closes.
+    askClose: (plugin) => (serving === plugin.code && servedModel ? setConfirming(plugin) : act(plugin, false)),
     openMenu: (plugin) => (event) => {
       event.preventDefault();
       setMenu({ code: plugin.code, x: event.clientX, y: event.clientY });
@@ -177,6 +180,11 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
           ...(!running ? [{ key: "open", label: t("backgroundServices.open"), act: () => launch(menuPlugin) }] : []),
           ...(running && route ? [{ key: "go", label: t("backgroundServices.menuGoTo"), act: () => show(menuPlugin, route) }] : []),
           { key: "settings", label: t("backgroundServices.menuSettings"), act: () => setSettingsCode(menuPlugin.code) },
+          ...(route
+            ? [dock.kept.has(menuPlugin.code)
+              ? { key: "unkeep", label: t("backgroundServices.removeFromDock"), act: () => removeFromDock(`plugin:${menuPlugin.code}`) }
+              : { key: "keep", label: t("backgroundServices.keepInDock"), act: () => keepInDock([menuPlugin.code], null) }]
+            : []),
           ...(ALWAYS_ON_PLUGINS.has(menuPlugin.code) ? [] : [menuPlugin.on_demand
             ? { key: "resident", label: t("backgroundServices.menuKeepOn"), act: () => changeLifecycle(menuPlugin, menuPlugin.lifecycle_default === "resident" ? null : "resident") }
             : { key: "on_demand", label: t("backgroundServices.menuOnDemand"), act: () => changeLifecycle(menuPlugin, menuPlugin.lifecycle_default === "on_demand" ? null : "on_demand") }]),
