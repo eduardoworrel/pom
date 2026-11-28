@@ -510,7 +510,8 @@ while the node does not answer.
   click selects, Ctrl/Cmd toggles, Shift adds, a box drawn on the empty desk
   selects what it touches, Esc or a press on the desk clears, dragging a
   selected icon moves the whole selection), and the running apps with no
-  screen (inference engines) as system notifications at the top right. A
+  screen (inference engines) are in the top bar's Notification Center
+  (`components/pieces/NotificationCenter.tsx`). A
   double click (or Enter) on a closed app launches it; a hover gear opens its settings; a right
   click the system menu. The open apps are on the global dock. State and
   windows come from `components/pieces/PiecesProvider.tsx`. Test:

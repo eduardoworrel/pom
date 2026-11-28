@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../i18n/provider";
 import { Pieces } from "./Pieces";
 import { PiecesProvider } from "../components/pieces/PiecesProvider";
+import { BackgroundServicesWidget } from "../components/pieces/NotificationCenter";
 import { Dock } from "../components/pieces/Dock";
 import { ProfileProvider } from "../lib/profile";
 import type { Profile } from "../lib/profile";
@@ -55,6 +56,7 @@ function mount(profile?: Profile) {
           <Route path="/models" element={<p>models screen</p>} />
         </Routes>
         <Dock />
+        <BackgroundServicesWidget />
       </PiecesProvider>
     </MemoryRouter>
   );

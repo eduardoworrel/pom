@@ -18,6 +18,9 @@ import { ConnectionBadge } from "./ConnectionStatus";
 import { NatBadge } from "./NatBadge";
 import { Notifications } from "./Notifications";
 import { UsageButton } from "./UsageButton";
+import { useWindows } from "./pieces/windows";
+import { SystemAppIcon, useSettingsApp } from "./pieces/systemApps";
+import { NotificationCenter } from "./pieces/NotificationCenter";
 import { DemoClock } from "./DemoMode";
 import { SidebarContent } from "./Sidebar";
 import { Badge, Dot, Skeleton } from "./ui";
@@ -30,6 +33,8 @@ export { TlsChip } from "./TlsIndicator";
 
 /** What this node is and whether the pipeline is closed: a line of badges. */
 function NodeChipItems() {
+  const windows = useWindows();
+  const settingsApp = useSettingsApp();
   const { t } = useI18n();
   const node = useNode();
   const cluster = useCluster();
@@ -62,6 +67,12 @@ function NodeChipItems() {
       {n.network_name && (
         <Link
           to="/config/network"
+          onClick={(event) => {
+            // Settings opens on Network information, in a window outside full screen mode.
+            if (!windows || windows.mode === "full" || !settingsApp) return;
+            event.preventDefault();
+            windows.open({ key: `system:${settingsApp.key}`, title: t(settingsApp.labelKey), path: "/config/network", icon: <SystemAppIcon app={settingsApp} /> });
+          }}
           data-testid="topbar-network"
           title={t("topbar.network", { name: n.network_name })}
           aria-label={t("topbar.network", { name: n.network_name })}
@@ -82,7 +93,7 @@ function NodeChipItems() {
         </Badge>
       )}
       <NatBadge />
-      {/* The machine count and the layer coverage are the network's operator
+      {/* The machine count is the network's operator
           summary. A visitor is not shown a network: admin-hub routing keeps it
           on the admin entry nodes and itself, so this count says something the
           visitor neither sees nor acts on - "1 node" reads as a network of one.
@@ -90,11 +101,6 @@ function NodeChipItems() {
       {profile !== "visitor" && !alone && c && c.peers.length > 0 && (
         <Badge tone={complete ? "aqua" : "amber"}>
           {t("topbar.nodeCount", { count: c.peers.length })}
-          {c.total_layers > 0 && (
-            <span className="font-mono">
-              · {t("topbar.layers", { covered: c.covered_layers, total: c.total_layers })}
-            </span>
-          )}
         </Badge>
       )}
     </>
@@ -254,8 +260,15 @@ export function Topbar() {
             <LanguageFlags menubar />
             <ThemeButton />
           </span>
-          <UsageButton />
-          <Notifications />
+          {/* A phone keeps the usage popover and the bell; a desktop has the
+              Notification Center, opened by the date and time. */}
+          <span className="contents lg:hidden">
+            <UsageButton />
+            <Notifications />
+          </span>
+          <span className="hidden lg:contents">
+            <NotificationCenter />
+          </span>
           <QuitNativeAppButton />
         </div>
       </header>

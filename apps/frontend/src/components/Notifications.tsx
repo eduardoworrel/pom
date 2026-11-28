@@ -175,9 +175,17 @@ function isPendingOffer(offer: NetworkOffer): boolean {
   return !offer.status || offer.status === "pending";
 }
 
-export function Notifications() {
+export function Notifications({ variant = "popover", open: centerOpen = false, onCount }: {
+  /** `center`: drawn as a widget of the Notification Center, which says when it is open. */
+  variant?: "popover" | "center";
+  open?: boolean;
+  /** The unread count, for the button that opens the Notification Center. */
+  onCount?: (count: number) => void;
+} = {}) {
   const { t, locale } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = variant === "center" ? centerOpen : ownOpen;
+  const setOpen = (next: boolean | ((was: boolean) => boolean)) => setOwnOpen(next);
   const ref = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const toast = useToast();
@@ -275,8 +283,10 @@ export function Notifications() {
     if (!open) setFreshNotices(new Set());
   }, [open]);
 
+  useEffect(() => onCount?.(count), [count, onCount]);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || variant === "center") return;
     const onClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -287,7 +297,7 @@ export function Notifications() {
       document.removeEventListener("mousedown", onClick);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, variant]);
 
   async function answerOffer(offer: NetworkOffer, accept: boolean) {
     try {
@@ -309,34 +319,8 @@ export function Notifications() {
     }
   }
 
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-label={t("notifications.activityAria", { count })}
-        aria-expanded={open}
-        className={clsx(
-          "relative flex h-6 w-7 items-center justify-center rounded-md transition-colors duration-150",
-          open ? "bg-fg/15 text-fg" : "text-fg/85 hover:bg-fg/10 hover:text-fg",
-        )}
-      >
-        <Bell className="h-[15px] w-[15px]" />
-        {count > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#ff3b30] px-[3px] text-[0.55rem] font-semibold leading-none text-white">
-            {count}
-          </span>
-        )}
-      </button>
-
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed right-3 top-9 z-50 w-[min(24rem,calc(100vw-1.5rem))] origin-top-right sm:absolute sm:right-0 sm:top-8 overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
-          >
+  const content = (
+    <>
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <span className="font-display text-sm font-semibold text-fg">
                 {t("notifications.title")}
@@ -692,6 +676,47 @@ export function Notifications() {
             >
               {t(authorityOffers.length > 0 ? "notifications.viewAdministration" : "notifications.allTransfers")}
             </button>
+    </>
+  );
+
+  if (variant === "center") {
+    if (!open) return null;
+    return (
+      <section data-testid="center-notifications" className="pom-widget overflow-hidden">
+        {content}
+      </section>
+    );
+  }
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-label={t("notifications.activityAria", { count })}
+        aria-expanded={open}
+        className={clsx(
+          "relative flex h-6 w-7 items-center justify-center rounded-md transition-colors duration-150",
+          open ? "bg-fg/15 text-fg" : "text-fg/85 hover:bg-fg/10 hover:text-fg",
+        )}
+      >
+        <Bell className="h-[15px] w-[15px]" />
+        {count > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#ff3b30] px-[3px] text-[0.55rem] font-semibold leading-none text-white">
+            {count}
+          </span>
+        )}
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed right-3 top-9 z-50 w-[min(24rem,calc(100vw-1.5rem))] origin-top-right sm:absolute sm:right-0 sm:top-8 overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
+          >
+            {content}
           </motion.div>
         )}
       </AnimatePresence>
