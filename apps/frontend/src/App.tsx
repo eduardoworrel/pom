@@ -18,6 +18,7 @@ import { PluginScreen } from "./components/PluginScreen";
 import { LogsTabs } from "./components/LogsTabs";
 import { Dock } from "./components/pieces/Dock";
 import { WindowLayer, WindowsProvider } from "./components/pieces/windows";
+import { DeployTabs } from "./components/DeployTabs";
 import { ShellWallpaper } from "./components/pieces/WallpaperView";
 import { isWindowFrame } from "./lib/windowFrame";
 import { PiecesProvider } from "./components/pieces/PiecesProvider";
@@ -562,9 +563,9 @@ function RouteContent() {
                 <Route path="/models/remote" element={<Navigate to={modelSearchRoute() ?? "/models"} replace />} />
                 <Route path="/models/slice" element={<Page><SliceModels /></Page>} />
                 <Route path="/shards" element={<Navigate to="/models" replace />} />
-                <Route path="/deploy" element={<Page><DeployModel /></Page>} />
+                <Route path="/deploy" element={<Page><DeployTabs><DeployModel /></DeployTabs></Page>} />
                 <Route path="/deploy/image" element={<Navigate to="/deploy?mode=image" replace />} />
-                <Route path="/deployments" element={<Page><Deployments /></Page>} />
+                <Route path="/deployments" element={<Page><DeployTabs><Deployments /></DeployTabs></Page>} />
                 <Route path="/logs/console" element={<Page><LogsTabs><LogsConsole /></LogsTabs></Page>} />
                 <Route path="/logs/source/:code" element={<Page><LogsTabs><LogSource /></LogsTabs></Page>} />
                 {/* The plugin's deployment logs joined the Cluster console tab. */}

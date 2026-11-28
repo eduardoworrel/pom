@@ -277,7 +277,7 @@ Per-file list:
   a demonstration visitor. Tests in `LogsTabs.test.tsx`.
 - `nav.ts` - `NAV`: the menu as data. Logs is one leaf (`/logs`). `DEV_ONLY_ROUTES` (Payments and Credit, features still in development) leave the menu unless `navForProfile` gets `devMode` (`pom_dev_mode`, from `POM_DEV_MODE`), and `App.tsx`'s `DevOnly` sends their addresses back to the Dashboard outside that mode. Deploy (`nav.deployments`) is a single entry to
   `/deploy` with `Rocket`; History (`/deployments`) has no menu entry and opens
-  from the History button beside Deploy on that screen. Logs has separate
+  from the History tab of `DeployTabs.tsx`, the tab row over both screens. Logs has separate
   leaves for requests and deployment; Network Chat is its own
   entry, and Models is one entry with no submenu (the search is the Hugging Face
   plugin's Search Models; `PLUGIN_ICONS` has `search` for it). The submenu does not

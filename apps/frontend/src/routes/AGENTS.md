@@ -616,6 +616,9 @@ while the node does not answer.
   in-flight request count. A missing `/api/ui/node` response is rendered as
   unavailable, never as an empty model, incomplete pipeline or zero.
 ## Deploy
+- `DeployModel.tsx` and `Deployments.tsx` sit under one tab row
+  (`components/DeployTabs.tsx`, wrapped in `App.tsx`): Deploy (`/deploy`) and
+  History (`/deployments`); the History button left the Deploy Studio's bar.
 - `DeployModel.tsx` - "Deploy on the network". Full-bleed Deploy Studio: a
   top bar with the mode (**Pipeline** or **Image model** - slice sets, Whole
   model and Tensor are not modes any more, `kind` is always `whole`), the
