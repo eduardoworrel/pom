@@ -449,6 +449,11 @@ export function PeerDetailCard({
                   {t("dashboard.here")}
                 </Badge>
               )}
+              {n?.profile === "worker" && n.admin_delegated && (
+                <Badge tone="iris" className="px-1.5 py-0 text-[0.58rem]" data-testid="peer-delegated">
+                  {t("lobby.delegation.delegatedShort")}
+                </Badge>
+              )}
               {cpuWarning && (
                 <span data-testid="peer-cpu-warning" className="inline-flex">
                   <AlertTooltip

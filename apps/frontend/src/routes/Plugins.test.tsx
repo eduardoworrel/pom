@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router-dom";
 import { LocaleProvider } from "../i18n/provider";
 import { PAGE_SIZE, Plugins } from "./Plugins";
 import { ApiError } from "../lib/api";
-import { pluginTarget, setPluginTarget } from "../lib/pluginTarget";
 
 function pluginStatus(code: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -130,7 +129,10 @@ const mocks = vi.hoisted(() => ({
   cluster: { data: undefined as { peers: unknown[] } | undefined },
 }));
 
-vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => mocks.queryClient }));
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => mocks.queryClient,
+  useQueries: ({ queries }: { queries: unknown[] }) => queries.map(() => ({ data: undefined, isLoading: true })),
+}));
 vi.mock("../lib/api", () => ({
   api: { post: mocks.post, del: mocks.del },
   ApiError: class extends Error {
@@ -153,6 +155,18 @@ vi.mock("../lib/queries", () => ({
   useCluster: () => mocks.cluster,
 }));
 vi.mock("../lib/pluginPurchase", () => ({ navigateToPluginPurchase: mocks.navigateToPluginPurchase, navigateToPluginContact: mocks.navigateToPluginContact }));
+
+/** A GitHub plugin registered on this node, the card the cluster tests open. */
+function githubRepositoryFixture() {
+  return {
+    id: "repo-g",
+    repository_url: "https://github.com/acme/pom-plugin-github-example",
+    manifest: { schema: 1, plugin_code: "github_example", display_name: "GitHub Example", description: null, plugin_abi: 1, feature_set: [], artifacts: {}, preferences: null },
+    releases: [{ release_id: "1", tag_name: "v1.0.0", name: null, changelog: null, published_at: "2026-01-01T00:00:00Z", prerelease: false, asset_name: "g.so", asset_size: 1, available_for_node: true }],
+    checked_at: "2026-09-24T00:00:00Z",
+    check_error: null,
+  };
+}
 
 function renderPage(initialLocale: "en" | "pt-BR" = "pt-BR") {
   return render(
@@ -191,35 +205,33 @@ describe("Plugins", () => {
     mocks.catalogQueries.length = 0;
     mocks.node.data = { system: { os: "linux", arch: "x86_64" } };
     mocks.cluster.data = undefined;
-    setPluginTarget(null);
     mocks.navigateToPluginPurchase.mockReset();
     mocks.navigateToPluginContact.mockReset();
     mocks.queryClient.invalidateQueries.mockReset();
     localStorage.clear();
   });
 
-  it("lets an admin pick a worker that delegated its management, and only such a worker", () => {
-    mocks.node.data = { profile: "admin", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
-    const worker = (node_id: string, hostname: string, admin_delegated: boolean) => ({
-      node_id,
-      short_id: node_id.slice(0, 12),
-      is_self: false,
-      node: { profile: "worker", hostname, admin_delegated, system: { os: "linux", arch: "aarch64" } },
-    });
-    mocks.cluster.data = { peers: [worker("w-delegated", "gpu-box", true), worker("w-self", "own-box", false)] };
+  it("gives each plugin a Cluster button and a banner on an admin with delegated workers", () => {
+    mocks.node.data = { profile: "admin", hostname: "admin-01", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    mocks.cluster.data = { peers: [{ node_id: "w", short_id: "w", is_self: false, node: { profile: "worker", hostname: "gpu-box", admin_delegated: true } }] };
+    mocks.githubRepositories.data = [githubRepositoryFixture()];
     renderPage("en");
-    const picker = screen.getByTestId("plugins-machine") as HTMLSelectElement;
-    const labels = Array.from(picker.options).map((option) => option.textContent);
-    expect(labels).toEqual(["This machine", "gpu-box (delegated)"]);
-    fireEvent.change(picker, { target: { value: "w-delegated" } });
-    expect(pluginTarget()).toBe("w-delegated");
+    expect(screen.getByTestId("plugins-cluster-banner").textContent).toContain("1 delegated worker");
+    expect(screen.getByTestId("plugin-cluster-github_example")).toBeTruthy();
   });
 
-  it("shows no machine picker without a delegated worker or to a worker", () => {
-    mocks.node.data = { profile: "worker", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
-    mocks.cluster.data = { peers: [{ node_id: "w", short_id: "w", is_self: false, node: { profile: "worker", admin_delegated: true } }] };
+  it("shows no Cluster button without a delegated worker or to a worker", () => {
+    mocks.githubRepositories.data = [githubRepositoryFixture()];
+    mocks.node.data = { profile: "admin", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    mocks.cluster.data = { peers: [{ node_id: "w", short_id: "w", is_self: false, node: { profile: "worker", admin_delegated: false } }] };
     renderPage("en");
-    expect(screen.queryByTestId("plugins-machine")).toBeNull();
+    expect(screen.queryByTestId("plugin-cluster-github_example")).toBeNull();
+    expect(screen.queryByTestId("plugins-cluster-banner")).toBeNull();
+    cleanup();
+    mocks.node.data = { profile: "worker", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    mocks.cluster.data = { peers: [{ node_id: "w2", short_id: "w2", is_self: false, node: { profile: "worker", admin_delegated: true } }] };
+    renderPage("en");
+    expect(screen.queryByTestId("plugin-cluster-github_example")).toBeNull();
   });
 
   it("has no Services tab any more: the apps moved to Pieces", () => {

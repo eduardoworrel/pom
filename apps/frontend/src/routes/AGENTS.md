@@ -220,12 +220,12 @@ Per-file list:
 - `MyMachine.tsx` admin delegation: on a worker, a panel shows whether the
   machine delegated its management to the admins (`node.admin_delegated`) and
   gives or withdraws it (`POST /api/ui/network/admin-delegation`).
-- `Plugins.tsx` machine picker: on an admin with delegated workers in sight
-  (`lib/adminDelegation.ts::delegatedWorkers`), the header picks the machine
-  whose plugins the screen manages (`lib/pluginTarget.ts`); the target's OS,
-  architecture and `pom_dev_mode` replace this node's, the POM update check
-  is skipped, and a target that withdraws delegation falls back to this
-  machine. Leaving the screen resets it.
+- `Plugins.tsx` cluster management: every action of a card stays on this
+  machine. On an admin with delegated workers in sight (`lib/pluginCluster.ts`
+  `clusterMachines`), a banner says how many it manages, and each card with a
+  GitHub source or a required license gets a **Cluster** button and an "On N
+  of M machines · K updates" line (`clusterSummary` over `useMachinesPlugins`)
+  that open `components/PluginClusterDialog.tsx` for that plugin.
 - `Plugins.tsx` - `/plugins` combines the public catalog, read by the node
   (`/api/ui/plugin-catalog`), with local state from
   `GET /api/ui/plugins`, using `code` as the identity. The public client lives

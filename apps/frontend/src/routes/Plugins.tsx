@@ -8,11 +8,12 @@ import { PlatformIcon } from "../components/PlatformIcon";
 import { useUpdatesCheck } from "../components/UpdatesCheck";
 import { compatibleReleases, sameVersion } from "../lib/pluginReleases";
 import { ApiError, api } from "../lib/api";
-import { adminMayManage, delegatedWorkers } from "../lib/adminDelegation";
-import { setPluginTarget, usePluginTarget } from "../lib/pluginTarget";
 import { keys, useCluster, useDevelopmentPluginSources, useGithubRepositories, useNode, usePlugins, usePublicPlugin, usePublicPluginCatalog } from "../lib/queries";
 import { useSearchParams } from "react-router-dom";
 import type { DevelopmentPluginError, DevelopmentPluginRebuildResult, DevelopmentPluginSource, GithubRepository, GithubRepositoryRelease, PluginPreferences, PluginPreferencesSchema, PluginStatus } from "../lib/types";
+import { clusterMachines, machinePlugin, useMachinesPlugins, type ClusterMachine } from "../lib/pluginCluster";
+import { PluginClusterDialog } from "../components/PluginClusterDialog";
+import { Server } from "lucide-react";
 import { releaseForTarget, supportedPlatforms, type PublicPluginCatalogEntry } from "../lib/pluginCatalog";
 import { navigateToPluginContact, navigateToPluginPurchase } from "../lib/pluginPurchase";
 import { promotionEnd, promotionFor, salesByContact, termPrice, type PlanInterval } from "../lib/pluginPricing";
@@ -326,6 +327,10 @@ type PluginCardProps = {
   developmentSuccess: string | null;
   developmentFailure: string | null;
   onDevelopmentBuild: (source: DevelopmentPluginSource) => void;
+  /** On an admin with delegated workers: how many machines hold this plugin. */
+  cluster?: { installed: number; total: number; updates: number } | null;
+  /** Opens the cluster dialog; absent when there is no other machine to manage. */
+  onManageCluster?: () => void;
 };
 
 function PluginCard({
@@ -358,6 +363,8 @@ function PluginCard({
   developmentSuccess,
   developmentFailure,
   onDevelopmentBuild,
+  cluster,
+  onManageCluster,
 }: PluginCardProps) {
   const readOnly = isDemoUser();
   const { t } = useI18n();
@@ -746,6 +753,16 @@ function PluginCard({
                 : developmentSource.active ? t("plugins.devRebuildInstall") : t("plugins.devInstall")}
             </Button>
           )}
+          {onManageCluster && (
+            <Button
+              variant="outline"
+              icon={<Server className="h-3.5 w-3.5" aria-hidden="true" />}
+              data-testid={`plugin-cluster-${code}`}
+              onClick={onManageCluster}
+            >
+              {t("plugins.cluster.button")}
+            </Button>
+          )}
           {entry?.coming_soon && !active && (
             <Badge tone="iris">{t("plugins.comingSoon")}</Badge>
           )}
@@ -762,6 +779,17 @@ function PluginCard({
           )}
         </div>
 
+        {cluster && onManageCluster && (
+          <button
+            type="button"
+            data-testid={`plugin-cluster-summary-${code}`}
+            onClick={onManageCluster}
+            className="text-left text-[0.7rem] text-muted underline-offset-2 hover:text-fg hover:underline"
+          >
+            {t("plugins.cluster.summary", { installed: cluster.installed, total: cluster.total })}
+            {cluster.updates > 0 && ` · ${t("plugins.cluster.summaryUpdates", { count: cluster.updates })}`}
+          </button>
+        )}
         {deactivateFailedCode === code && (
           <p role="alert" className="text-xs text-rose">{t("plugins.deactivateFailed")}</p>
         )}
@@ -869,23 +897,19 @@ export function Plugins() {
   const catalog = usePublicPluginCatalog();
   const githubRepositories = useGithubRepositories();
   const node = useNode();
-  // An admin manages the plugins of a worker that delegated its management,
-  // from here: the calls go through this node to it (`pluginTarget`).
-  const cluster = useCluster();
-  const isAdmin = node.data?.profile === "admin";
-  const managedWorkers = isAdmin && !readOnly ? delegatedWorkers(cluster.data?.peers) : [];
-  const pluginTarget = usePluginTarget();
-  const targetPeer = pluginTarget ? cluster.data?.peers.find((peer) => peer.node_id === pluginTarget) ?? null : null;
-  // Leaving the screen gives the plugin calls back to this machine; a target
-  // that withdrew its delegation (or left) is dropped too.
-  useEffect(() => () => setPluginTarget(null), []);
-  useEffect(() => {
-    if (pluginTarget && cluster.data && !adminMayManage(targetPeer)) setPluginTarget(null);
-  }, [pluginTarget, cluster.data, targetPeer]);
-  const targetNode = pluginTarget ? targetPeer?.node ?? null : node.data ?? null;
+  // An admin manages the plugins of the workers that delegated their
+  // management, one plugin at a time, from each card's Cluster dialog.
+  const liveCluster = useCluster();
+  const isAdmin = node.data?.profile === "admin" && !readOnly;
+  const machines: ClusterMachine[] = isAdmin
+    ? clusterMachines(liveCluster.data?.peers, node.data?.hostname ?? t("plugins.cluster.thisMachine"))
+    : [];
+  const managedCount = machines.filter((machine) => machine.nodeId !== null && !machine.withheld).length;
+  const clusterReads = useMachinesPlugins(machines, managedCount > 0);
+  const [clusterCode, setClusterCode] = useState<string | null>(null);
   // Local development builds install on this machine only, so every profile
   // gets them; `pom_dev_mode` is what turns them on.
-  const developmentEnabled = targetNode?.pom_dev_mode === true;
+  const developmentEnabled = node.data?.pom_dev_mode === true;
   const developmentSources = useDevelopmentPluginSources(developmentEnabled);
   // `?tab=` picks a tab (old links); Services moved to Pieces.
   const [searchParams] = useSearchParams();
@@ -1156,8 +1180,8 @@ export function Plugins() {
     </nav>
   );
   const licenseStatusAvailable = !plugins.isLoading && !plugins.isError && plugins.data !== undefined;
-  const targetOs = targetNode?.system.os ?? null;
-  const targetArch = targetNode?.system.arch ?? null;
+  const targetOs = node.data?.system.os ?? null;
+  const targetArch = node.data?.system.arch ?? null;
   const deactivateCard = deactivateTarget ? cardFor(deactivateTarget) : undefined;
   const deactivateName = deactivateCard?.entry?.display_name ?? deactivateCard?.repository?.manifest.display_name ?? deactivateTarget ?? "";
   const uninstallingPublicPlugin = deactivateCard?.status?.public_install === true;
@@ -1223,10 +1247,29 @@ export function Plugins() {
     }
   }
 
+  /** How many of the managed machines hold `code`, and how many can update. */
+  function clusterSummary(code: string, repositoryUrl: string | null, requiresLicense: boolean) {
+    const live = machines.filter((machine) => !machine.withheld);
+    let installed = 0;
+    let updates = 0;
+    for (const machine of live) {
+      const read = clusterReads.get(machine.nodeId ?? "self")?.data;
+      if (!read) continue;
+      const state = machinePlugin(code, repositoryUrl, requiresLicense, read.statuses, read.repositories);
+      if (state.version) installed += 1;
+      if (state.version && state.action) updates += 1;
+    }
+    return { installed, total: live.length, updates };
+  }
+
   function renderCard({ code, entry, status, repository, licenseStatus }: ReturnType<typeof cardFor>) {
+    const repositoryUrl = repository?.repository_url ?? entry?.github_url ?? null;
+    const requiresLicense = entry?.requires_license === true && !repository;
     return (
       <PluginCard
         key={code}
+        cluster={managedCount > 0 ? clusterSummary(code, repositoryUrl, requiresLicense) : null}
+        onManageCluster={managedCount > 0 && (repositoryUrl || requiresLicense) ? () => setClusterCode(code) : undefined}
         code={code}
         entry={entry}
         status={status}
@@ -1292,22 +1335,6 @@ export function Plugins() {
         subtitle={readOnly ? t("demo.readOnly") : t("plugins.subtitle")}
         actions={readOnly ? undefined : (
           <div className="flex flex-wrap items-center gap-2">
-          {managedWorkers.length > 0 && (
-            <Select
-              compact
-              aria-label={t("plugins.machine")}
-              data-testid="plugins-machine"
-              value={pluginTarget ?? ""}
-              onChange={(event) => setPluginTarget(event.target.value || null)}
-            >
-              <option value="">{t("plugins.machineSelf")}</option>
-              {managedWorkers.map((peer) => (
-                <option key={peer.node_id} value={peer.node_id}>
-                  {t("plugins.machineDelegated", { name: peer.node?.hostname || peer.short_id })}
-                </option>
-              ))}
-            </Select>
-          )}
           {tab === "catalog" && <Button
             variant="outline"
             loading={updatesCheck.checking}
@@ -1319,6 +1346,21 @@ export function Plugins() {
           </div>
         )}
       />
+      {clusterCode && (() => {
+        const card = cardFor(clusterCode);
+        const repositoryUrl = card?.repository?.repository_url ?? card?.entry?.github_url ?? null;
+        return (
+          <PluginClusterDialog
+            open
+            code={clusterCode}
+            name={card?.entry?.display_name ?? card?.repository?.manifest.display_name ?? clusterCode}
+            repositoryUrl={repositoryUrl}
+            requiresLicense={card?.entry?.requires_license === true && !card?.repository}
+            machines={machines}
+            onClose={() => setClusterCode(null)}
+          />
+        );
+      })()}
       {!readOnly && <Tabs
         label={t("plugins.tabsLabel")}
         value={tab}
@@ -1330,6 +1372,12 @@ export function Plugins() {
       />}
 
       <div className="min-h-0 min-w-0 flex-1 overflow-auto px-5 py-5">
+        {tab === "catalog" && managedCount > 0 && (
+          <div data-testid="plugins-cluster-banner" className="mb-4 flex items-center gap-2 rounded-lg border border-iris/30 bg-iris/8 px-3 py-2 text-xs text-fg">
+            <Server className="h-4 w-4 shrink-0 text-iris" aria-hidden="true" />
+            <span>{t("plugins.cluster.banner", { count: managedCount })}</span>
+          </div>
+        )}
         {tab === "catalog" ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)]">
           <div className="order-2 min-w-0 space-y-4 lg:order-1">

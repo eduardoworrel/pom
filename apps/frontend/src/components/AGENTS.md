@@ -151,6 +151,13 @@ Per-file list:
   POM is always last, since installing it restarts the node; each row keeps
   its own installing/installed/failed state. The checks themselves live in
   `../routes/Plugins.tsx` (`checkAllUpdates`); tests in `Plugins.test.tsx`.
+- `PluginClusterDialog.tsx` - one plugin on the cluster, opened from a plugin
+  card's Cluster button: a row per machine (`lib/pluginCluster.ts`) with its
+  version and its next step (install, update to, activate license), a
+  checkbox, Select all and "Apply to N machines"; each machine runs on its own
+  with its running/done/failed state and Try again. A license key field shows
+  for a licensed plugin and is never saved. Workers that did not delegate are
+  listed greyed. Tests in `PluginClusterDialog.test.tsx`.
 - `PluginLoading.tsx` - the Pieces wallpaper's animation (`PuzzleBackdrop` with
   `loop` and a faster `speed`) drawn in place of a plugin screen that is
   still opening, named with `plugins.loadingNamed`,
@@ -709,6 +716,8 @@ Per-file list:
   as a dead end sent the user looking for a defect that did not exist. See
   `docs/subsystems/p2p-network.md`, "The address that stopped answering".
   `PipelineRail` and `ModelNetworkCanvas` make the same distinction.
+  A worker that delegated its management to the admins gets a "Delegated"
+  badge beside its name (`peer-delegated`).
   `RemoveNode` and `ReleaseSlice` render from here - both in one
   **toolbar at the top of the card**, beside the MTP badge,
   instead of scattered through the footer. `RemoveNode` releases this machine's slice of the model

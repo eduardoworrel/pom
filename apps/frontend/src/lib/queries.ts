@@ -27,7 +27,6 @@ import {
  */
 export const DEFAULT_ADMIN_PASSWORD = "admin";
 import { modelDownloadJobs, modelDownloadPollInterval } from "./modelProvider";
-import { usePluginTarget } from "./pluginTarget";
 import { fetchPublicPlugin, fetchPublicPluginCatalog, type PublicPluginCatalogQuery } from "./pluginCatalog";
 import { jobsPollInterval, offersPollInterval } from "./polling";
 import { isConnecting } from "./connection";
@@ -232,10 +231,8 @@ function inactivePlugin(code: string): PluginStatus {
  * A missing endpoint (older node) is treated as an empty catalog, fail-closed.
  */
 export function usePlugins() {
-  // The Plugins screen may manage a delegated worker (`pluginTarget`).
-  const target = usePluginTarget();
   return useQuery<PluginStatus[]>({
-    queryKey: [...keys.plugins, target ?? "self"],
+    queryKey: keys.plugins,
     // A signed-in person reaches the installed list only on a demonstration
     // node, read-only (`user_may_call`).
     enabled: !isUserSession() || isDemoUser(),
@@ -247,9 +244,8 @@ export function usePlugins() {
 
 /** Repository registrations are local to this POM node, never read from the license catalog. */
 export function useGithubRepositories() {
-  const target = usePluginTarget();
   return useQuery<GithubRepository[]>({
-    queryKey: [...keys.githubRepositories, target ?? "self"],
+    queryKey: keys.githubRepositories,
     queryFn: () => optional(api.get<GithubRepository[]>("/api/ui/plugins/github-repositories"), []),
     retry: false,
     refetchInterval: 60_000,
@@ -258,9 +254,8 @@ export function useGithubRepositories() {
 
 /** Local mounted plugin sources are queried only by the development admin view. */
 export function useDevelopmentPluginSources(enabled: boolean) {
-  const target = usePluginTarget();
   return useQuery<DevelopmentPluginSources>({
-    queryKey: [...keys.developmentPluginSources, target ?? "self"],
+    queryKey: keys.developmentPluginSources,
     queryFn: () => api.get<DevelopmentPluginSources>("/api/ui/plugins/dev-sources"),
     enabled,
     retry: false,

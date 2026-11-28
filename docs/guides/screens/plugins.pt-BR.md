@@ -37,8 +37,8 @@ Plugins gratuitos instalam com um clique. Um plugin pago abre a página de compr
 **Adicionar do GitHub** recebe o endereço de um repositório público e instala a versão mais nova compatível com esta máquina. Um plugin de fora da equipe do PoM pede uma confirmação antes: o código dele não foi revisado.
 ### Mantendo em dia
 **Verificar atualizações** consulta todos os plugins instalados e o próprio PoM de uma vez, e lista o que há de mais novo. O PoM é instalado por último, porque reinicia o nó.
-### Outra máquina
-Num admin, quando há workers que delegaram o gerenciamento, um seletor **Máquina** no topo gerencia um deles em vez desta máquina: os plugins instalados, licenças, configurações, repositórios e atualizações. As telas do próprio plugin continuam abrindo naquela máquina.
+### O cluster
+Instalar e os outros botões do card agem nesta máquina. Num admin, quando há workers que delegaram o gerenciamento, cada card ganha também **Cluster** e uma linha dizendo em quantas máquinas o plugin está instalado. Cluster abre uma janela com a versão em cada máquina e o passo que ela pode dar - instalar, atualizar para a versão mais nova para aquela máquina, ou ativar a licença - uma máquina por vez ou várias marcadas de uma vez. Workers que não delegaram aparecem esmaecidos: o operador deles gerencia os plugins.
 :::
 
 :::note Desenvolva seu plugin

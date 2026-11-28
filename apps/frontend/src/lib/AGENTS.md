@@ -269,12 +269,17 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   screen's targets) and `delegationLabel` (the "Delegated" / "Not delegated"
   tag on admission records). The worker enforces it; these only avoid
   offering what it would refuse.
-- `pluginTarget.ts` - which machine the Plugins screen manages: `null` is this
-  node, a `node_id` a delegated worker. `api.ts::request` adds `?node_id=` to
-  the plugin management calls (`withPluginTarget`; never a plugin's screens,
-  assets, events, RPC or lifecycle) and the node forwards them
-  (`remote_management`). The plugin queries key on the target; the screen
-  resets it when it unmounts.
+- `pluginTarget.ts` - `withPluginTarget(path, nodeId)` adds `?node_id=` to a
+  plugin management call (never a plugin's screens, assets, events, RPC or
+  lifecycle) so this node forwards it to that machine (`remote_management`).
+- `pluginCluster.ts` - one plugin across the managed machines:
+  `clusterMachines` (this machine, delegated workers, then the workers that
+  did not delegate, greyed; never an admin), `machinePlugin` (installed version
+  and the one next step: install the newest release compatible with that
+  machine, registering the repository there first; update a GitHub install;
+  activate the license; apply a licensed update), `useMachinesPlugins` (each
+  machine's plugins and repositories, query key `cluster-plugins`),
+  and `runMachineAction`; releases come from `pluginReleases.ts`.
 - `pluginCatalog.ts` - reads the public plugin catalog through this node
   (`/api/ui/plugin-catalog`, `api.ts`), so the page never leaves its own origin
   and the store's CORS policy does not matter; `fetchPublicPluginCatalog` takes an
