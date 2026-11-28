@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -828,12 +829,13 @@ export default function App() {
           {/* In full screen mode, Settings and a plugin with several pages list
               them on the side, as in their windows. */}
           <SettingsWindow>
+          {/* Pieces runs under the translucent top bar, so the wallpaper shows
+              through it; every other screen starts below the bar. */}
           <main
-            className={
-              isChat || isFullBleed
-                ? "min-h-0 flex-1 overflow-hidden pt-8"
-                : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain pt-8"
-            }
+            className={clsx(
+              isChat || isFullBleed ? "min-h-0 flex-1 overflow-hidden" : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain",
+              location.pathname !== "/pieces" && "pt-8",
+            )}
           >
             <RouteContent />
           </main>

@@ -272,7 +272,7 @@ export function Pieces() {
             onKeyDown={(event) => {
               if (event.key === "Escape") setSelected(new Set());
             }}
-            className="absolute inset-0 outline-none"
+            className="absolute inset-0 top-8 outline-none"
           >
             {stopped.map(deskIcon)}
             {marquee && (
