@@ -53,6 +53,17 @@ function notifyMarkerChanged() {
   for (const listener of listeners) listener();
 }
 
+// Another page of this panel read a room (a dock window, another tab): take
+// its marker, so the badges here drop too. `storage` fires only in the others.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    const room = (Object.keys(STORAGE) as Room[]).find((r) => STORAGE[r] === event.key);
+    if (!room) return;
+    markers[room] = loadMarker(room);
+    notifyMarkerChanged();
+  });
+}
+
 function markRead(room: Room, messages: NetworkChatEvent[]) {
   const latest = messages[messages.length - 1];
   if (!latest || markers[room]?.messageId === latest.messageId) return;
@@ -136,6 +147,20 @@ export function useNetworkChatUnread(active: boolean, enabled = true) {
  * is asked and the count is zero. The first answer marks what is already
  * there as read, like the members' room.
  */
+/**
+ * The unread messages of the network Chat (members' room) plus, for an admin
+ * while the network has a lobby, the lobby's: the count the dock's Networks
+ * icon and the menu's Networks entry carry.
+ */
+export function useChatUnread(): { network: number; lobby: number; total: number } {
+  const open = useNetworkChatOpen();
+  const { unreadCount, snapshot } = useNetworkChatUnread(false, open);
+  const node = useNode();
+  const lobby = useLobbyUnread(Boolean(node.data?.authority_level) && snapshot?.lobbyEnabled === true);
+  const network = open ? unreadCount : 0;
+  return { network, lobby, total: network + lobby };
+}
+
 export function useLobbyUnread(enabled: boolean) {
   const query = useNetworkChat("lobby", enabled);
   const node = useNode();

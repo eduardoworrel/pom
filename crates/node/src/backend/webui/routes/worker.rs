@@ -30,6 +30,18 @@ pub(super) fn routes() -> Router<GatewayState> {
             get(get_transport).post(save_transport),
         )
         .route("/api/ui/guide", get(get_guide).post(update_guide))
+        .route(
+            "/api/ui/appearance",
+            get(get_appearance).post(save_appearance),
+        )
+        .route(
+            "/api/ui/appearance/images",
+            post(upload_image).layer(axum::extract::DefaultBodyLimit::max(MAX_IMAGE_BYTES)),
+        )
+        .route(
+            "/api/ui/appearance/images/:id",
+            get(get_image).delete(delete_image),
+        )
         .route("/api/ui/network/relay", get(get_relay).post(save_relay))
         .route("/api/ui/plan", post(plan_split_endpoint))
         .route("/api/ui/model-identity", post(model_identity))

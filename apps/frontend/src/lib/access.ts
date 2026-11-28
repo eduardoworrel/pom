@@ -76,6 +76,8 @@ const INFER_ROUTES = [
   "/config/credit",
   "/config/sharing",
   "/config/preferences",
+  // The Pieces wallpaper is this browser's.
+  "/config/appearance",
   // The panel password belongs to every profile's own machine.
   "/config/password",
   // Anchoring trust precedes authority and is not the privilege of any

@@ -23,6 +23,7 @@ vi.mock("./lib/queries", () => ({
   useAdminSurface: () => ({ data: adminSurface.value, isLoading: false, isError: false }),
   useAdminAccess: () => ({ data: { default_password: false } }),
   useNetworkChat: () => ({ data: { notices: [] } }),
+  useNetworkInfo: () => ({ data: { network: { chat_visitors: false } } }),
   usePluginUi: () => ({ data: { plugins: pluginUi.plugins }, isLoading: false, isError: false }),
   // Node complete enough for the top bar and the menu footer to
   // render: a `data: null` brings down the `NodeChip` at `node.data!` and the

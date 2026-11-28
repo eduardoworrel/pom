@@ -562,6 +562,7 @@ export function Badge({
   return (
     <span
       data-testid={testId}
+      data-badge=""
       className={clsx(
         "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5",
         "text-[0.72rem] font-medium leading-5",

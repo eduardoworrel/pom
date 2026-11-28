@@ -771,3 +771,10 @@ The mechanism lives in `docs/subsystems/plugins-ui.md`; these are the files that
   reload.
 - `pluginI18n.ts` - loads/validates/installs the plugin's text catalogs (`syncPluginCatalogs`), in
   the selected locales.
+- `wallpaper.ts` - the Pieces wallpaper on the node (`/api/ui/appearance`): `appearanceApi`
+  (state, save, add/remove images), `useAppearance`/`useWallpaper`/`useImageUrl` (images read as
+  blobs with the panel's credentials), the Unsplash search with the operator's key and the
+  attribution. Pages of the panel learn of a change through a `storage` event on
+  `<slug>.wallpaper.rev`.
+- `activeApp.ts` - the dock app last opened as a whole page (full screen mode), so Settings and a
+  plugin with several pages keep their side list (`components/pieces/SettingsWindow.tsx`).

@@ -44,6 +44,23 @@ interface PendingConfirm {
   resolve: (action: "accepted" | "cancelled") => void;
 }
 
+/**
+ * Only the language and the theme, for a dock window (`?pom-window=1`): the
+ * plugin screen in it follows a change made in the shell, while the notices,
+ * toasts and commands stay with the shell's one `PluginBridge`.
+ */
+export function PluginContextBridge() {
+  const { locale } = useI18n();
+  const { theme } = useTheme();
+  useEffect(() => {
+    publishPluginEvent("locale.changed", { locale });
+  }, [locale]);
+  useEffect(() => {
+    publishPluginEvent("theme.changed", { theme });
+  }, [theme]);
+  return null;
+}
+
 export function PluginBridge() {
   const { t, locale } = useI18n();
   const { theme } = useTheme();

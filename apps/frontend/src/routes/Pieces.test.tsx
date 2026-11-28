@@ -6,10 +6,14 @@ import { LocaleProvider } from "../i18n/provider";
 import { Pieces } from "./Pieces";
 import { PiecesProvider } from "../components/pieces/PiecesProvider";
 import { Dock } from "../components/pieces/Dock";
+import { ProfileProvider } from "../lib/profile";
+import type { Profile } from "../lib/profile";
 
 const manifest = (code: string) => ({ schema: "pom-plugin-ui/v1", plugin_code: code, menu: [], routes: [], screens: {}, assets: [] });
 
 const mocks = vi.hoisted(() => ({
+  wallpaper: null as null | { choice: { kind: string; author?: string; photoUrl?: string }; url: string | null },
+  chatMessages: [] as unknown[],
   openPlugin: vi.fn(),
   closePlugin: vi.fn(),
   setPluginLifecycle: vi.fn(),
@@ -24,6 +28,10 @@ vi.mock("../lib/pluginUi", async (original) => {
   const actual = await original<typeof import("../lib/pluginUi")>();
   return { ...actual, pluginMenuItems: () => menu.items };
 });
+// The wallpaper comes from the node; here, the default unless a test sets one.
+vi.mock("../lib/wallpaper", () => ({
+  useWallpaper: () => mocks.wallpaper ?? { choice: { kind: "default" }, url: null },
+}));
 vi.mock("../lib/api", () => ({
   openPlugin: mocks.openPlugin,
   closePlugin: mocks.closePlugin,
@@ -32,21 +40,27 @@ vi.mock("../lib/api", () => ({
 vi.mock("../lib/queries", () => ({
   usePluginUi: () => ({ data: { plugins: mocks.plugins }, isLoading: false, refetch: mocks.refetch }),
   useNode: () => ({ data: mocks.node }),
+  useNetworkInfo: () => ({ data: { network: { chat_visitors: false } } }),
+  useNetworkChat: () => ({ data: { messages: mocks.chatMessages ?? [], enabled: true, lobbyEnabled: false }, isSuccess: true }),
   usePublicPluginCatalog: () => ({ data: { plugins: mocks.catalog } }),
 }));
 
-function mount() {
+function mount(profile?: Profile) {
+  const tree = (
+    <MemoryRouter initialEntries={["/pieces"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <PiecesProvider>
+        <Routes>
+          <Route path="/pieces" element={<Pieces />} />
+          <Route path="/hermes/main" element={<p>hermes screen</p>} />
+          <Route path="/models" element={<p>models screen</p>} />
+        </Routes>
+        <Dock />
+      </PiecesProvider>
+    </MemoryRouter>
+  );
   return render(
     <LocaleProvider initialLocale="en">
-      <MemoryRouter initialEntries={["/pieces"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <PiecesProvider>
-          <Routes>
-            <Route path="/pieces" element={<Pieces />} />
-            <Route path="/hermes/main" element={<p>hermes screen</p>} />
-          </Routes>
-          <Dock />
-        </PiecesProvider>
-      </MemoryRouter>
+      {profile ? <ProfileProvider initialProfile={profile}>{tree}</ProfileProvider> : tree}
     </LocaleProvider>,
   );
 }
@@ -101,11 +115,11 @@ describe("Services", () => {
     mocks.node = { plugin_services: [], config: null };
   });
 
-  it("opens a closed app with a click, which moves it to the dock", async () => {
+  it("opens a closed app with a double click, which moves it to the dock", async () => {
     mocks.plugins = [{ code: "hermes", version: "0.2.0", manifest: manifest("hermes"), on_demand: true, running: false }];
     mocks.openPlugin.mockResolvedValue({ code: "hermes", running: true });
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "Open Hermes" }));
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Open Hermes" }));
     await waitFor(() => expect(mocks.openPlugin).toHaveBeenCalledWith("hermes"));
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
   });
@@ -125,7 +139,7 @@ describe("Services", () => {
     mocks.plugins = [{ code: "hermes", version: "0.2.0", manifest: manifest("hermes"), on_demand: true, running: false }];
     mocks.openPlugin.mockResolvedValue({ code: "hermes", running: true });
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "Open Hermes" }));
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Open Hermes" }));
     // At once on the dock, bouncing while it starts.
     const docked = within(screen.getByTestId("services-dock")).getByTestId("background-service-hermes");
     expect(docked.querySelector(".animate-bounce")).toBeTruthy();
@@ -187,6 +201,140 @@ describe("Services", () => {
     expect(icon.style.left).toBe("324px");
     expect(icon.style.top).toBe("224px");
     expect(window.localStorage.getItem(Object.keys(window.localStorage).find((k) => k.endsWith("services.desktop")) ?? "")).toContain("hermes");
+  });
+
+  it("selects icons with a box drawn on the desktop and drags the selection together", () => {
+    mocks.plugins = [
+      { code: "hermes", version: "0.2.0", manifest: manifest("hermes"), on_demand: true, running: false },
+      { code: "goose", version: "0.1.0", manifest: manifest("goose"), on_demand: true, running: false },
+    ];
+    window.localStorage.removeItem("pom.services.desktop");
+    mount();
+    const desk = screen.getByRole("region", { name: "Available" });
+    desk.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+    const hermes = screen.getByTestId("background-service-hermes");
+    const goose = screen.getByTestId("background-service-goose");
+    // The two first icons sit in the first column; a box over it takes both.
+    fireEvent.pointerDown(desk, { button: 0, clientX: 5, clientY: 5, pointerId: 1 });
+    fireEvent.pointerMove(desk, { clientX: 140, clientY: 300, pointerId: 1 });
+    expect(screen.getByTestId("desk-marquee")).toBeTruthy();
+    fireEvent.pointerUp(desk, { pointerId: 1 });
+    expect(hermes.dataset.selected).toBe("true");
+    expect(goose.dataset.selected).toBe("true");
+    const [hx, gx] = [parseFloat(hermes.style.left), parseFloat(goose.style.left)];
+    fireEvent.pointerDown(hermes, { button: 0, clientX: 40, clientY: 40, pointerId: 1 });
+    fireEvent.pointerMove(hermes, { clientX: 240, clientY: 40, pointerId: 1 });
+    fireEvent.pointerUp(hermes, { pointerId: 1 });
+    expect(parseFloat(hermes.style.left)).toBe(hx + 200);
+    expect(parseFloat(goose.style.left)).toBe(gx + 200);
+    // A press on the empty desktop clears the selection.
+    fireEvent.pointerDown(desk, { button: 0, clientX: 900, clientY: 700, pointerId: 1 });
+    fireEvent.pointerUp(desk, { pointerId: 1 });
+    expect(hermes.dataset.selected).toBeUndefined();
+  });
+
+  it("puts the POM's screens the menu shows on the dock, before the apps", async () => {
+    menu.items = [];
+    mocks.plugins = [{ code: "goose", version: "0.1.0", manifest: manifest("goose"), on_demand: true, running: true }];
+    menu.items = [{ code: "goose", id: "goose", to: "/goose/main" }];
+    mount("admin");
+    const dock = screen.getByTestId("services-dock");
+    const items = Array.from(dock.querySelectorAll(":scope > li")).map((li) => li.getAttribute("data-testid"));
+    expect(items).toEqual([
+      "dock-system-pieces",
+      "dock-system-public-networks",
+      "dock-system-dashboard",
+      "dock-system-chat",
+      "dock-system-models",
+      "dock-system-deploy",
+      "dock-system-logs",
+      "dock-system-statistics",
+      "dock-system-plugins",
+      "dock-system-documentation",
+      "dock-system-nav.settings",
+      "dock-divider",
+      "background-service-goose",
+    ]);
+    fireEvent.click(within(dock).getByRole("button", { name: "Open Models" }));
+    await waitFor(() => expect(screen.getByText("models screen")).toBeTruthy());
+    menu.items = [];
+  });
+
+  it("keeps a plugin's several menu entries in its own app, and POM's Logs on the dock", () => {
+    mocks.plugins = [];
+    menu.items = [
+      { code: "logs", id: "request-logs", to: "/logs" },
+      { code: "logs", id: "statistics", to: "/statistics" },
+      { code: "logs", id: "quota", to: "/logs/quota" },
+      { code: "logs", id: "metrics", to: "/logs/metrics" },
+      { code: "goose", id: "goose", to: "/goose/main" },
+    ];
+    mount("admin");
+    const dock = screen.getByTestId("services-dock");
+    // The console and the engines' logs are POM's, plugin or not.
+    expect(within(dock).getByTestId("dock-system-logs")).toBeTruthy();
+    expect(within(dock).queryByTestId("dock-system-statistics")).toBeNull();
+    expect(within(dock).queryByTestId("dock-system-quota")).toBeNull();
+    expect(within(dock).queryByTestId("dock-system-metrics")).toBeNull();
+    expect(within(dock).queryByTestId("dock-system-main")).toBeNull();
+    menu.items = [];
+  });
+
+  it("counts the unread network Chat messages in red on the Networks icon", () => {
+    mocks.plugins = [];
+    mocks.chatMessages = [
+      { messageId: "m1", sentAt: "2026-11-28T10:00:00Z", senderNodeId: "someone", kind: "text" },
+      { messageId: "m2", sentAt: "2026-11-28T10:01:00Z", senderNodeId: "someone", kind: "text" },
+    ];
+    // Read up to an earlier message, as another page of the panel would say.
+    localStorage.setItem("pom.network-chat.read", JSON.stringify({ messageId: "m0", sentAt: "2026-11-28T09:00:00Z" }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "pom.network-chat.read" }));
+    mount("admin");
+    const networks = screen.getByTestId("dock-system-public-networks");
+    expect(within(networks).getByTestId("dock-unread").textContent).toBe("2");
+    mocks.chatMessages = [];
+  });
+
+  it("lets the operator drag the dock's icons into another order, and keeps it", () => {
+    mocks.plugins = [];
+    window.localStorage.removeItem("pom.dock.order");
+    const first = mount("admin");
+    const dock = screen.getByTestId("services-dock");
+    const ids = () => Array.from(dock.querySelectorAll(":scope > li[data-testid^='dock-system']")).map((li) => li.getAttribute("data-testid"));
+    expect(ids().slice(0, 3)).toEqual(["dock-system-pieces", "dock-system-public-networks", "dock-system-dashboard"]);
+    const dataTransfer = { setData: () => undefined, effectAllowed: "" };
+    fireEvent.dragStart(screen.getByTestId("dock-system-pieces"), { dataTransfer });
+    // Past the middle of Dashboard (jsdom drops a drag event's clientX, so the box moves): Pieces lands after it.
+    const dashboard = screen.getByTestId("dock-system-dashboard");
+    dashboard.getBoundingClientRect = () => ({ left: -100, width: 40, top: 0, height: 40, right: -60, bottom: 40, x: -100, y: 0, toJSON: () => ({}) });
+    fireEvent.dragOver(dashboard, { dataTransfer });
+    fireEvent.dragEnd(screen.getByTestId("dock-system-pieces"), { dataTransfer });
+    expect(ids().slice(0, 3)).toEqual(["dock-system-public-networks", "dock-system-dashboard", "dock-system-pieces"]);
+    first.unmount();
+    mount("admin");
+    expect(ids().length).toBeGreaterThan(0);
+    const again = Array.from(screen.getByTestId("services-dock").querySelectorAll(":scope > li[data-testid^='dock-system']")).map((li) => li.getAttribute("data-testid"));
+    expect(again.slice(0, 3)).toEqual(["dock-system-public-networks", "dock-system-dashboard", "dock-system-pieces"]);
+    window.localStorage.removeItem("pom.dock.order");
+  });
+
+  it("draws the wallpaper chosen on Appearance instead of the puzzle, crediting an Unsplash photo", () => {
+    mocks.plugins = [{ code: "hermes", version: "0.2.0", manifest: manifest("hermes"), on_demand: true, running: false }];
+    mocks.wallpaper = { choice: { kind: "unsplash", author: "Ana", photoUrl: "https://unsplash.com/photos/x" }, url: "https://images.unsplash.com/photo-1" };
+    mount();
+    expect(screen.getByTestId("pieces-wallpaper").style.backgroundImage).toContain("images.unsplash.com/photo-1");
+    expect(screen.queryByTestId("puzzle-backdrop")).toBeNull();
+    expect(screen.getByText(/Photo by Ana/)).toBeTruthy();
+    mocks.wallpaper = null;
+  });
+
+  it("gives a visitor only the screens its menu shows", () => {
+    mocks.plugins = [];
+    mount("visitor");
+    const dock = screen.getByTestId("services-dock");
+    expect(within(dock).queryByTestId("dock-system-deploy")).toBeNull();
+    expect(within(dock).queryByTestId("dock-system-models")).toBeNull();
+    expect(within(dock).getByTestId("dock-system-plugins")).toBeTruthy();
   });
 
   it("closes an open app after a confirmation", async () => {

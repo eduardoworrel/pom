@@ -42,7 +42,8 @@ export function useLanguageMenu() {
  * Shows only the flag of the current language; a click opens the submenu with the
  * options, and choosing one switches the language and closes the submenu.
  */
-export function LanguageFlags({ className, children }: { className?: string; children?: ReactNode }) {
+/** `menubar`: the top bar's bare glyph, with the list opening downward. */
+export function LanguageFlags({ className, children, menubar = false }: { className?: string; children?: ReactNode; menubar?: boolean }) {
   const { locale, setLocale } = useI18n();
   const { open, setOpen, rootRef, triggerRef } = useLanguageMenu();
   const current = LANGUAGES.find((language) => language.id === locale) ?? LANGUAGES[0];
@@ -64,7 +65,7 @@ export function LanguageFlags({ className, children }: { className?: string; chi
         aria-label={`${label}: ${current.label}`}
         title={`${label}: ${current.label}`}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-8 w-10 items-center justify-center rounded-md border border-line transition-colors hover:border-line-strong"
+        className={menubar ? "flex h-6 w-7 items-center justify-center rounded-md transition-colors hover:bg-fg/10" : "flex h-8 w-10 items-center justify-center rounded-md border border-line transition-colors hover:border-line-strong"}
       >
         <img
           src={brand.flags[current.id]}
@@ -77,7 +78,10 @@ export function LanguageFlags({ className, children }: { className?: string; chi
         <div
           role="listbox"
           aria-label={label}
-          className="absolute bottom-full left-0 z-50 mb-2 flex min-w-[11rem] flex-col gap-0.5 rounded-md border border-line bg-surface p-1 shadow-panel"
+          className={clsx(
+            "absolute z-50 flex min-w-[11rem] flex-col gap-0.5 rounded-md border border-line bg-surface p-1 shadow-panel",
+            menubar ? "right-0 top-full mt-1.5" : "bottom-full left-0 mb-2",
+          )}
         >
           {LANGUAGES.map((language) => (
             <button

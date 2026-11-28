@@ -16,7 +16,6 @@ import {
   MessagesSquare,
   Network,
   Puzzle,
-  Shapes,
   Rocket,
   Search,
   Send,
@@ -25,7 +24,9 @@ import {
   SlidersHorizontal,
   Terminal,
   type LucideIcon,
+  Palette,
 } from "lucide-react";
+import { PuzzleIcon } from "./icons/PuzzleIcon";
 import { canAccessRoute } from "../lib/access";
 import { pluginAssetUrl, pluginLabelKey, pluginMenuItems, resolvePluginRoute } from "../lib/pluginUi";
 import type { Profile } from "../lib/profile";
@@ -78,7 +79,8 @@ export const NAV: NavSection[] = [
   { labelKey: "nav.publicNetworks", icon: Globe2, to: "/public-networks" },
   { labelKey: "nav.dashboard", icon: Gauge, to: "/" },
   { labelKey: "nav.chat", icon: MessagesSquare, to: "/chat", chatPanelProfiles: ["visitor"] },
-  { labelKey: "nav.networkChat", icon: MessagesSquare, to: "/network-chat" },
+  // The network Chat is a tab of Networks (`routes/PublicNetworks.tsx`,
+  // `?tab=chat`); `/network-chat` redirects there.
   // Searching and downloading models is the Hugging Face plugin's own menu
   // entry (Search Models), not a child of this one.
   { labelKey: "nav.models", icon: Boxes, to: "/models" },
@@ -96,7 +98,7 @@ export const NAV: NavSection[] = [
   // after it, before Documentation (`withPluginMenus`).
   { labelKey: "nav.plugins", icon: Puzzle, to: "/plugins" },
   // The POM's "operating system": the apps of this machine on a desktop.
-  { labelKey: "nav.pieces", icon: Shapes, to: "/pieces" },
+  { labelKey: "nav.pieces", icon: PuzzleIcon, to: "/pieces" },
   // The repo's own documentation, not a screen that reads the cluster: the
   // folder AGENTS.md files and subsystem READMEs embedded at build time.
   {
@@ -127,6 +129,8 @@ export const NAV: NavSection[] = [
     children: [
       { labelKey: "nav.preferences", to: "/config/preferences", icon: SlidersHorizontal },
       { labelKey: "nav.storage", to: "/config/storage", icon: FolderTree },
+      // The Pieces wallpaper, kept in this browser (`routes/Appearance.tsx`).
+      { labelKey: "nav.appearance", to: "/config/appearance", icon: Palette },
       { labelKey: "nav.administrativePreferences", to: "/config/preferences/admin", icon: SlidersHorizontal },
       { labelKey: "nav.about", to: "/config/about", icon: Info },
     ],

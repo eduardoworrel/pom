@@ -22,6 +22,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(storageKey("theme"), theme);
   }, [theme]);
 
+  // Another page of this panel switched the theme (the shell, while this is a
+  // dock window, or another tab): follow it. `storage` fires only in the other pages.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === storageKey("theme") && (event.newValue === "light" || event.newValue === "dark")) setTheme(event.newValue);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   const toggle = useCallback(
     () => setTheme((t) => (t === "dark" ? "light" : "dark")),
     [],

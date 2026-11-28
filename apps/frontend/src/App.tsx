@@ -16,9 +16,13 @@ import { pluginUiSnapshot, resolvePluginRoute, setPluginUi } from "./lib/pluginU
 import { PluginScreen } from "./components/PluginScreen";
 import { LogsTabs } from "./components/LogsTabs";
 import { Dock } from "./components/pieces/Dock";
+import { WindowLayer, WindowsProvider } from "./components/pieces/windows";
+import { isWindowFrame } from "./lib/windowFrame";
 import { PiecesProvider } from "./components/pieces/PiecesProvider";
+import { SettingsWindow } from "./components/pieces/SettingsWindow";
+import { WindowLeadInset } from "./components/pieces/WindowLeadInset";
 import { PluginLoading } from "./components/PluginLoading";
-import { PluginBridge } from "./components/PluginBridge";
+import { PluginBridge, PluginContextBridge } from "./components/PluginBridge";
 import { syncPluginCatalogs } from "./lib/pluginI18n";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Sidebar } from "./components/Sidebar";
@@ -290,7 +294,6 @@ function AdminAccessUnavailable() {
 export const routeLoaders = {
   publicNetworks: () => import("./routes/PublicNetworks").then(({ PublicNetworks }) => PublicNetworks),
   chat: () => import("./routes/Chat").then(({ Chat }) => Chat),
-  networkChat: () => import("./routes/NetworkChat").then(({ NetworkChat }) => NetworkChat),
   dashboard: () => import("./routes/Dashboard").then(({ Dashboard }) => Dashboard),
   logsConsole: () => import("./routes/LogsConsole").then(({ LogsConsole }) => LogsConsole),
   pieces: () => import("./routes/Pieces").then(({ Pieces }) => Pieces),
@@ -309,6 +312,7 @@ export const routeLoaders = {
   networkSharing: () => import("./routes/NetworkSharing").then(({ NetworkSharing }) => NetworkSharing),
   preferences: () => import("./routes/Preferences").then(({ Preferences }) => Preferences),
   about: () => import("./routes/About").then(({ About }) => About),
+  appearance: () => import("./routes/Appearance").then(({ Appearance }) => Appearance),
   notFound: () => import("./routes/NotFound").then(({ NotFound }) => NotFound),
   deployModel: () => import("./routes/DeployModel").then(({ DeployModel }) => DeployModel),
   deployments: () => import("./routes/Deployments").then(({ Deployments }) => Deployments),
@@ -328,7 +332,6 @@ function lazyRoute<T extends React.ComponentType<any>>(loader: () => Promise<T>)
 const PublicNetworks = lazyRoute(routeLoaders.publicNetworks);
 const Chat = lazyRoute(routeLoaders.chat);
 const MyKeys = lazyRoute(routeLoaders.myKeys);
-const NetworkChat = lazyRoute(routeLoaders.networkChat);
 const Dashboard = lazyRoute(routeLoaders.dashboard);
 const LogsConsole = lazyRoute(routeLoaders.logsConsole);
 const Pieces = lazyRoute(routeLoaders.pieces);
@@ -346,6 +349,7 @@ const TrustAnchor = lazyRoute(routeLoaders.trustAnchor);
 const NetworkSharing = lazyRoute(routeLoaders.networkSharing);
 const Preferences = lazyRoute(routeLoaders.preferences);
 const About = lazyRoute(routeLoaders.about);
+const Appearance = lazyRoute(routeLoaders.appearance);
 const NotFound = lazyRoute(routeLoaders.notFound);
 const DeployModel = lazyRoute(routeLoaders.deployModel);
 const Deployments = lazyRoute(routeLoaders.deployments);
@@ -404,14 +408,16 @@ function TransfersSendRedirect() {
   return <Navigate to={`/transfers${search}`} replace />;
 }
 
-export default function App() {
-  const { t, locale } = useI18n();
+/**
+ * What the current address opens and how it sits: the plugin route that claims
+ * it, whether the profile may open it, and whether it owns the whole viewport.
+ * Read by the shell and by `RouteContent`, which also runs inside a dock
+ * window under that window's own router (`components/pieces/windows.tsx`).
+ */
+function useRouteFrame() {
   const location = useLocation();
   const { profile, known: profileKnown } = useProfile();
   const pluginUi = usePluginUi();
-  // The registry is read by `canAccessRoute` and by the menu; it must be up to date
-  // before any child consults the guard.
-  setPluginUi(pluginUi.data?.plugins);
   // The Logs screen's own tabs (`/logs/console`, `/logs/source/...`) are the
   // POM's even while a plugin claims `/logs`: plugin routes match by prefix,
   // and the logs plugin's screen would take every tab's address.
@@ -422,11 +428,6 @@ export default function App() {
     (location.pathname === "/logs" && hasLogsHub(profile) && !pluginServesLogs(profile))
       ? null
       : resolvePluginRoute(location.pathname);
-  // Each plugin brings its own texts; follows active plugins and language.
-  const activePlugins = pluginUiSnapshot();
-  useEffect(() => {
-    void syncPluginCatalogs(activePlugins ?? [], locale);
-  }, [activePlugins, locale]);
   /*
    * The profile guard lives here, and not inside each route, because here it
    * is a single one: `/chat` renders outside `<Routes>` (see below), so a guard
@@ -475,6 +476,190 @@ export default function App() {
       location.pathname === "/models/slice" ||
       location.pathname === "/plugins" ||
       location.pathname === "/transfers");
+  return {
+    location,
+    profile,
+    profileKnown,
+    pluginRoute,
+    allowed,
+    enterprisePath,
+    pluginUiPending,
+    isChat,
+    isEmbeddedChat,
+    isFullBleed,
+  };
+}
+
+/**
+ * The screen the current address opens: the profile guard, a plugin screen,
+ * the advertising fallbacks, the Chat or the native route table. The shell
+ * draws it in `<main>`; a dock window draws it under its own router.
+ */
+function RouteContent() {
+  const { location, profile, profileKnown, pluginRoute, allowed, enterprisePath, pluginUiPending, isChat, isFullBleed } =
+    useRouteFrame();
+  return (
+    <ErrorBoundary resetKey={location.pathname}>
+      <Suspense fallback={<RouteFallback />}>
+        {!profileKnown ? (
+          <RouteFallback />
+        ) : !allowed && location.pathname === "/" ? (
+          /*
+           * The `/` is the Dashboard, which `infer` does not open. Sending it to the
+           * refusal would make the interface open in a dead end: the profile's
+           * home screen is what answers for it.
+           */
+          <Navigate to={homeRoute(profile)} replace />
+        ) : !allowed ? (
+          <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+            <Page>
+              <Forbidden />
+            </Page>
+          </div>
+        ) : location.pathname === "/logs/statistics" ? (
+          // Old alias, kept outside `<Routes>` because the
+          // destination is also a plugin route or the Enterprise showcase.
+          <Navigate to="/statistics" replace />
+        ) : pluginRoute ? (
+          <div className={pluginRoute.route.full_bleed ? "h-full w-full" : "mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"}>
+            {location.pathname === "/logs" ? (
+              <LogsTabs>
+                <PluginScreen
+                  key={`${pluginRoute.code}:${pluginRoute.route.path}`}
+                  resolved={pluginRoute}
+                />
+              </LogsTabs>
+            ) : (
+              <PluginScreen
+                key={`${pluginRoute.code}:${pluginRoute.route.path}`}
+                resolved={pluginRoute}
+              />
+            )}
+          </div>
+        ) : enterprisePath ? (
+          pluginUiPending ? (
+            <PluginLoading />
+          ) : location.pathname === "/logs" && hasLogsHub(profile) ? (
+            // No plugin serves the request logs: the Logs entry opens the
+            // POM's own tabs (cluster console, engines and services).
+            <Navigate to={logsHome(profile)} replace />
+          ) : (
+            <EnterpriseFeatureShowcase kind={location.pathname.startsWith("/logs") ? "logs" : "statistics"} />
+          )
+        ) : isChat ? (
+          <Chat />
+        ) : (
+          <div className={isFullBleed ? "h-full w-full" : "mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"}>
+            <AnimatePresence mode="wait">
+              <Routes location={location} key={location.pathname}>
+                <Route path="/" element={<Page><Dashboard /></Page>} />
+                <Route path="/public-networks" element={<Page><PublicNetworks /></Page>} />
+                <Route path="/network-chat" element={<NetworkChatRedirect />} />
+                <Route path="/models" element={<Page><WholeModels /></Page>} />
+                {/* The search moved to the Hugging Face plugin; an old link lands on it, or on Models. */}
+                <Route path="/models/remote" element={<Navigate to={modelSearchRoute() ?? "/models"} replace />} />
+                <Route path="/models/slice" element={<Page><SliceModels /></Page>} />
+                <Route path="/shards" element={<Navigate to="/models" replace />} />
+                <Route path="/deploy" element={<Page><DeployModel /></Page>} />
+                <Route path="/deploy/image" element={<Navigate to="/deploy?mode=image" replace />} />
+                <Route path="/deployments" element={<Page><Deployments /></Page>} />
+                <Route path="/logs/console" element={<Page><LogsTabs><LogsConsole /></LogsTabs></Page>} />
+                <Route path="/logs/source/:code" element={<Page><LogsTabs><LogSource /></LogsTabs></Page>} />
+                {/* The plugin's deployment logs joined the Cluster console tab. */}
+                <Route path="/deployments/logs" element={<Navigate to={`/logs/console${location.search}`} replace />} />
+                {/* Keep the former deploy URL working for old bookmarks. */}
+                <Route path="/shards/deploy" element={<Navigate to="/deploy" replace />} />
+                <Route path="/transfers" element={<Page><Transfers /></Page>} />
+                {/* Sending a file is a panel of Transfers now; old links keep their `?filename=`. */}
+                <Route path="/transfers/send" element={<TransfersSendRedirect />} />
+                <Route path="/plugins" element={<Page><Plugins /></Page>} />
+                <Route path="/documentation" element={<Page><Documentation /></Page>} />
+                <Route path="/config/network" element={<Page>{isDemoUser() ? <DemoNetwork /> : <NetworkSettings />}</Page>} />
+                <Route path="/config/network/participants" element={<Page><NetworkParticipants /></Page>} />
+                <Route path="/config/my-machine" element={<Page><MyMachine /></Page>} />
+                <Route path="/config/credit" element={<Page><DevOnly><MyCredit /></DevOnly></Page>} />
+                <Route path="/config/payments" element={<Page><DevOnly><Payments /></DevOnly></Page>} />
+                <Route path="/config/usage" element={<Page><MyBudget /></Page>} />
+                <Route path="/config/my-keys" element={<Page><MyKeys /></Page>} />
+                <Route path="/config/budget" element={<Navigate to="/config/usage" replace />} />
+                <Route path="/config/administration" element={<Page><AdminAuthority /></Page>} />
+                <Route path="/config/sharing" element={<Page><NetworkSharing /></Page>} />
+                <Route path="/config/trust" element={<Page><TrustAnchor /></Page>} />
+                <Route path="/config/preferences" element={<Page><Preferences /></Page>} />
+                <Route path="/config/preferences/admin" element={<Page><Preferences administrative /></Page>} />
+                <Route path="/config/about" element={<Page><About /></Page>} />
+                <Route path="/config/appearance" element={<Page><Appearance /></Page>} />
+                <Route path="/pieces" element={<Page><Pieces /></Page>} />
+                {/* Services became Pieces, a main menu entry. */}
+                <Route path="/config/services" element={<Navigate to="/pieces" replace />} />
+                <Route path="/config/background-services" element={<Navigate to="/pieces" replace />} />
+                <Route path="/config/keys/api" element={<Page><TokenKeys /></Page>} />
+                <Route path="/config/keys/connection" element={<Page><ConnectionKeys /></Page>} />
+                <Route path="/config/folders" element={<Page><ModelPaths /></Page>} />
+                <Route path="/config/storage" element={<Page><ModelPaths /></Page>} />
+                <Route path="*" element={<Page><NotFound /></Page>} />
+              </Routes>
+            </AnimatePresence>
+          </div>
+        )}
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
+/** `RouteContent` in a box that scrolls like `<main>` does: a dock window's body. */
+function RouteViewport() {
+  const { isChat, isFullBleed } = useRouteFrame();
+  return (
+    <div className={isChat || isFullBleed ? "h-full min-h-0 overflow-hidden" : "h-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain"}>
+      <RouteContent />
+    </div>
+  );
+}
+
+/** The network Chat is a tab of Networks now; old links (the bell's `?lobby=`) keep working. */
+function NetworkChatRedirect() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set("tab", "chat");
+  return <Navigate to={`/public-networks?${params.toString()}`} replace />;
+}
+
+/** At or above this width the panel is a desktop: no Sidebar, Pieces as home. */
+const DESKTOP_QUERY = "(min-width: 1024px)";
+
+/**
+ * On a desktop the POM opens on Pieces, the desktop the dock and the windows
+ * belong to: a visit that lands on `/` goes there, once, when this profile
+ * may see it. On a phone the Dashboard stays the home, with the Sidebar.
+ */
+function DesktopHome() {
+  const { profile, known } = useProfile();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || !known) return;
+    done.current = true;
+    const desktop = typeof window.matchMedia === "function" && window.matchMedia(DESKTOP_QUERY).matches;
+    if (desktop && pathname === "/" && canAccessRoute("/pieces", profile)) navigate("/pieces", { replace: true });
+  }, [known, pathname, profile, navigate]);
+  return null;
+}
+
+export default function App() {
+  const { t, locale } = useI18n();
+  const { profile } = useProfile();
+  const pluginUi = usePluginUi();
+  // The registry is read by `canAccessRoute` and by the menu; it must be up to date
+  // before any child consults the guard.
+  setPluginUi(pluginUi.data?.plugins);
+  // Each plugin brings its own texts; follows active plugins and language.
+  const activePlugins = pluginUiSnapshot();
+  useEffect(() => {
+    void syncPluginCatalogs(activePlugins ?? [], locale);
+  }, [activePlugins, locale]);
+  const { location, isChat, isFullBleed, isEmbeddedChat } = useRouteFrame();
   const adminSurface = useAdminSurface();
   const [adminReady, setAdminReady] = useState(false);
   // A machine on its first run names itself and its network before the panel
@@ -482,6 +667,7 @@ export default function App() {
   const wizard = useFirstRunWizard(
     profile === "admin" &&
       !isEmbeddedChat &&
+      !isWindowFrame() &&
       (adminSurface.data === "available" || (adminSurface.data === "requires-password" && adminReady)),
   );
 
@@ -565,6 +751,25 @@ export default function App() {
     );
   }
 
+  /*
+   * The content of a dock window (`components/pieces/windows.tsx`): the screen
+   * alone, in an iframe the size of the window, so its breakpoints follow the
+   * window. Past the same gate and session as the shell.
+   */
+  if (isWindowFrame()) {
+    return (
+      <ChatSessionProvider>
+        <div className="h-full min-h-0 w-full overflow-hidden bg-ink">
+          <PluginContextBridge />
+          <WindowLeadInset />
+          <SettingsWindow>
+            <RouteViewport />
+          </SettingsWindow>
+        </div>
+      </ChatSessionProvider>
+    );
+  }
+
   if (wizard.loading) return <div className="h-full bg-ink" />;
   if (wizard.step) {
     return (
@@ -614,120 +819,31 @@ export default function App() {
               </div>
             }
           >
+            <DesktopHome />
             <Topbar />
           </ErrorBoundary>
+          {/* The windows open over the screen, below the top bar: a layer over
+              the whole column put their title bars under it. */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* In full screen mode, Settings and a plugin with several pages list
+              them on the side, as in their windows. */}
+          <SettingsWindow>
           <main
             className={
               isChat || isFullBleed
-                ? "min-h-0 flex-1 overflow-hidden"
-                : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain"
+                ? "min-h-0 flex-1 overflow-hidden pt-8"
+                : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain pt-8"
             }
           >
-            <ErrorBoundary resetKey={location.pathname}>
-              <Suspense fallback={<RouteFallback />}>
-                {!profileKnown ? (
-                  <RouteFallback />
-                ) : !allowed && location.pathname === "/" ? (
-                  /*
-                   * The `/` is the Dashboard, which `infer` does not open. Sending it to the
-                   * refusal would make the interface open in a dead end: the profile's
-                   * home screen is what answers for it.
-                   */
-                  <Navigate to={homeRoute(profile)} replace />
-                ) : !allowed ? (
-                  <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
-                    <Page>
-                      <Forbidden />
-                    </Page>
-                  </div>
-                ) : location.pathname === "/logs/statistics" ? (
-                  // Old alias, kept outside `<Routes>` because the
-                  // destination is also a plugin route or the Enterprise showcase.
-                  <Navigate to="/statistics" replace />
-                ) : pluginRoute ? (
-                  <div className={pluginRoute.route.full_bleed ? "h-full w-full" : "mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"}>
-                    {location.pathname === "/logs" ? (
-                      <LogsTabs>
-                        <PluginScreen
-                          key={`${pluginRoute.code}:${pluginRoute.route.path}`}
-                          resolved={pluginRoute}
-                        />
-                      </LogsTabs>
-                    ) : (
-                      <PluginScreen
-                        key={`${pluginRoute.code}:${pluginRoute.route.path}`}
-                        resolved={pluginRoute}
-                      />
-                    )}
-                  </div>
-                ) : enterprisePath ? (
-                  pluginUiPending ? (
-                    <PluginLoading />
-                  ) : location.pathname === "/logs" && hasLogsHub(profile) ? (
-                    // No plugin serves the request logs: the Logs entry opens the
-                    // POM's own tabs (cluster console, engines and services).
-                    <Navigate to={logsHome(profile)} replace />
-                  ) : (
-                    <EnterpriseFeatureShowcase kind={location.pathname.startsWith("/logs") ? "logs" : "statistics"} />
-                  )
-                ) : isChat ? (
-                  <Chat />
-                ) : (
-                  <div className={isFullBleed ? "h-full w-full" : "mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"}>
-                    <AnimatePresence mode="wait">
-                      <Routes location={location} key={location.pathname}>
-                        <Route path="/" element={<Page><Dashboard /></Page>} />
-                        <Route path="/public-networks" element={<Page><PublicNetworks /></Page>} />
-                        <Route path="/network-chat" element={<Page><NetworkChat /></Page>} />
-                        <Route path="/models" element={<Page><WholeModels /></Page>} />
-                        {/* The search moved to the Hugging Face plugin; an old link lands on it, or on Models. */}
-                        <Route path="/models/remote" element={<Navigate to={modelSearchRoute() ?? "/models"} replace />} />
-                        <Route path="/models/slice" element={<Page><SliceModels /></Page>} />
-                        <Route path="/shards" element={<Navigate to="/models" replace />} />
-                        <Route path="/deploy" element={<Page><DeployModel /></Page>} />
-                        <Route path="/deploy/image" element={<Navigate to="/deploy?mode=image" replace />} />
-                        <Route path="/deployments" element={<Page><Deployments /></Page>} />
-                        <Route path="/logs/console" element={<Page><LogsTabs><LogsConsole /></LogsTabs></Page>} />
-                        <Route path="/logs/source/:code" element={<Page><LogsTabs><LogSource /></LogsTabs></Page>} />
-                        {/* The plugin's deployment logs joined the Cluster console tab. */}
-                        <Route path="/deployments/logs" element={<Navigate to={`/logs/console${location.search}`} replace />} />
-                        {/* Keep the former deploy URL working for old bookmarks. */}
-                        <Route path="/shards/deploy" element={<Navigate to="/deploy" replace />} />
-                        <Route path="/transfers" element={<Page><Transfers /></Page>} />
-                        {/* Sending a file is a panel of Transfers now; old links keep their `?filename=`. */}
-                        <Route path="/transfers/send" element={<TransfersSendRedirect />} />
-                        <Route path="/plugins" element={<Page><Plugins /></Page>} />
-                        <Route path="/documentation" element={<Page><Documentation /></Page>} />
-                        <Route path="/config/network" element={<Page>{isDemoUser() ? <DemoNetwork /> : <NetworkSettings />}</Page>} />
-                        <Route path="/config/network/participants" element={<Page><NetworkParticipants /></Page>} />
-                        <Route path="/config/my-machine" element={<Page><MyMachine /></Page>} />
-                        <Route path="/config/credit" element={<Page><DevOnly><MyCredit /></DevOnly></Page>} />
-                        <Route path="/config/payments" element={<Page><DevOnly><Payments /></DevOnly></Page>} />
-                        <Route path="/config/usage" element={<Page><MyBudget /></Page>} />
-                        <Route path="/config/my-keys" element={<Page><MyKeys /></Page>} />
-                        <Route path="/config/budget" element={<Navigate to="/config/usage" replace />} />
-                        <Route path="/config/administration" element={<Page><AdminAuthority /></Page>} />
-                        <Route path="/config/sharing" element={<Page><NetworkSharing /></Page>} />
-                        <Route path="/config/trust" element={<Page><TrustAnchor /></Page>} />
-                        <Route path="/config/preferences" element={<Page><Preferences /></Page>} />
-                        <Route path="/config/preferences/admin" element={<Page><Preferences administrative /></Page>} />
-                        <Route path="/config/about" element={<Page><About /></Page>} />
-                        <Route path="/pieces" element={<Page><Pieces /></Page>} />
-                        {/* Services became Pieces, a main menu entry. */}
-                        <Route path="/config/services" element={<Navigate to="/pieces" replace />} />
-                        <Route path="/config/background-services" element={<Navigate to="/pieces" replace />} />
-                        <Route path="/config/keys/api" element={<Page><TokenKeys /></Page>} />
-                        <Route path="/config/keys/connection" element={<Page><ConnectionKeys /></Page>} />
-                        <Route path="/config/folders" element={<Page><ModelPaths /></Page>} />
-                        <Route path="/config/storage" element={<Page><ModelPaths /></Page>} />
-                        <Route path="*" element={<Page><NotFound /></Page>} />
-                      </Routes>
-                    </AnimatePresence>
-                  </div>
-                )}
-              </Suspense>
-            </ErrorBoundary>
+            <RouteContent />
           </main>
+          </SettingsWindow>
+          {piecesEnabled && (
+            <ErrorBoundary fallback={null}>
+              <WindowLayer />
+            </ErrorBoundary>
+          )}
+          </div>
           {/* Over the content column, so it centres on the screens and not
               on the window with the menu beside them. */}
           {piecesEnabled && (
@@ -740,7 +856,13 @@ export default function App() {
   );
   return (
     <ChatSessionProvider>
-      {piecesEnabled ? <PiecesProvider>{shell}</PiecesProvider> : shell}
+      {piecesEnabled ? (
+        <PiecesProvider>
+          <WindowsProvider>{shell}</WindowsProvider>
+        </PiecesProvider>
+      ) : (
+        shell
+      )}
     </ChatSessionProvider>
   );
 }

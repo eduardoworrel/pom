@@ -74,8 +74,8 @@ describe("navigation structure", () => {
     expect(entries).toContainEqual(["nav.about", "/config/about"]);
   });
 
-  it("keeps network chat separate and removes wizard and connection keys from the menu", () => {
-    expect(NAV.map((section) => section.labelKey)).toContain("nav.networkChat");
+  it("keeps the network chat inside Networks and removes wizard and connection keys from the menu", () => {
+    expect(NAV.map((section) => section.labelKey)).not.toContain("nav.networkChat");
     expect(NAV.flatMap((section) => section.children ?? []).map((child) => child.labelKey)).not.toContain("nav.setupWizard");
     expect(NAV.flatMap((section) => section.children ?? []).map((child) => child.labelKey)).not.toContain("nav.connectionKeys");
   });
@@ -147,6 +147,7 @@ describe("navForProfile", () => {
     expect(settings?.children?.map((child) => child.to)).toEqual([
       "/config/preferences",
       "/config/storage",
+      "/config/appearance",
       "/config/preferences/admin",
       "/config/about",
     ]);
@@ -159,7 +160,6 @@ describe("navForProfile", () => {
   it("leaves the network in the main menu of infer and moves docs/config to the footer", () => {
     expect(navForProfile("visitor").map((section) => section.labelKey)).toEqual([
       "nav.publicNetworks",
-      "nav.networkChat",
       "nav.plugins",
       "nav.pieces",
       "nav.network",

@@ -19,6 +19,7 @@ key,en,pt-BR
 "backgroundServices.empty","No plugin is installed on this machine.","Nenhum plugin instalado nesta máquina."
 "backgroundServices.engine","Inference engine","Motor de inferência"
 "backgroundServices.goTo","Open {name}'s screen","Abrir a tela de {name}"
+"backgroundServices.goToSystem","Open {name}","Abrir {name}"
 "backgroundServices.lifecycle","How it loads on this machine","Como ele carrega nesta máquina"
 "backgroundServices.lifecycleChanged","You changed how this plugin loads on this machine; picking its default gives the choice back to the plugin.","Você mudou como este plugin carrega nesta máquina; escolher o padrão devolve a decisão ao plugin."
 "backgroundServices.lifecycleDefault","plugin default","padrão do plugin"
@@ -3463,6 +3464,10 @@ undeploy.released,released,liberada
 undeploy.reportTitle,What each machine answered,O que cada máquina respondeu
 undeploy.stillLoaded,still loaded,ainda carregada
 undeploy.title,Take {group} out of service everywhere?,Tirar {group} do ar em todas as máquinas?
+"windows.close","Close {name}","Fechar {name}"
+"windows.minimize","Minimize {name}","Minimizar {name}"
+"windows.restore","Restore {name}","Restaurar {name}"
+"windows.zoom","Zoom {name}","Ampliar {name}"
 wizard.addAll,Add all,Adicionar todos
 wizard.addUser,Add person,Adicionar pessoa
 wizard.addUserMock,User management will connect to the backend later.,O gerenciamento de usuários será ligado ao backend depois.
@@ -3742,3 +3747,41 @@ chatTemplate.edit,Edit,Editar
 chatTemplate.view,View,Ver
 inspector.chatTemplate,Chat template,Template de chat
 deploy.chatTemplateHint,"The Jinja template that turns the conversation into the prompt. By default the model's own (GGUF); edit it only when the model's template is missing or wrong.","O template Jinja que transforma a conversa no prompt. Por padrão é o do próprio modelo (GGUF); edite só quando o template do modelo faltar ou estiver errado."
+desktopMode.label,Desktop mode,Modo da área de trabalho
+desktopMode.full,Full screen,Tela cheia
+desktopMode.fullHint,"Each app opens as the whole page, with the dock below.","Cada app abre ocupando a página inteira, com o dock embaixo."
+desktopMode.tiled,Windows,Janelas
+desktopMode.tiledHint,"Apps open in windows that share the screen, arranged by themselves.","Os apps abrem em janelas que dividem a tela e se arrumam sozinhas."
+desktopMode.custom,Custom,Personalizado
+desktopMode.customHint,"Windows stay where you put them. Moving one in Windows mode switches here.","As janelas ficam onde você deixar. Mover uma no modo Janelas muda para cá."
+nav.appearance,Appearance,Visual
+appearance.title,Appearance,Visual
+appearance.subtitle,How POM looks in this browser.,Como o POM aparece neste navegador.
+appearance.wallpaper,Pieces wallpaper,Papel de parede do Pieces
+appearance.wallpaperDetail,"The desktop behind your apps, kept on this machine: every browser that opens it sees the same one.","A área de trabalho atrás dos seus apps, guardada nesta máquina: todo navegador que abri-la vê a mesma."
+appearance.defaultTitle,POM,POM
+appearance.default,The POM puzzle animation,A animação do quebra-cabeça do POM
+appearance.ownTitle,Your images,Suas imagens
+appearance.addImages,Add images,Adicionar imagens
+appearance.ownEmpty,No images yet. Add one or more from this computer.,Nenhuma imagem ainda. Adicione uma ou mais deste computador.
+appearance.ownNote,"Your images are kept on this machine (PNG, JPEG, WebP, GIF or AVIF, up to 25 MB each).","Suas imagens ficam guardadas nesta máquina (PNG, JPEG, WebP, GIF ou AVIF, até 25 MB cada)."
+appearance.deleteImage,Remove {name},Remover {name}
+appearance.unsplashTitle,Unsplash photos,Fotos do Unsplash
+appearance.unsplashNeedsKey,"Free photos from Unsplash, by category. Unsplash asks each person for a free Access Key: create an app at","Fotos gratuitas do Unsplash, por categoria. O Unsplash pede a cada pessoa uma chave de acesso gratuita: crie um app em"
+appearance.unsplashKeyPlaceholder,Unsplash Access Key,Chave de acesso do Unsplash
+appearance.unsplashSaveKey,Use this key,Usar esta chave
+appearance.unsplashChangeKey,Change key,Trocar chave
+appearance.unsplashBadKey,Unsplash refused this key. Check it or change it.,O Unsplash recusou esta chave. Confira ou troque.
+appearance.unsplashFailed,Unsplash did not answer. Try again in a moment.,O Unsplash não respondeu. Tente de novo em instantes.
+appearance.morePhotos,More photos,Mais fotos
+appearance.photoBy,Photo by {name},Foto de {name}
+appearance.unsplashCredit,Photos from,Fotos do
+appearance.category.nature,Nature,Natureza
+appearance.category.space,Space,Espaço
+appearance.category.mountains,Mountains,Montanhas
+appearance.category.ocean,Ocean,Oceano
+appearance.category.city,City,Cidade
+appearance.category.abstract,Abstract,Abstrato
+appearance.category.forest,Forest,Floresta
+appearance.category.minimal,Minimal,Minimalista
+appearance.saveFailed,Could not save the appearance,Não foi possível salvar o visual

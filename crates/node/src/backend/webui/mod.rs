@@ -162,6 +162,7 @@ pub(crate) fn conditional_json_with_version<T: Serialize>(
     json_response_with_etag(headers, bytes, etag, &version.to_string())
 }
 
+mod appearance;
 mod auto_discovery;
 #[path = "catalog.rs"]
 mod catalog_cache;
@@ -189,6 +190,7 @@ mod slicing;
 pub(crate) mod standby;
 mod trust;
 
+pub use appearance::*;
 pub use auto_discovery::*;
 pub use catalog_cache::*;
 pub use cluster::*;

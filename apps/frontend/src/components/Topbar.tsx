@@ -4,6 +4,8 @@ import {
   Globe2,
   Info,
   Menu,
+  Moon,
+  Sun,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +21,10 @@ import { UsageButton } from "./UsageButton";
 import { DemoClock } from "./DemoMode";
 import { SidebarContent } from "./Sidebar";
 import { Badge, Dot, Skeleton } from "./ui";
+import { LanguageFlags } from "./LanguageFlags";
+import { PomMenu } from "./pieces/PomMenu";
+import { DesktopModeButton } from "./pieces/DesktopModeButton";
+import { useTheme } from "../lib/theme";
 import { OpenNativeChatWindowButton, QuitNativeAppButton } from "./OpenNativeChatWindowButton";
 export { TlsChip } from "./TlsIndicator";
 
@@ -29,7 +35,7 @@ function NodeChipItems() {
   const cluster = useCluster();
   const { profile } = useProfile();
 
-  if (node.isLoading) return <Skeleton className="h-8 w-56" />;
+  if (node.isLoading) return <Skeleton className="h-5 w-56" />;
   if (node.isError)
     return (
       <Badge tone="rose">
@@ -137,13 +143,11 @@ function NodeChipButton() {
         aria-label={t("topbar.details")}
         aria-expanded={open}
         className={clsx(
-          "flex h-9 w-9 items-center justify-center rounded-lg border transition-colors duration-150",
-          open
-            ? "border-iris/40 bg-iris/12 text-iris"
-            : "border-line bg-raised text-muted hover:border-line-strong hover:text-fg",
+          "flex h-6 w-7 items-center justify-center rounded-md transition-colors duration-150",
+          open ? "bg-fg/15 text-fg" : "text-fg/85 hover:bg-fg/10 hover:text-fg",
         )}
       >
-        <Info className="h-4 w-4" />
+        <Info className="h-[15px] w-[15px]" />
       </button>
       <AnimatePresence>
         {open && (
@@ -153,7 +157,7 @@ function NodeChipButton() {
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             data-testid="topbar-details-popover"
-            className="absolute left-0 top-11 z-50 w-[min(18rem,calc(100vw-2rem))] origin-top-left overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
+            className="absolute left-0 top-8 z-50 w-[min(18rem,calc(100vw-2rem))] origin-top-left overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
           >
             <div className="border-b border-line px-4 py-3 font-display text-sm font-semibold text-fg">{t("topbar.details")}</div>
             <div className="flex flex-col items-start gap-2 px-4 py-3 [&>*]:max-w-full">
@@ -185,32 +189,71 @@ function ProfileBadge() {
 }
 
 
+/** Light or dark, beside the language; the Sidebar's foot keeps the same pair for phones. */
+function ThemeButton() {
+  const { t } = useI18n();
+  const { theme, toggle } = useTheme();
+  const label = theme === "dark" ? t("topbar.useLightTheme") : t("topbar.useDarkTheme");
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={label}
+      title={label}
+      data-testid="topbar-theme"
+      className="flex h-6 w-7 items-center justify-center rounded-md text-fg/85 transition-colors hover:bg-fg/10 hover:text-fg"
+    >
+      {theme === "dark" ? <Moon className="h-[15px] w-[15px]" /> : <Sun className="h-[15px] w-[15px]" />}
+    </button>
+  );
+}
+
 export function Topbar() {
   const { t } = useI18n();
   const [drawer, setDrawer] = useState(false);
 
   return (
     <>
-      <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface/85 px-4 backdrop-blur-md sm:px-6">
+      {/* Like the macOS menu bar: a thin translucent strip over the top of the
+          content column (absolute; the content scrolls under it), its badges
+          drawn as plain text and its buttons as bare glyphs. */}
+      <header
+        data-menubar
+        className={clsx(
+          "absolute inset-x-0 top-0 z-40 flex h-8 shrink-0 items-center gap-2 border-b border-fg/5 bg-surface/40 px-3 text-[0.8rem] shadow-[0_1px_12px_rgb(0_0_0/0.12)] backdrop-blur-2xl backdrop-saturate-150 sm:px-4",
+          "[&_[data-badge]]:gap-1 [&_[data-badge]]:rounded [&_[data-badge]]:border-transparent [&_[data-badge]]:bg-transparent [&_[data-badge]]:px-1.5 [&_[data-badge]]:py-0 [&_[data-badge]]:text-[0.78rem] [&_[data-badge]]:!text-fg/90",
+        )}
+      >
         <button
           onClick={() => setDrawer(true)}
           aria-label={t("topbar.openMenu")}
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-raised text-muted transition-colors hover:text-fg lg:hidden"
+          className="flex h-6 w-7 items-center justify-center rounded-md text-fg/85 transition-colors hover:bg-fg/10 hover:text-fg lg:hidden"
         >
-          <Menu className="h-4 w-4" />
+          <Menu className="h-[15px] w-[15px]" />
         </button>
 
+        {/* The POM menu, like the Apple menu: a desktop's way to Pieces, Plugins,
+            Settings, Documentation and About now that it has no Sidebar. */}
+        <span className="hidden lg:contents">
+          <PomMenu />
+        </span>
         <NodeChipButton />
         <div className="min-w-0 flex-1 overflow-hidden">
           <NodeChip />
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-0.5">
           <OpenNativeChatWindowButton />
           <span className="hidden md:contents">
             <ProfileBadge />
           </span>
           <DemoClock />
+          {/* On a phone they stay at the foot of the Sidebar's drawer. */}
+          <span className="hidden lg:contents">
+            <DesktopModeButton />
+            <LanguageFlags menubar />
+            <ThemeButton />
+          </span>
           <UsageButton />
           <Notifications />
           <QuitNativeAppButton />

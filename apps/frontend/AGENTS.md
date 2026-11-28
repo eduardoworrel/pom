@@ -138,6 +138,7 @@ a choice.
   On mobile, the list of online users stays closed until `See online` is
   triggered.
 - `/admin-ui/chat` -> the compact Chat for the native macOS status bar panel; it keeps only the chat screen, with an `h-full min-h-0 overflow-hidden` layout, and the larger-window button appears only when the native WebKit provides the `pomOpenWindow` bridge.
+- Any route with `?pom-window=1` -> that screen alone, with no Sidebar, Topbar or dock, past the same gate and session (`lib/windowFrame.ts`, read once at start): the content of a dock window, drawn in an iframe the window's size so the screen's breakpoints follow the window (`components/pieces/windows.tsx`).
 - `/models` -> WholeModels (menu "Models", no submenu); `/models/remote`
   redirects to the Hugging Face plugin's Search Models (`lib/modelSearch.ts`), or
   to `/models` without the plugin - searching, downloading and the token are that

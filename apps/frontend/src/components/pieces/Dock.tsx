@@ -1,8 +1,9 @@
 /**
- * The POM's dock: the open apps with a screen of their own, floating over the
+ * The POM's dock: the POM's own screens (the menu's entries this profile
+ * sees, `systemApps.tsx`), then the open apps with a screen of their own, floating over the
  * bottom of every screen (absolute in the shell's content column, so it
- * centres on the screens and not on the window with the menu), like the macOS Dock. The apps that cannot be closed
- * come first, then a divider and the closable ones. A click goes to the app's
+ * centres on the screens and not on the window with the menu), like the macOS Dock. The POM's screens come
+ * first, then a divider, the plugin apps that cannot be closed, another divider and the closable ones. A click goes to the app's
  * screen, a hover gear opens its settings, a hover X closes it, a right click
  * opens the system menu (`PiecesProvider`). On Pieces it always shows; on the
  * other screens it hides and comes up when the pointer reaches the bottom
@@ -10,29 +11,170 @@
  */
 import { Settings2, X } from "lucide-react";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { useI18n } from "../../i18n/provider";
 import type { ActivePluginUi } from "../../lib/pluginUi";
 import { AppIcon } from "./shared";
 import { usePieces } from "./PiecesProvider";
+import { useWindows } from "./windows";
+import { useChatUnread } from "../../lib/networkChatUnread";
+import { setActiveApp } from "../../lib/activeApp";
+import { storageKey } from "../../lib/brand";
 
-export const PIECES_ROUTE = "/pieces";
+/** The order the operator gave the dock's icons, kept in this browser. */
+const ORDER_KEY = storageKey("dock.order");
+
+function readOrder(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeOrder(order: string[]) {
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(order));
+  } catch {
+    // Blocked storage: the order lasts until the page reloads.
+  }
+}
+
+/** `items` in the saved order; an icon never placed keeps its turn after the placed ones. */
+function inOrder<T>(items: T[], keyOf: (item: T) => string, order: string[]): T[] {
+  const rank = (item: T) => {
+    const index = order.indexOf(keyOf(item));
+    return index < 0 ? order.length + items.indexOf(item) : index;
+  };
+  return [...items].sort((a, b) => rank(a) - rank(b));
+}
+import { PIECES_ROUTE, SystemAppIcon, isInApp, systemApps, useMenuSections, type SystemApp } from "./systemApps";
+
 
 export function Dock() {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const pieces = usePieces();
+  // A click opens the app in a window; without windows it goes to the screen.
+  const windows = useWindows();
+  const openApp = (key: string, title: string, path: string, icon: ReactNode) =>
+    windows && windows.mode !== "full" ? windows.open({ key, title, path, icon }) : (setActiveApp(key), pieces.goTo(path));
+  const windowed = (key: string) => (windows?.mode !== "full" && windows?.windows.some((w) => w.key === key)) ?? false;
   const { plugins, isOpen, routeOf, launching, busy, nameOf, entryOf, engines } = pieces;
   const [shown, setShown] = useState(false);
+  // The same menu the Sidebar draws, so the dock opens nothing the menu hides.
+  // The operator drags the icons into the order they want, within each group
+  // (POM's screens, resident apps, closable apps); the order is saved here.
+  const [order, setOrder] = useState<string[]>(readOrder);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const system = inOrder(systemApps(useMenuSections()), (app) => `system:${app.key}`, order);
+  // The network Chat lives in Networks: its unread messages (and the lobby's,
+  // for an admin) are a red count on that icon, like the phone menu's.
+  const unread = useChatUnread().total;
   const pinnedOpen = pathname === PIECES_ROUTE;
   // Apps with a screen go on the dock; the ones without (an inference engine)
   // are notifications on Pieces.
   const docked = plugins.filter((plugin) => isOpen(plugin) && (routeOf(plugin.code) || launching === plugin.code));
-  if (docked.length === 0 && !pinnedOpen) return null;
-  const pinned = docked.filter((plugin) => !plugin.on_demand);
-  const closable = docked.filter((plugin) => plugin.on_demand);
+  // Windows restored after a reload come without icons: the dock gives them theirs.
+  const iconless = windows?.windows.filter((w) => w.icon == null).map((w) => w.key).join(",") ?? "";
+  useEffect(() => {
+    if (!windows || !iconless) return;
+    for (const key of iconless.split(",")) {
+      const app = system.find((a) => `system:${a.key}` === key);
+      const plugin = plugins.find((p) => `plugin:${p.code}` === key);
+      if (app) windows.setIcon(key, <SystemAppIcon app={app} />);
+      else if (plugin) windows.setIcon(key, <AppIcon plugin={plugin} engine={engines.has(plugin.code)} dim={false} small storeIcon={entryOf(plugin.code)?.icon_url} />);
+    }
+  });
+  if (docked.length === 0 && system.length === 0 && !pinnedOpen) return null;
+  const pinned = inOrder(docked.filter((plugin) => !plugin.on_demand), (plugin) => `plugin:${plugin.code}`, order);
+  const closable = inOrder(docked.filter((plugin) => plugin.on_demand), (plugin) => `plugin:${plugin.code}`, order);
+  const groups = [system.map((app) => `system:${app.key}`), pinned.map((p) => `plugin:${p.code}`), closable.map((p) => `plugin:${p.code}`)];
+
+  /** Drag handlers for an icon: dragging over another of its group moves it there, live. */
+  const reorder = (key: string) => ({
+    draggable: true,
+    onDragStart: (event: React.DragEvent) => {
+      setDragKey(key);
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", key);
+    },
+    onDragOver: (event: React.DragEvent) => {
+      if (!dragKey || dragKey === key) return;
+      const group = groups.find((keys) => keys.includes(key));
+      if (!group?.includes(dragKey)) return;
+      event.preventDefault();
+      const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      const after = (event.clientX ?? 0) > box.left + box.width / 2;
+      const without = group.filter((k) => k !== dragKey);
+      const at = without.indexOf(key) + (after ? 1 : 0);
+      const next = [...without.slice(0, at), dragKey, ...without.slice(at)];
+      if (next.join() === group.join()) return;
+      // Everything on the dock as now shown, with this group's new order, then
+      // the remembered icons that are off the dock for now (a closed app).
+      const shown = groups.map((keys) => (keys === group ? next : keys)).flat();
+      setOrder((all) => [...shown, ...all.filter((k) => !shown.includes(k))]);
+    },
+    onDrop: (event: React.DragEvent) => event.preventDefault(),
+    onDragEnd: () => {
+      setDragKey(null);
+      setOrder((all) => {
+        writeOrder(all);
+        return all;
+      });
+    },
+  });
   const visible = pinnedOpen || shown;
+
+  const systemTile = (app: SystemApp) => {
+    const name = t(app.labelKey);
+    const here = isInApp(app, pathname);
+    return (
+      <li
+        key={app.to}
+        data-testid={`dock-system-${app.key}`}
+        {...reorder(`system:${app.key}`)}
+        className={clsx("group relative flex flex-col items-center gap-0.5", dragKey === `system:${app.key}` && "opacity-40")}
+      >
+        <button
+          type="button"
+          data-dock-key={`system:${app.key}`}
+          onClick={() =>
+            // Pieces is the desktop the windows float on: its tile goes there.
+            app.to === PIECES_ROUTE ? pieces.goTo(PIECES_ROUTE) : openApp(`system:${app.key}`, name, app.to, <SystemAppIcon app={app} />)
+          }
+          aria-label={t("backgroundServices.goToSystem", { name })}
+          aria-current={here ? "page" : undefined}
+          className="relative rounded-[0.7rem] transition-transform duration-200 ease-out hover:-translate-y-1 hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aqua/70"
+        >
+          <SystemAppIcon app={app} />
+          {app.key === "public-networks" && unread > 0 && (
+            <span
+              data-testid="dock-unread"
+              aria-label={t("networkChat.unread", { count: unread })}
+              className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#ff3b30] px-1 text-[0.62rem] font-semibold leading-none text-white shadow ring-1 ring-black/20"
+            >
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
+        </button>
+        {/* The app's name over its icon while the pointer is on it, like the macOS Dock. */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-3 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-black/70 px-2 py-0.5 text-xs font-medium text-white opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100"
+        >
+          {name}
+        </span>
+        <span className={clsx("h-1 w-1 rounded-full", here || windowed(`system:${app.key}`) ? "bg-white/80" : "bg-transparent")} aria-hidden="true" />
+      </li>
+    );
+  };
+
+  const divider = (key: string) => (
+    <li key={key} aria-hidden="true" data-testid="dock-divider" className="mx-0.5 mb-1.5 h-9 w-px self-end bg-white/20" />
+  );
 
   const tile = (plugin: ActivePluginUi) => {
     const name = nameOf(plugin);
@@ -42,14 +184,24 @@ export function Dock() {
         key={plugin.code}
         data-testid={`background-service-${plugin.code}`}
         onContextMenu={pieces.openMenu(plugin)}
-        className="group relative flex flex-col items-center gap-0.5"
+        {...reorder(`plugin:${plugin.code}`)}
+        className={clsx("group relative flex flex-col items-center gap-0.5", dragKey === `plugin:${plugin.code}` && "opacity-40")}
       >
         <button
           type="button"
           disabled={busy === plugin.code}
-          onClick={() => (route ? pieces.goTo(route) : pieces.openSettings(plugin.code))}
+          data-dock-key={`plugin:${plugin.code}`}
+          onClick={() =>
+            route
+              ? openApp(
+                  `plugin:${plugin.code}`,
+                  name,
+                  route,
+                  <AppIcon plugin={plugin} engine={engines.has(plugin.code)} dim={false} small storeIcon={entryOf(plugin.code)?.icon_url} />,
+                )
+              : pieces.openSettings(plugin.code)
+          }
           aria-label={route ? t("backgroundServices.goTo", { name }) : t("backgroundServices.settingsNamed", { name })}
-          title={name}
           className={clsx(
             "relative rounded-[0.7rem] transition-transform duration-200 ease-out hover:-translate-y-1 hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aqua/70",
             busy === plugin.code && "animate-pulse",
@@ -81,7 +233,13 @@ export function Dock() {
             <X size={12} />
           </button>
         )}
-        <span className="sr-only">{name}</span>
+        {/* The app's name over its icon while the pointer is on it, like the macOS Dock. */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-3 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-black/70 px-2 py-0.5 text-xs font-medium text-white opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100"
+        >
+          {name}
+        </span>
         <span className="h-1 w-1 rounded-full bg-white/80" aria-hidden="true" />
       </li>
     );
@@ -113,11 +271,13 @@ export function Dock() {
           data-testid="services-dock"
           className="pointer-events-auto flex max-w-full flex-wrap items-end justify-center gap-x-2 gap-y-2 rounded-2xl border border-white/15 bg-[#0d0a1a]/70 px-2.5 pb-1 pt-2 shadow-[0_18px_50px_rgb(0_0_0/0.5)] backdrop-blur-2xl"
         >
-          {docked.length === 0 && <li className="px-4 py-2 text-xs text-white/60">{t("backgroundServices.noneOpen")}</li>}
-          {pinned.map(tile)}
-          {pinned.length > 0 && closable.length > 0 && (
-            <li aria-hidden="true" data-testid="dock-divider" className="mx-0.5 mb-1.5 h-9 w-px self-end bg-white/20" />
+          {system.map(systemTile)}
+          {system.length > 0 && docked.length > 0 && divider("system-divider")}
+          {docked.length === 0 && system.length === 0 && (
+            <li className="px-4 py-2 text-xs text-white/60">{t("backgroundServices.noneOpen")}</li>
           )}
+          {pinned.map(tile)}
+          {pinned.length > 0 && closable.length > 0 && divider("apps-divider")}
           {closable.map(tile)}
         </ul>
       </section>

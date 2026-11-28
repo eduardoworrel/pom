@@ -190,6 +190,69 @@ Pieces (`routes/Pieces.tsx`, `/pieces`, below Plugins in the main menu;
 of open apps floats over every screen, `components/pieces/Dock.tsx`) shows every plugin as an app, the
 open ones on a dock-like shelf and the stopped ones in a folder, and closes or
 opens the on-demand ones; it is not on the user surface (`USER_ROUTES`).
+The dock starts with POM's own screens as apps (`components/pieces/systemApps.tsx`):
+the menu's entries as `navForProfile` gives them to this profile, with the same
+options as the Sidebar, so it opens nothing the menu hides. Each gets an app icon
+(a tile in its own colour with the menu's glyph); a section with children opens
+its first child. A plugin's menu entries are not POM screens: its app on the dock is the
+plugin's tile, and a plugin with several entries (the logs plugin's Logs,
+Statistics, Quota, Metrics and its Authentication setting) opens one window
+listing them on the side (`usePluginApp`, `SettingsWindow.tsx`, the window
+URL's `pom-app=plugin:<code>`). POM's own Logs (the console and the engines'
+logs) stays on the dock whether or not the plugin adds its tab to it. The network Chat is a tab of Networks, not a dock icon
+of its own; the Networks icon carries a red count of the unread Chat and
+lobby messages. Pieces leads the dock and its tile goes to the Pieces
+screen itself. The operator drags the icons into any order within each group
+(POM's screens, resident apps, closable apps); the order is kept in
+`localStorage` (`<slug>.dock.order`). Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
+by category (searched from the browser with the operator's own Unsplash
+Access Key, credited on the desktop) or images the operator adds. The choice,
+the key and the images live on the node (`/api/ui/appearance`, see
+`http-api.md`), so every browser sees the same desktop; `lib/wallpaper.ts`
+reads them and tells the panel's other pages of a change through a `storage`
+event. The desktop mode (`DesktopMode` in `windows.tsx`, picked with
+`DesktopModeButton` beside the language, saved in `localStorage`) decides how
+the dock and the POM menu open an app: `full` navigates to its route as a
+whole page (open windows wait, unshown), `tiled` opens windows that tile
+themselves, `custom` opens windows that stay where they are put; moving or
+resizing a window while tiled switches to `custom`. No window is placed or
+zoomed over the dock's band (`DOCK_SPACE`). In `full`, Settings and a plugin
+with several pages still list their pages on the side (`SettingsWindow`
+wraps the shell's `main`, keyed by the app the dock opened, `lib/activeApp.ts`). In `tiled`, windows tile themselves as they open and close (one fills the
+layer, two split it, then two per row with an odd last one across the bottom),
+and a minimized window shrinks into its dock icon. The open windows are kept in
+the browser's `localStorage` (best effort), so a reload brings them back with
+their frames; the dock gives them back their icons. The top bar is a thin
+translucent strip like the macOS menu bar, over the top of the content column,
+with the language and the theme beside the quota and notifications on a
+desktop. At its top left the POM menu (`components/pieces/PomMenu.tsx`), drawn
+with the macOS menu bar glyph (`brand.json` `menubar`), opens Pieces, Plugins,
+Settings, Documentation and About like the Apple menu: Pieces on the desktop,
+the rest in windows, each only for a profile that may open it. From `lg` (1024 px) up the panel is a desktop: the Sidebar is not
+drawn (the dock and the top bar replace it) and a visit landing on `/` opens
+Pieces (`DesktopHome` in `App.tsx`), when the profile may see it. Below `lg`,
+on a phone, the Sidebar is the menu, opened as a drawer from the top bar, and
+keeps the language and theme at its foot. Each dock icon shows its name above
+it on hover. My Network and Settings are one app, Settings: its window
+(`SettingsWindow.tsx`) lists the pages of both menus on the side, grouped by
+menu, like the macOS System Settings, and turns the list into a picker in a
+narrow window. A divider separates them from the plugin apps.
+A click on the dock opens the app in a window over the current screen
+(`components/pieces/windows.tsx`): the screen fills it and its translucent title bar only shows while
+the pointer is near the top edge (the traffic lights stay, faint until the pointer comes their way, and the
+frame's `WindowLeadInset` pads the screen's top tab row or header past them);
+it drags by its title bar, resizes by any
+edge or corner, has the macOS close, minimize and zoom lights and comes to the front
+when clicked; one window per app, several open at once. The window draws the
+same screen the shell draws in `<main>` (`RouteContent` in `App.tsx`, with the
+profile guard and the plugin routes) in an iframe of the panel opened with
+`?pom-window=1` (`lib/windowFrame.ts`), where the shell draws that screen alone.
+The iframe is the window's size, so the screen's layout responds to the window
+and not the browser, and a link inside it moves only that window. Each window
+loads the panel again (its files come from the browser cache) and keeps its own
+query cache. The right-click menu's "Go to screen" still
+navigates the page.
 
 `src/components/nav.ts` holds the menu as data (`NAV`: sections and leaves with
 `labelKey`, route and `end`), consumed by the Sidebar and by the router in

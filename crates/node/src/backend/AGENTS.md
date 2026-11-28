@@ -476,6 +476,10 @@ boundary.
   split route; the route-option edges still connect its split stages even when
   the full head sorts between them. A partial overlap stays blocked.
   `undeploy` takes a whole pipeline off the air.
+- `webui/appearance.rs` - the Pieces wallpaper on the node (`LocalOnly`
+  `/api/ui/appearance*`): the choice, the operator's Unsplash key and the
+  added images (raster only, sniffed by magic bytes, content-hash ids) under
+  `<project root>/appearance/`. Contract in `http-api.md`.
 - `webui/https.rs` - the local CA for the interface (`LocalOnly`):
   `GET /api/ui/tls/ca` (fingerprint, trust state, a past refusal, whether this
   request may install), `GET /api/ui/tls/ca.crt` (the public certificate as a

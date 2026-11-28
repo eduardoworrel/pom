@@ -8,6 +8,9 @@ import { resetPublicStatsCache } from "../lib/publicStats";
 import { latencyBand, PublicNetworks } from "./PublicNetworks";
 
 const mocks = vi.hoisted(() => ({
+  chatOpen: false as boolean,
+  chatUnread: 0,
+  search: "",
   get: vi.fn(),
   post: vi.fn(),
   del: vi.fn(),
@@ -80,6 +83,16 @@ vi.mock("../lib/queries", () => ({
   useNode: () => mocks.node,
   useNetworkInfo: () => mocks.networkInfo,
   useInvalidate: () => () => undefined,
+}));
+// The network Chat tab: its screen, the address and the unread counts.
+vi.mock("./NetworkChat", () => ({ NetworkChat: () => <p>network chat screen</p> }));
+vi.mock("../lib/networkChatUnread", () => ({
+  useNetworkChatOpen: () => mocks.chatOpen ?? false,
+  useChatUnread: () => ({ network: 0, lobby: 0, total: mocks.chatUnread ?? 0 }),
+}));
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useSearchParams: () => [new URLSearchParams(mocks.search ?? ""), () => undefined],
 }));
 vi.mock("../lib/toast", () => ({
   useToast: () => ({ fromError: vi.fn(), success: vi.fn(), warning: mocks.warning }),
@@ -885,6 +898,22 @@ describe("PublicNetworks", () => {
     expect(screen.getByRole("tooltip").textContent).toContain("only use its models");
     fireEvent.click(infer);
     expect(screen.queryByTestId("network-side-panel")).toBeNull();
+  });
+
+  it("has the network Chat as a tab, with the unread count, opened by ?tab=chat", async () => {
+    mocks.chatOpen = true;
+    mocks.chatUnread = 3;
+    const first = render(<LocaleProvider initialLocale="en"><PublicNetworks /></LocaleProvider>);
+    await screen.findByText("Rede Curitiba");
+    expect(screen.getByRole("tab", { name: /Network Chat/ })).toBeTruthy();
+    expect(screen.getByTestId("networks-chat-unread").textContent).toBe("3");
+    first.unmount();
+    mocks.search = "tab=chat";
+    render(<LocaleProvider initialLocale="en"><PublicNetworks /></LocaleProvider>);
+    expect(await screen.findByText("network chat screen")).toBeTruthy();
+    mocks.chatOpen = false;
+    mocks.chatUnread = 0;
+    mocks.search = "";
   });
 
   it("has no page title: the tab row carries the list's actions", async () => {

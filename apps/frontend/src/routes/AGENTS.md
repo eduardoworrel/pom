@@ -421,7 +421,9 @@ while the node does not answer.
   deliberately invisible in a common browser and it only publishes `open` on the
   WebKit bridge `pomOpenWindow`, which opens the larger window without creating a parallel flow of
   authentication.
-- `NetworkChat.tsx` - its own page `/network-chat`, with the same visual pattern
+- `NetworkChat.tsx` - drawn as the "Network Chat" tab of `PublicNetworks.tsx`
+  (`?tab=chat`, a red unread count on the tab; `/network-chat` redirects
+  there, keeping `?lobby=`), with the same visual pattern
   as the AI Chat. It reads the
   authenticated snapshot and sends text, file and typing actions through the
   node's endpoint-backed gateway. It resolves `node_id` to the node hostname/name
@@ -432,7 +434,9 @@ while the node does not answer.
   messages while it is near the bottom, and the page uses the full-bleed
   `PageHeader` pattern instead of a rounded outer panel. On the
   phone, the participants stay hidden until the `Ver online` ("See online") button is pressed;
-  the Sidebar entry receives the counter of unread messages and opening
+  the Sidebar's Networks entry and the dock's Networks icon receive the counter
+  of unread messages (`useChatUnread`, members' room plus lobby; the read
+  markers follow other pages of the panel through `storage` events) and opening
   the route marks the current snapshot as read. When the snapshot says
   `lobbyEnabled`, a tab pair switches between the `network` and `lobby` rooms
   (`useNetworkChat(room)`); only an admin gets the lobby (the snapshot's
@@ -502,12 +506,21 @@ while the node does not answer.
   (`components/PuzzleBackdrop.tsx`), the closed apps as free icons the
   operator drags anywhere (positions in `localStorage`,
   `storageKey("services.desktop")`; pointer capture starts only once a drag
-  moves, so a plain click reaches the button), and the running apps with no
+  moves, so a plain click reaches the button), selected like any desktop's (a
+  click selects, Ctrl/Cmd toggles, Shift adds, a box drawn on the empty desk
+  selects what it touches, Esc or a press on the desk clears, dragging a
+  selected icon moves the whole selection), and the running apps with no
   screen (inference engines) as system notifications at the top right. A
-  click on a closed app launches it; a hover gear opens its settings; a right
+  double click (or Enter) on a closed app launches it; a hover gear opens its settings; a right
   click the system menu. The open apps are on the global dock. State and
   windows come from `components/pieces/PiecesProvider.tsx`. Test:
   `Pieces.test.tsx`.
+- `Appearance.tsx` - Settings > Appearance (`/config/appearance`, every
+  profile): the Pieces wallpaper - the puzzle animation, an Unsplash photo by
+  category (the operator's own Access Key, searched from the browser, credited
+  and its use reported as Unsplash asks) or the operator's own images - all
+  kept on the node through `/api/ui/appearance` (`lib/wallpaper.ts`), so every
+  browser sees the same desktop. Test: `Appearance.test.tsx`.
 - `About.tsx` - an information screen at `/config/about`, the last leaf of
   Settings. It shows the repository's MIT `LICENSE` and the Open Source
   Initiative page, the risk/LGPD notice and links to the site (`pieceofmind.cloud`), contact

@@ -203,7 +203,42 @@ Per-file list:
   right-click `ContextMenu`, the close confirmation), `Dock.tsx` (the open
   apps with a screen, absolute over the shell's content column so it centres
   on the screens; always shown on Pieces, elsewhere hidden until the pointer
-  reaches the bottom edge; resident apps pinned before a divider) and
+  reaches the bottom edge; POM's own screens first, then a divider, resident
+  apps, a divider and the closable ones), `systemApps.tsx` (POM's screens as
+  dock apps: the menu's sections from `navForProfile`, so the dock follows the
+  menu's permissions, less Pieces and a plugin's single entry, with My Network
+  and Settings gathered into one Settings app whose `panes` list both menus;
+  `useMenuSections`/`useSettingsApp` read the menu for this profile; each drawn by
+  `SystemAppIcon`; the tile colours avoid `amber`/`rose`/`sky`/`lime`, which
+  are one-colour theme tokens with no shades), `../icons/PuzzleIcon.tsx` is Pieces' icon (menu, dock, POM menu): the
+  four pieces of `PuzzleBackdrop` as strokes, typed as a lucide icon; the
+  file `assets/brand/pieces-icon.svg` is the same drawing. `DesktopModeButton.tsx` (beside the language: full screen, tiled
+  windows or custom windows, the `mode` of `WindowsProvider`), `PomMenu.tsx` (the top bar's Apple-like menu on a desktop: the
+  `brand.menubar` glyph as a mask, opening Pieces, Plugins, Settings,
+  Documentation and About, filtered by `canAccessRoute`), `WindowLeadInset.tsx` (in a dock window's frame, pads the top tab row or
+  header - `.pom-tabs`, `header`, `[data-window-lead]` - past the traffic
+  lights, which stay over the screen while the title bar hides), `SettingsWindow.tsx` (also around the shell's `main` in full screen
+  mode, for the app `lib/activeApp.ts` says the dock opened; also a plugin with several menu entries as one
+  app: a window with `pom-app=plugin:<code>` lists its pages; inside a dock window on a Settings
+  page, the macOS System Settings layout: both menus' pages on the side, a
+  picker above the page in a narrow window), dock icons show their name above them on hover and drag into another
+  order within their group (HTML drag and drop, saved in `localStorage`); `windows.tsx` (opening, closing, minimizing or restoring a window tiles
+  the visible ones with `tile()`: one full, two halves, two per row with an odd
+  last one across the bottom; minimizing animates the window into its dock
+  icon, found by the tile's `data-dock-key`; the windows persist in
+  `localStorage` and the dock restores their icons with `setIcon`; a click on the
+  dock opens the app in a macOS-like window over the screen: `WindowsProvider`
+  in `App.tsx`, `WindowLayer` beside the dock; title bar to drag, any edge or corner to
+  resize, close/minimize/zoom lights, front on click, one window per app and
+  several at once. The body is an iframe of this panel at the route with
+  `?pom-window=1` (`lib/windowFrame.ts`), where `App.tsx` draws the screen
+  alone past the same gate: the iframe is the window's size, so Tailwind's
+  breakpoints and `matchMedia` follow the window (container queries would
+  have meant rewriting every screen and plugin), and a link inside moves only
+  that window. A click inside an iframe reaches the page only as a `blur`,
+  which is how the window comes to the front; while one drags, the layer's
+  `data-dragging` makes every iframe yield the pointer. A minimized window
+  stays mounted. Without the provider (tests) the dock navigates instead) and
   `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
 - `PuzzleBackdrop.tsx` - the Pieces desktop's background: the site's hero
   animation (four glowing particle pieces drift in, spiral, lock, light runs

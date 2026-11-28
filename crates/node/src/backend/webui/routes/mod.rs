@@ -396,6 +396,13 @@ const ROUTE_RULES: &[RouteRule] = &[
         method: None,
         scope: RouteScope::LocalOnly,
     },
+    // The Pieces wallpaper is this machine's desktop, its operator's whatever
+    // the role (`webui/appearance.rs`).
+    RouteRule {
+        prefix: "/api/ui/appearance",
+        method: None,
+        scope: RouteScope::LocalOnly,
+    },
     // The first run guide belongs to whoever sits at this machine.
     RouteRule {
         prefix: "/api/ui/guide",

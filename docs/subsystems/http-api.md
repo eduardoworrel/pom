@@ -1322,6 +1322,17 @@ and `bootstrap` (the first run wizard), then `download_model`,
 `deploy_model`, `chat` and `join` (the hints); the progress is `first_run_guide` in `pom.json`,
 removed when the last step is done or the guide is dismissed, after which
 both calls answer `active: false`. An unknown step is 400),
+`appearance` (the Pieces wallpaper, `LocalOnly`, `webui/appearance.rs`: GET
+answers `{wallpaper, unsplash_key, images}`; POST takes `{wallpaper?,
+unsplash_key?}` - a wallpaper of `kind` `default`, `unsplash` (only an
+`https://images.unsplash.com/` url) or `own` (an image this node holds), an
+empty key forgets it - and answers the new state; `POST appearance/images?name=`
+takes one image as the raw body, up to 25 MB, recognised by its first bytes
+as PNG, JPEG, WebP, GIF or AVIF (never SVG; 415 otherwise), named by its
+content hash so the same bytes are one image, at most 48 per node;
+`GET appearance/images/:id` serves it with `nosniff`, `DELETE` removes it and
+a wallpaper that was it goes back to `default`. Kept under
+`<project root>/appearance/`),
 `network/advertise-addr` (POST `{advertise_addr, advertise_only?}`, answers `advertise_only` and `advertise_only_restart`), `network/node-name` (POST `{node_name}`, at most 64
 characters and no control characters; empty goes back to the system hostname;
 it writes `node_name` to the config and renames the node live, answering
