@@ -6,7 +6,8 @@
  * the side, grouped by menu, and the page chosen beside them. In a narrow
  * window the list becomes a picker above the page. Drawn only inside a dock
  * window (`App.tsx`, `?pom-window=1`) on one of those pages; the shell with
- * the Sidebar never uses it.
+ * the Sidebar never uses it. The side list is translucent, like macOS
+ * sidebars: in a window the desktop shows through it, blurred by the window.
  */
 import clsx from "clsx";
 import type { ReactNode } from "react";
@@ -28,7 +29,11 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
   const plugin = usePluginApp(owner?.startsWith("plugin:") ? owner.slice("plugin:".length) : null);
   const settings = useSettingsApp();
   const app = owner?.startsWith("plugin:") ? plugin : isWindowFrame() || owner === settings?.key || owner === `system:${settings?.key}` ? settings : null;
-  if (!app?.panes || !isInApp(app, pathname)) return <>{children}</>;
+  if (!app?.panes || !isInApp(app, pathname)) {
+    // A window's page is opaque; only the side list of a paged app lets the
+    // desktop through (the window frame is transparent, `index.css`).
+    return isWindowFrame() ? <div className="flex h-full min-h-0 flex-col bg-ink">{children}</div> : <>{children}</>;
+  }
   const leaves = app.panes.flatMap((pane) => pane.leaves);
   // The deepest page that holds the address (Participants, not Network info).
   const current = leaves
@@ -36,7 +41,7 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
     .sort((a, b) => b.to.length - a.to.length)[0];
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col sm:flex-row">
-      <nav aria-label={app.labelKey ? t(app.labelKey) : undefined} className="hidden w-56 shrink-0 overflow-y-auto border-r border-line bg-surface px-2 pb-3 pt-11 sm:block">
+      <nav aria-label={app.labelKey ? t(app.labelKey) : undefined} className="hidden w-56 shrink-0 overflow-y-auto border-r border-white/10 bg-surface/25 px-2 pb-3 pt-11 backdrop-blur-2xl sm:block">
         {app.panes.map((pane) => (
           <div key={pane.labelKey || "pages"} className="mb-4">
             {pane.labelKey && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{t(pane.labelKey)}</p>}
@@ -85,7 +90,7 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
           ))}
         </select>
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-ink">{children}</div>
     </div>
   );
 }

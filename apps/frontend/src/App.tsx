@@ -759,7 +759,7 @@ export default function App() {
   if (isWindowFrame()) {
     return (
       <ChatSessionProvider>
-        <div className="h-full min-h-0 w-full overflow-hidden bg-ink">
+        <div className="h-full min-h-0 w-full overflow-hidden">
           <PluginContextBridge />
           <WindowLeadInset />
           <SettingsWindow>

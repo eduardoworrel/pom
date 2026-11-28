@@ -221,7 +221,7 @@ Per-file list:
   lights, which stay over the screen while the title bar hides), `SettingsWindow.tsx` (also around the shell's `main` in full screen
   mode, for the app `lib/activeApp.ts` says the dock opened; also a plugin with several menu entries as one
   app: a window with `pom-app=plugin:<code>` lists its pages; inside a dock window on a Settings
-  page, the macOS System Settings layout: both menus' pages on the side, a
+  page, the macOS System Settings layout: both menus' pages on a translucent side list (the frame document is transparent, `html[data-window-frame]` in `index.css`, and the window blurs the desktop behind it; pages stay opaque), a
   picker above the page in a narrow window), dock icons show their name above them on hover and drag into another
   order within their group (HTML drag and drop, saved in `localStorage`); `windows.tsx` (opening, closing, minimizing or restoring a window tiles
   the visible ones with `tile()`: one full, two halves, two per row with an odd

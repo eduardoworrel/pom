@@ -7,19 +7,18 @@
  * comes on the dock while it runs. A plugin with several entries (the logs
  * plugin's Logs, Statistics, Quota and Metrics) is one app too: its dock tile
  * opens a window listing them (`usePluginApp`, `SettingsWindow.tsx`). POM's
- * own Logs (the console and the engines' logs) stays a POM screen whether or
- * not a plugin adds a tab to it. My Network and Settings are one app, Settings, like
+ * own Logs (the console and the engines' logs) is a POM app until the business
+ * pack is installed; then Logs is one of that app's pages. My Network and Settings are one app, Settings, like
  * the macOS System Settings: its window lists the pages of both menus on the
  * side (`SettingsWindow.tsx`).
  */
-import { ListTree, Settings, type LucideIcon } from "lucide-react";
+import { Settings, type LucideIcon } from "lucide-react";
 import { useNetworkChatOpen } from "../../lib/networkChatUnread";
 import { useProfile } from "../../lib/profile";
 import { useNode } from "../../lib/queries";
 import { navForProfile, type NavLeaf, type NavSection } from "../nav";
 
 export const PIECES_ROUTE = "/pieces";
-const LOGS_ROUTE = "/logs";
 
 export interface SystemApp {
   key: string;
@@ -119,11 +118,10 @@ export function systemApps(sections: NavSection[]): SystemApp[] {
       settings = { key: SETTINGS_APP, labelKey: "nav.settings", to: leaves[0].to, icon: Settings, routes, panes: [pane] };
       return [settings];
     }
-    // A plugin's entries are its app's; only POM's Logs, which a plugin may
-    // take over, stays here as POM's screen.
-    if (section.pluginCode) {
-      return section.to === LOGS_ROUTE ? [{ key: "logs", labelKey: "nav.logs", to: LOGS_ROUTE, icon: ListTree, routes: [LOGS_ROUTE] }] : [];
-    }
+    // A plugin's entries are its app's, Logs included when the business pack
+    // takes it over: its window lists Logs with POM's console tabs, so the
+    // dock shows the business pack alone.
+    if (section.pluginCode) return [];
     const to = section.to ?? section.children?.[0]?.to;
     if (!to) return [];
     const routes = section.to ? [section.to] : (section.children ?? []).map((child) => child.to);

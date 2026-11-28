@@ -91,6 +91,13 @@ body,
   height: 100%;
 }
 
+/* A dock window's frame (`?pom-window=1`, `lib/windowFrame.ts`): see-through,
+   so the window's blur of the desktop shows behind a translucent side list. */
+html[data-window-frame],
+html[data-window-frame] body {
+  background: transparent;
+}
+
 body {
   @apply bg-ink text-fg font-sans antialiased;
   /* This is a full-screen app: scroll belongs to internal panels, never the

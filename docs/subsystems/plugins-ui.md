@@ -336,7 +336,10 @@ engine needs a node that has it.
   `lifecycle`; `null` gives it back. `PluginRuntime::on_demand` reads the
   choice first, so boot, heartbeat, open and close follow it; turning a plugin
   always on starts it at once. `GET /api/ui/plugins/ui` reports
-  `lifecycle_default` (the manifest's) and `lifecycle_override`.
+  `lifecycle_default` (the manifest's) and `lifecycle_override`. The logs
+  plugin (the business pack) is always on (`ALWAYS_ON_PLUGINS` in
+  `plugins.rs`): `on_demand` is false whatever is saved, the route refuses
+  `on_demand` for it, and the panel offers no choice.
   `GET /api/ui/plugins/ui` adds `memory_bytes` to a running plugin: the
   resident memory of its host's process tree (`process_memory.rs`, `/proc`
   on Linux; omitted elsewhere or when unmeasurable).

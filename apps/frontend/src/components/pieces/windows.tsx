@@ -408,7 +408,7 @@ function Window({ window: w }: { window: AppWindow }) {
       onPointerDownCapture={() => windows.focus(w.key)}
       style={w.maximized ? { zIndex: w.z } : { left: w.x, top: w.y, width: w.width, height: w.height, zIndex: w.z }}
       className={clsx(
-        "pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border bg-ink shadow-[0_24px_70px_rgb(0_0_0/0.55)]",
+        "pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border bg-ink/25 shadow-[0_24px_70px_rgb(0_0_0/0.55)] backdrop-blur-2xl backdrop-saturate-150",
         // Zoomed, it fills the layer down to the dock's band.
         w.maximized ? "inset-2 bottom-[84px]" : "",
         focused ? "border-white/20" : "border-white/10",
@@ -419,7 +419,9 @@ function Window({ window: w }: { window: AppWindow }) {
           pointer nears the top edge, then it slides in, translucent, over the
           screen. The traffic lights stay visible at the top left; the screen
           inside leaves them room (`WindowLeadInset` in the frame). */}
-      <div className="relative min-h-0 flex-1 bg-ink">
+      {/* Transparent: the frame draws its pages opaque and a paged app's side
+          list translucent, over this window's blur of the desktop. */}
+      <div className="relative min-h-0 flex-1">
         <iframe
           ref={frame}
           title={w.title}

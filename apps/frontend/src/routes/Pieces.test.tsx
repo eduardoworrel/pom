@@ -262,7 +262,7 @@ describe("Services", () => {
     menu.items = [];
   });
 
-  it("keeps a plugin's several menu entries in its own app, and POM's Logs on the dock", () => {
+  it("keeps a plugin's several menu entries in its own app, Logs included", () => {
     mocks.plugins = [];
     menu.items = [
       { code: "logs", id: "request-logs", to: "/logs" },
@@ -273,8 +273,8 @@ describe("Services", () => {
     ];
     mount("admin");
     const dock = screen.getByTestId("services-dock");
-    // The console and the engines' logs are POM's, plugin or not.
-    expect(within(dock).getByTestId("dock-system-logs")).toBeTruthy();
+    // With the business pack, Logs is one of its pages, not a dock icon of its own.
+    expect(within(dock).queryByTestId("dock-system-logs")).toBeNull();
     expect(within(dock).queryByTestId("dock-system-statistics")).toBeNull();
     expect(within(dock).queryByTestId("dock-system-quota")).toBeNull();
     expect(within(dock).queryByTestId("dock-system-metrics")).toBeNull();
@@ -362,27 +362,34 @@ describe("Services", () => {
 
   it("lets the operator turn an always-on plugin on demand, and give the choice back", async () => {
     mocks.plugins = [{
-      code: "logs", version: "1.0.0", manifest: manifest("logs"), on_demand: false, running: true,
+      code: "hermes", version: "1.0.0", manifest: manifest("hermes"), on_demand: false, running: true,
       lifecycle_default: "resident",
     }];
-    mocks.setPluginLifecycle.mockResolvedValue({ code: "logs", on_demand: true, running: true });
+    mocks.setPluginLifecycle.mockResolvedValue({ code: "hermes", on_demand: true, running: true });
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "Settings of Logs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings of Hermes" }));
     expect(screen.getByTestId("lifecycle-resident").getAttribute("aria-checked")).toBe("true");
     expect(within(screen.getByTestId("lifecycle-resident")).getByText("plugin default")).toBeTruthy();
     fireEvent.click(screen.getByTestId("lifecycle-on_demand"));
-    await waitFor(() => expect(mocks.setPluginLifecycle).toHaveBeenCalledWith("logs", "on_demand"));
+    await waitFor(() => expect(mocks.setPluginLifecycle).toHaveBeenCalledWith("hermes", "on_demand"));
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
     cleanup();
     // Overridden: picking the plugin's default clears the override (null).
     mocks.plugins = [{
-      code: "logs", version: "1.0.0", manifest: manifest("logs"), on_demand: true, running: true,
+      code: "hermes", version: "1.0.0", manifest: manifest("hermes"), on_demand: true, running: true,
       lifecycle_default: "resident", lifecycle_override: "on_demand",
     }];
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "Settings of Logs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings of Hermes" }));
     fireEvent.click(screen.getByTestId("lifecycle-resident"));
-    await waitFor(() => expect(mocks.setPluginLifecycle).toHaveBeenCalledWith("logs", null));
+    await waitFor(() => expect(mocks.setPluginLifecycle).toHaveBeenCalledWith("hermes", null));
+  });
+
+  it("offers no on-demand choice for the business pack, which is always on", () => {
+    mocks.plugins = [{ code: "logs", version: "1.0.0", manifest: manifest("logs"), on_demand: false, running: true, lifecycle_default: "resident" }];
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of Logs" }));
+    expect(screen.queryByTestId("lifecycle-on_demand")).toBeNull();
   });
 
   it("says so when no plugin is installed", () => {

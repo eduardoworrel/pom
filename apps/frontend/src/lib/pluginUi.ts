@@ -630,3 +630,6 @@ export function pluginDisplayName(code: string, locale: string): string {
 
 export const pluginAssetUrl = (code: string, asset: string) =>
   `/api/ui/plugins/${encodeURIComponent(code)}/assets/${asset}`;
+
+/** Plugins that always run and offer no on-demand choice (the node enforces it: `ALWAYS_ON_PLUGINS` in `plugins.rs`). */
+export const ALWAYS_ON_PLUGINS: ReadonlySet<string> = new Set(["logs"]);

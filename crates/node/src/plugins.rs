@@ -1020,6 +1020,11 @@ pub(crate) struct PluginRuntime {
 /// What the node hands to each plugin host through the `host.configure` operation.
 type HostContext = Arc<StdRwLock<Option<serde_json::Value>>>;
 
+/// Plugins that always run, whatever their manifest or the operator says: the
+/// logs plugin (the business pack) records every request and serves the
+/// quota, so a stopped process would leave gaps in both.
+pub(crate) const ALWAYS_ON_PLUGINS: &[&str] = &["logs"];
+
 impl PluginRuntime {
     fn new(
         code: &str,
@@ -1097,6 +1102,9 @@ impl PluginRuntime {
     /// choice (`set_lifecycle`) when there is one, else the manifest's
     /// `lifecycle`. Boot, heartbeat, open and close all read it.
     fn on_demand(&self) -> bool {
+        if ALWAYS_ON_PLUGINS.contains(&self.code.as_str()) {
+            return false;
+        }
         match self.lifecycle_override.load(std::sync::atomic::Ordering::Acquire) {
             1 => true,
             2 => false,
@@ -1124,6 +1132,9 @@ impl PluginRuntime {
     /// turning it on demand leaves a running process up, to be closed when
     /// the operator wants.
     pub(crate) async fn set_lifecycle(&self, on_demand: Option<bool>) -> Result<(), String> {
+        if on_demand == Some(true) && ALWAYS_ON_PLUGINS.contains(&self.code.as_str()) {
+            return Err("this plugin is always on and cannot load on demand".into());
+        }
         let key = format!("{LIFECYCLE_SETTING_PREFIX}{}", self.code);
         if let Some(database) = &self.database {
             let saved = match on_demand {
@@ -8263,7 +8274,7 @@ mod tests {
             fake_host.display()
         );
         let dir = tempfile::tempdir().expect("tempdir");
-        let plugin_path = dir.path().join("logs-plugin.bin");
+        let plugin_path = dir.path().join("harness-plugin.bin");
         std::fs::write(&plugin_path, b"fake-plugin").expect("escrever plugin fake");
         let host_log = dir.path().join("ingest.log");
 
@@ -8275,11 +8286,11 @@ mod tests {
             crate::db::PomDb::open(dir.path().join("pom.db")).expect("abrir banco de teste"),
         );
         let service = Arc::new(MockLicenseService::single(
-            "logs",
-            activation("logs", "ent-1"),
+            "harness",
+            activation("harness", "ent-1"),
         ));
-        let manager = PluginManager::test_manager_with_database(&["logs"], service.clone(), db);
-        let runtime = manager.runtime_for("logs").expect("runtime");
+        let manager = PluginManager::test_manager_with_database(&["harness"], service.clone(), db);
+        let runtime = manager.runtime_for("harness").expect("runtime");
         activate_ready(&runtime, "PM-test-key", "0.1.0").await;
         {
             let mut persisted = runtime.persisted.lock().await;
@@ -8292,7 +8303,7 @@ mod tests {
             .remember_ui_manifest(
                 serde_json::json!({
                     "schema": "pom-plugin-ui/v1",
-                    "plugin_code": "logs",
+                    "plugin_code": "harness",
                     "lifecycle": "on_demand",
                     "screens": {},
                     "assets": []
@@ -8343,26 +8354,38 @@ mod tests {
     /// manifest: always on starts it now and keeps boot starting it, on demand
     /// again gives the manifest's choice back; the choice survives a restart.
     #[tokio::test]
+    async fn the_business_pack_is_always_on() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = Arc::new(crate::db::PomDb::open(dir.path().join("pom.db")).expect("test db"));
+        let service = Arc::new(MockLicenseService::single("logs", activation("logs", "ent-1")));
+        let manager = PluginManager::test_manager_with_database(&["logs"], service, db);
+        let runtime = manager.runtime_for("logs").expect("runtime");
+        runtime.on_demand.store(true, std::sync::atomic::Ordering::Release);
+        assert!(!runtime.on_demand());
+        assert!(runtime.set_lifecycle(Some(true)).await.is_err());
+    }
+
+    #[tokio::test]
     async fn the_operator_chooses_how_a_plugin_loads() {
         let _serial = REAL_HOST.lock().await;
         let fake_host = fake_host_path();
         assert!(fake_host.is_file(), "helper binary {} was not built", fake_host.display());
         let dir = tempfile::tempdir().expect("tempdir");
-        let plugin_path = dir.path().join("logs-plugin.bin");
+        let plugin_path = dir.path().join("harness-plugin.bin");
         std::fs::write(&plugin_path, b"fake-plugin").expect("fake plugin");
         // SAFETY: same criterion as the restart test above; `REAL_HOST` serializes.
         std::env::set_var("POM_PLUGIN_HOST", fake_host);
         std::env::set_var("POM_FAKE_HOST_LOG", dir.path().join("ingest.log"));
         let db = Arc::new(crate::db::PomDb::open(dir.path().join("pom.db")).expect("test db"));
-        let service = Arc::new(MockLicenseService::single("logs", activation("logs", "ent-1")));
-        let manager = PluginManager::test_manager_with_database(&["logs"], service.clone(), db.clone());
-        let runtime = manager.runtime_for("logs").expect("runtime");
+        let service = Arc::new(MockLicenseService::single("harness", activation("harness", "ent-1")));
+        let manager = PluginManager::test_manager_with_database(&["harness"], service.clone(), db.clone());
+        let runtime = manager.runtime_for("harness").expect("runtime");
         activate_ready(&runtime, "PM-test-key", "0.1.0").await;
         runtime.persisted.lock().await.as_mut().unwrap().plugin_path =
             Some(plugin_path.to_string_lossy().into_owned());
         runtime
             .remember_ui_manifest(
-                serde_json::json!({"schema": "pom-plugin-ui/v1", "plugin_code": "logs",
+                serde_json::json!({"schema": "pom-plugin-ui/v1", "plugin_code": "harness",
                     "lifecycle": "on_demand", "screens": {}, "assets": []}),
                 true,
             )
@@ -8373,20 +8396,20 @@ mod tests {
         assert!(!status.running);
 
         // Always on: the process starts at once, and the manifest no longer decides.
-        manager.set_lifecycle("logs", Some(false)).await.expect("always on");
+        manager.set_lifecycle("harness", Some(false)).await.expect("always on");
         let status = runtime.status().await;
         assert!(!status.on_demand && status.running, "{status:?}");
         assert_eq!(status.lifecycle_override.as_deref(), Some("resident"));
         assert!(runtime.open_on_demand().await.is_err(), "an always-on plugin is not opened by hand");
 
         // The choice is kept in pom.db for the next start.
-        let restarted = PluginManager::test_manager_with_database(&["logs"], service, db);
-        let again = restarted.runtime_for("logs").expect("runtime");
+        let restarted = PluginManager::test_manager_with_database(&["harness"], service, db);
+        let again = restarted.runtime_for("harness").expect("runtime");
         assert_eq!(again.lifecycle_override(), Some("resident"));
         assert!(!again.on_demand());
 
         // Back to the manifest: on demand again, the running process stays up.
-        manager.set_lifecycle("logs", None).await.expect("back to the manifest");
+        manager.set_lifecycle("harness", None).await.expect("back to the manifest");
         let status = runtime.status().await;
         assert!(status.on_demand && status.lifecycle_override.is_none(), "{status:?}");
         runtime.close_on_demand().await.expect("close");

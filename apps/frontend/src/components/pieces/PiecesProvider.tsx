@@ -14,7 +14,7 @@ import { Confirm, Modal } from "../Confirm";
 import { Button } from "../ui";
 import { useI18n } from "../../i18n/provider";
 import { closePlugin, openPlugin, setPluginLifecycle } from "../../lib/api";
-import { pluginMenuItems, type ActivePluginUi } from "../../lib/pluginUi";
+import { ALWAYS_ON_PLUGINS, pluginMenuItems, type ActivePluginUi } from "../../lib/pluginUi";
 import { useProfile } from "../../lib/profile";
 import { useNode, usePluginUi, usePublicPluginCatalog } from "../../lib/queries";
 import type { PublicPluginCatalogEntry } from "../../lib/pluginCatalog";
@@ -177,9 +177,9 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
           ...(!running ? [{ key: "open", label: t("backgroundServices.open"), act: () => launch(menuPlugin) }] : []),
           ...(running && route ? [{ key: "go", label: t("backgroundServices.menuGoTo"), act: () => show(menuPlugin, route) }] : []),
           { key: "settings", label: t("backgroundServices.menuSettings"), act: () => setSettingsCode(menuPlugin.code) },
-          menuPlugin.on_demand
+          ...(ALWAYS_ON_PLUGINS.has(menuPlugin.code) ? [] : [menuPlugin.on_demand
             ? { key: "resident", label: t("backgroundServices.menuKeepOn"), act: () => changeLifecycle(menuPlugin, menuPlugin.lifecycle_default === "resident" ? null : "resident") }
-            : { key: "on_demand", label: t("backgroundServices.menuOnDemand"), act: () => changeLifecycle(menuPlugin, menuPlugin.lifecycle_default === "on_demand" ? null : "on_demand") },
+            : { key: "on_demand", label: t("backgroundServices.menuOnDemand"), act: () => changeLifecycle(menuPlugin, menuPlugin.lifecycle_default === "on_demand" ? null : "on_demand") }]),
           ...(running && menuPlugin.on_demand ? [{ key: "close", label: t("backgroundServices.close"), act: () => setConfirming(menuPlugin), danger: true }] : []),
         ];
         return <ContextMenu x={menu.x} y={menu.y} title={nameOf(menuPlugin)} items={items} onClose={() => setMenu(null)} />;
@@ -319,7 +319,7 @@ function AppSettings({
             )}
           </div>
         </div>
-        <div role="radiogroup" aria-label={t("backgroundServices.lifecycle")} className="space-y-2">
+        {!ALWAYS_ON_PLUGINS.has(plugin.code) && <div role="radiogroup" aria-label={t("backgroundServices.lifecycle")} className="space-y-2">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-faint">{t("backgroundServices.lifecycle")}</p>
           <div className="flex flex-col gap-2 sm:flex-row">
             {choice("on_demand", t("backgroundServices.lifecycleOnDemand"), t("backgroundServices.lifecycleOnDemandHint"))}
@@ -328,7 +328,7 @@ function AppSettings({
           {plugin.lifecycle_override && (
             <p className="text-xs text-faint">{t("backgroundServices.lifecycleChanged")}</p>
           )}
-        </div>
+        </div>}
       </div>
     </Modal>
   );

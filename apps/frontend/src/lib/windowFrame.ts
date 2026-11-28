@@ -42,3 +42,6 @@ export function windowFrameUrl(path: string, appKey?: string, basename = "/admin
   if (appKey) url.searchParams.set(WINDOW_APP_PARAM, appKey);
   return `${url.pathname}${url.search}${url.hash}`;
 }
+
+// Marks the document so `index.css` makes the frame see-through.
+if (typeof document !== "undefined" && isWindowFrame()) document.documentElement.dataset.windowFrame = "";

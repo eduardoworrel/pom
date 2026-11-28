@@ -199,7 +199,8 @@ plugin's tile, and a plugin with several entries (the logs plugin's Logs,
 Statistics, Quota, Metrics and its Authentication setting) opens one window
 listing them on the side (`usePluginApp`, `SettingsWindow.tsx`, the window
 URL's `pom-app=plugin:<code>`). POM's own Logs (the console and the engines'
-logs) stays on the dock whether or not the plugin adds its tab to it. The network Chat is a tab of Networks, not a dock icon
+logs) is a dock app of its own only without the business pack; with it, Logs
+is one of the business pack's pages and the dock shows that app alone. The network Chat is a tab of Networks, not a dock icon
 of its own; the Networks icon carries a red count of the unread Chat and
 lobby messages. Pieces leads the dock and its tile goes to the Pieces
 screen itself. The operator drags the icons into any order within each group
