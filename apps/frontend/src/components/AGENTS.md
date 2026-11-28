@@ -151,8 +151,9 @@ Per-file list:
   POM is always last, since installing it restarts the node; each row keeps
   its own installing/installed/failed state. The checks themselves live in
   `../routes/Plugins.tsx` (`checkAllUpdates`); tests in `Plugins.test.tsx`.
-- `PluginLoading.tsx` - the puzzle drawn in place of a plugin screen that is
-  still opening (`MissingPiece variant="loading"`, named with `plugins.loadingNamed`),
+- `PluginLoading.tsx` - the Pieces wallpaper's animation (`PuzzleBackdrop` with
+  `loop` and a faster `speed`) drawn in place of a plugin screen that is
+  still opening, named with `plugins.loadingNamed`,
   and in place of the advertising card while the node has not answered
   `GET /api/ui/plugins/ui` yet (`App.tsx`), so a plugin's screen never flashes
   behind a fallback.
@@ -240,7 +241,7 @@ Per-file list:
   `data-dragging` makes every iframe yield the pointer. A minimized window
   stays mounted. Without the provider (tests) the dock navigates instead) and
   `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
-- `PuzzleBackdrop.tsx` - the Pieces desktop's background: the site's hero
+- `PuzzleBackdrop.tsx` - the Pieces desktop's background (and, with `loop`, `PluginLoading`'s): the site's hero
   animation (four glowing particle pieces drift in, spiral, lock, light runs
   along the seams, then they drift apart) on a canvas that fills its parent,
   behind the content, with only the POM pieces, sized by the canvas's smaller

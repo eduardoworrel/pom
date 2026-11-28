@@ -13,7 +13,8 @@ import { useEffect, useRef } from "react";
 type Dot = { x: number; y: number; r: number; ph: number; w: number };
 type Piece = { col: number; row: number; e: number[]; from: [number, number]; path?: Path2D; color?: number[]; dots?: Dot[]; home?: [number, number] };
 
-export function PuzzleBackdrop({ className = "" }: { className?: string }) {
+/** `loop`: play forever (a loading screen) instead of resting locked; `speed` scales its time. */
+export function PuzzleBackdrop({ className = "", loop: forever = false, speed = 1 }: { className?: string; loop?: boolean; speed?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -101,7 +102,7 @@ export function PuzzleBackdrop({ className = "" }: { className?: string }) {
     observer?.observe(cv);
 
     const draw = (time: number) => {
-      const t = time >= END ? LOCKED : time % LOOP;
+      const t = !forever && time >= END ? LOCKED : time % LOOP;
       const k = Math.max(cv.width / VW, cv.height / VH);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
@@ -119,7 +120,7 @@ export function PuzzleBackdrop({ className = "" }: { className?: string }) {
       const lock = seg(t, 5.1, 5.5) * (1 - seg(t, 5.6, 6.6));
       const apart = seg(t, 12.6, 14.6);
       const fadeIn = seg(t, 0, .9), fadeOut = 1 - seg(t, 13.6, 14.8);
-      const bob = time >= END ? 0 : Math.sin(time * 1.1) * 10;
+      const bob = !forever && time >= END ? 0 : Math.sin(time * 1.1) * 10;
       ctx.globalCompositeOperation = "lighter";
       // The sky covers the canvas; the pieces fit its smaller side, so a tall
       // desktop does not blow them up.
@@ -208,10 +209,10 @@ export function PuzzleBackdrop({ className = "" }: { className?: string }) {
     let start: number | null = null;
     const loop = (ms: number) => {
       if (start === null) start = ms;
-      const time = (ms - start) / 1000;
+      const time = ((ms - start) / 1000) * speed;
       if (!document.hidden) draw(time);
       // Once at rest the frame no longer changes: stop asking for frames.
-      if (time < END) frame = requestAnimationFrame(loop);
+      if (forever || time < END) frame = requestAnimationFrame(loop);
       else {
         rested = true;
         draw(END);
@@ -226,7 +227,7 @@ export function PuzzleBackdrop({ className = "" }: { className?: string }) {
       cancelAnimationFrame(frame);
       observer?.disconnect();
     };
-  }, []);
+  }, [forever, speed]);
 
   return (
     <canvas
