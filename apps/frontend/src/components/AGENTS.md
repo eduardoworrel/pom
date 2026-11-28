@@ -816,8 +816,8 @@ Per-file list:
   member or candidate, the principal's refusal codes as sentences, and the
   hardware card the network sees. On a configured node its side panel also
   requests admission (`POST <endpoint>/admission` with the role, limited to
-  the network's `accepted_enrollments`; a worker must pick delegated or not
-  delegated first, sent as `admin_delegated`, and asking again keeps what the
+  the network's `accepted_enrollments`; a worker may check "Let the network's
+  admins manage this machine", off by default, sent as `admin_delegated`, and asking again keeps what the
   pending request said), shows the request's state and, once
   approved, joins behind a confirmation (`admissionsApi.join`). A `standing`
   approval - the machine was admitted to that network before - is not an

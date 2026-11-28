@@ -150,18 +150,24 @@ describe("LobbyChat", () => {
     expect(screen.getByText(/Você já pode pedir de novo/)).toBeTruthy();
   });
 
-  it("makes a worker choose whether the admins manage it, and sends the choice", async () => {
+  it("asks as a non-delegated worker unless the box is checked", async () => {
     mount();
-    const ask = (await screen.findByRole("button", { name: "Pedir admissão" })) as HTMLButtonElement;
-    // No default: the operator must pick before asking.
-    expect(ask.disabled).toBe(true);
-    fireEvent.click(screen.getByTestId("lobby-delegation-delegated"));
-    expect(ask.disabled).toBe(false);
+    const ask = await screen.findByRole("button", { name: "Pedir admissão" });
+    const box = screen.getByTestId("lobby-delegated") as HTMLInputElement;
+    expect(box.checked).toBe(false);
     fireEvent.click(ask);
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith(
         "/api/ui/network-chat/lobby/admission",
-        expect.objectContaining({ key: "pk:curitiba", role: "worker", admin_delegated: true }),
+        expect.objectContaining({ role: "worker", admin_delegated: false }),
+      ),
+    );
+    fireEvent.click(box);
+    fireEvent.click(ask);
+    await waitFor(() =>
+      expect(mocks.post).toHaveBeenLastCalledWith(
+        "/api/ui/network-chat/lobby/admission",
+        expect.objectContaining({ role: "worker", admin_delegated: true }),
       ),
     );
   });
