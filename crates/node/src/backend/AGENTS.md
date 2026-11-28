@@ -759,6 +759,17 @@ boundary.
   also held back on the plugin engine path until the stages' receipts are in);
   the caller relays the answer and records `x_pom.payment`
   (`tap_payment`). See `docs/subsystems/payments.md`.
+- `remote_management.rs` - admin delegation, admin side: `forward_layer`
+  re-sends a `/api/ui/plugins*` or `/api/ui/plugin-catalog*` call that names
+  another machine (`?node_id=`) to it, signed by this node
+  (`GatewayState::control_call`), after this node's gate let its operator
+  through; never a plugin's own interface (`forwards`) and never a call another
+  node signed. The worker decides in `webui::node_to_node_scope`
+  (`RemoteManagement`): delegated (`Config.admin_delegated`), its plugin surface
+  is `AnyAdmin` from another node; not delegated, a remote download is
+  `LocalOnly`. `webui/catalog.rs::save_admin_delegation`
+  (`POST /api/ui/network/admin-delegation`) is the worker's switch. See
+  `docs/subsystems/security-model.md` (Admin delegation).
 - `metering_verify.rs` - re-execution for the ledger (`node.reexecute`, an
   asynchronous job): cuts and loads each range of the local whole model, runs
   the head's sequence teacher-forced with each boundary's codec, and checks the

@@ -513,6 +513,21 @@ fn with_delegation(
     caps
 }
 
+/// Adds `admin/delegated-v1` to a worker's announce when its operator
+/// delegated its management to the admins (`Config.admin_delegated`). Only a
+/// worker is ever delegated: an admin manages itself and a visitor serves no
+/// model.
+fn with_admin_delegation(
+    profile: crate::profile::NodeProfile,
+    admin_delegated: bool,
+    mut caps: Vec<String>,
+) -> Vec<String> {
+    if admin_delegated && profile == crate::profile::NodeProfile::Worker {
+        caps.push(crate::pipeline::CAP_ADMIN_DELEGATED.into());
+    }
+    caps
+}
+
 /// Identity of a node in a tensor parallelism group (path C).
 ///
 /// `role` is `"primary"` (owner of the GGUF and pipeline hop) or `"worker"`
@@ -1502,6 +1517,8 @@ pub struct Network {
     visitor_view: Arc<std::sync::atomic::AtomicU8>,
     /// A worker admitted as a validator (`set_validator`).
     validator: Arc<std::sync::atomic::AtomicBool>,
+    /// A worker whose management is delegated to the admins (`set_admin_delegated`).
+    admin_delegated: Arc<std::sync::atomic::AtomicBool>,
     /// iroh is off on this node (`--no-iroh`, spec 2026-11-15): it keeps no
     /// relay client, publishes no record to pkarr, offers no relay, and is
     /// reached only on the addresses it announces. Fixed for the run.
@@ -2058,6 +2075,7 @@ impl Network {
             profile: Arc::new(std::sync::RwLock::new(crate::profile::NodeProfile::Worker)),
             visitor_view: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             validator: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            admin_delegated: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             direct_only: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hostname: std::sync::RwLock::new(String::new()),
             advertise_addr: std::sync::RwLock::new(None),
@@ -2212,6 +2230,17 @@ impl Network {
 
     pub fn is_validator(&self) -> bool {
         self.validator.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether this node announces `admin/delegated-v1` (`Config.admin_delegated`).
+    pub fn set_admin_delegated(&self, admin_delegated: bool) {
+        self.admin_delegated
+            .store(admin_delegated, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn is_admin_delegated(&self) -> bool {
+        self.admin_delegated
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// iroh off, fixed at startup (`--no-iroh`): no gossip, no relay client,
@@ -2787,48 +2816,52 @@ impl Network {
             // `CAP_P2P_TUNNEL`). The last one only goes out once the endpoint
             // has actually come up (`p2p_tunnel_ready`) — claiming it any
             // earlier would send peers to dial an endpoint id that can't answer.
-            inference_frame_capabilities: with_delegation(
+            inference_frame_capabilities: with_admin_delegation(
                 self.profile(),
-                self.is_validator(),
-                if let Some(caps) = self.plugin_engine_capabilities() {
-                    // A plugin engine serves the whole model: it takes prompts,
-                    // not hidden states.
-                    caps
-                } else {
-                    let mut caps = vec![
-                        crate::pipeline::CAP_FRAME_BATCH.into(),
-                        crate::pipeline::CAP_FRAME_DTYPE_F8.into(),
-                        crate::pipeline::CAP_FRAME_DTYPE_I4G64.into(),
-                        crate::pipeline::CAP_FRAME_DTYPE_I4G128.into(),
-                        crate::pipeline::CAP_REMOTE_TOKEN_STREAM.into(),
-                        crate::pipeline::CAP_LINK_STREAM.into(),
-                        "relay/v1-chain".into(),
-                        "relay/v2-direct".into(),
-                        "speculate/v1-lookup".into(),
-                        // Every new binary speaks the sliced MTP protocol
-                        // (prefabricated draft + tokens + mtp_k on the wire);
-                        // `supports_mtp` requires the cap from all steps to
-                        // exclude an old peer from the ring.
-                        "speculate/v1-mtp-sliced".into(),
-                    ];
-                    if self.mtp_ready() {
-                        caps.push("speculate/v1-mtp".into());
-                    }
-                    if self.batching_ready() {
-                        caps.push(crate::pipeline::CAP_FRAME_BATCH.into());
-                    }
-                    if self.slot_persist_ready() {
-                        caps.push(crate::pipeline::CAP_SLOT_PERSIST.into());
-                    }
-                    if crate::plan::virtual_slices_enabled() {
-                        caps.push(crate::pipeline::CAP_RANGE_LOAD.into());
-                    }
-                    if self.p2p_tunnel_ready() {
-                        caps.push("transport/iroh-tunnel-v1".into());
-                        caps.push(crate::pipeline::CAP_P2P_TUNNEL_STREAM.into());
-                    }
-                    caps
-                },
+                self.is_admin_delegated(),
+                with_delegation(
+                    self.profile(),
+                    self.is_validator(),
+                    if let Some(caps) = self.plugin_engine_capabilities() {
+                        // A plugin engine serves the whole model: it takes prompts,
+                        // not hidden states.
+                        caps
+                    } else {
+                        let mut caps = vec![
+                            crate::pipeline::CAP_FRAME_BATCH.into(),
+                            crate::pipeline::CAP_FRAME_DTYPE_F8.into(),
+                            crate::pipeline::CAP_FRAME_DTYPE_I4G64.into(),
+                            crate::pipeline::CAP_FRAME_DTYPE_I4G128.into(),
+                            crate::pipeline::CAP_REMOTE_TOKEN_STREAM.into(),
+                            crate::pipeline::CAP_LINK_STREAM.into(),
+                            "relay/v1-chain".into(),
+                            "relay/v2-direct".into(),
+                            "speculate/v1-lookup".into(),
+                            // Every new binary speaks the sliced MTP protocol
+                            // (prefabricated draft + tokens + mtp_k on the wire);
+                            // `supports_mtp` requires the cap from all steps to
+                            // exclude an old peer from the ring.
+                            "speculate/v1-mtp-sliced".into(),
+                        ];
+                        if self.mtp_ready() {
+                            caps.push("speculate/v1-mtp".into());
+                        }
+                        if self.batching_ready() {
+                            caps.push(crate::pipeline::CAP_FRAME_BATCH.into());
+                        }
+                        if self.slot_persist_ready() {
+                            caps.push(crate::pipeline::CAP_SLOT_PERSIST.into());
+                        }
+                        if crate::plan::virtual_slices_enabled() {
+                            caps.push(crate::pipeline::CAP_RANGE_LOAD.into());
+                        }
+                        if self.p2p_tunnel_ready() {
+                            caps.push("transport/iroh-tunnel-v1".into());
+                            caps.push(crate::pipeline::CAP_P2P_TUNNEL_STREAM.into());
+                        }
+                        caps
+                    },
+                ),
             ),
             gateway_port: self.gateway_port,
             gateway_quic_port: self.gateway_quic_port,
@@ -6402,6 +6435,7 @@ mod tests {
         Arc::new(RwLock::new(Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,
@@ -7155,6 +7189,22 @@ mod tests {
                 .insert(peer.node_id.clone(), peer);
         }
         assert_eq!(ids(visitor.alive_peers().await), vec!["admin-b"]);
+    }
+
+    /// Admin delegation is a worker's consent: an admin or a visitor never
+    /// announces it, whatever its config says.
+    #[test]
+    fn only_a_delegated_worker_announces_admin_delegation() {
+        use crate::profile::NodeProfile;
+        let has = |profile, delegated| {
+            with_admin_delegation(profile, delegated, vec![])
+                .iter()
+                .any(|c| c == crate::pipeline::CAP_ADMIN_DELEGATED)
+        };
+        assert!(has(NodeProfile::Worker, true));
+        assert!(!has(NodeProfile::Worker, false));
+        assert!(!has(NodeProfile::Admin, true));
+        assert!(!has(NodeProfile::Visitor, true));
     }
 
     /// A worker admitted as a validator announces it, beside delegation; a

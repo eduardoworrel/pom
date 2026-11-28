@@ -1586,6 +1586,7 @@ mod tests {
         let cfg = crate::config::Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -1664,6 +1665,7 @@ mod tests {
         let mut cfg = crate::config::Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,

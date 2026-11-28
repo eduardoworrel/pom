@@ -1241,6 +1241,7 @@ mod roster_mirror_tests {
             decided_at: Some("2026-11-14T00:01:00Z".into()),
             account: None,
             validator: false,
+            admin_delegated: false,
         }];
         persist_roster_mirror(&state, &records);
 

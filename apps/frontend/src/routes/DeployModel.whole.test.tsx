@@ -651,6 +651,32 @@ describe("DeployModel · whole model", () => {
     expect(screen.getByRole("button", { name: "Baixar aqui" })).toBeTruthy();
   });
 
+  it("does not offer Download here on a worker that did not delegate its management", async () => {
+    livePeers = [{ node_id: "ksia", is_self: false, node: { profile: "worker", admin_delegated: false } }];
+    try {
+      post.mockImplementation((url: string, body: { kind?: string }) => {
+        if (body.kind !== "whole") return Promise.resolve(shardPlan());
+        const plan = wholePlan();
+        plan.copies = [{
+          kind: "mmproj",
+          name: "mmproj-qwen-f16.gguf",
+          size_bytes: 1,
+          source_node_id: "ksia",
+          source_host: "ksia",
+          target_node_id: "ksia",
+          target_host: "ksia",
+        }];
+        return Promise.resolve(plan);
+      });
+      mount();
+      await ensureWholeMachine();
+      expect(await screen.findByTestId("model-presence-not-delegated")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Baixar aqui" })).toBeNull();
+    } finally {
+      livePeers = [];
+    }
+  });
+
 
 
   it("allows turning the automatic memory fit on and off", async () => {

@@ -774,7 +774,7 @@ impl GatewayState {
             .await
     }
 
-    async fn control_call(
+    pub(crate) async fn control_call(
         &self,
         peer: &crate::network::PeerInfo,
         method: reqwest::Method,
@@ -1239,9 +1239,9 @@ pub(crate) async fn require_admin_for_surface(
     };
     let internal_node_request = internal_node.is_some();
     let request = Request::from_parts(parts, body);
-    let (profile, validator) = {
+    let (profile, validator, admin_delegated) = {
         let cfg = state.auth.read().await;
-        (cfg.profile, cfg.validator)
+        (cfg.profile, cfg.validator, cfg.admin_delegated)
     };
     let scope = crate::webui::route_scope(&method, &path);
     // A validator re-runs samples from its own copy of the model and serves
@@ -1305,7 +1305,15 @@ pub(crate) async fn require_admin_for_surface(
             issuer => {
                 caller_may_ask(
                     &state,
-                    crate::webui::node_to_node_scope(&method, &path, scope),
+                    crate::webui::node_to_node_scope(
+                        &method,
+                        &path,
+                        scope,
+                        crate::webui::RemoteManagement {
+                            profile,
+                            admin_delegated,
+                        },
+                    ),
                     issuer,
                 )
                 .await

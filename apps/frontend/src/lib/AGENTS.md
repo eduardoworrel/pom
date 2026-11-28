@@ -262,6 +262,24 @@ relative path (`api.ts`) and the browser never learns a peer's address.
 - `speculation.ts` - the single speculation choice (`none`/`mtp`/`lookup`) over
   `mtp_enabled` + `speculative_decoding_enabled`, and `MTP_MIN_PROBABILITY`
   (0.75, the node's default), written when MTP is chosen.
+- `adminDelegation.ts` - admin delegation as the screens read it, from each
+  peer's `node.admin_delegated`: `adminMayManage` (this node, an admin, or a
+  delegated worker), `withholdsManagement` (a worker known not to delegate:
+  DeployModel hides "Download here" there), `delegatedWorkers` (the Plugins
+  screen's targets) and `delegationLabel` (the "Delegated" / "Not delegated"
+  tag on admission records). The worker enforces it; these only avoid
+  offering what it would refuse.
+- `pluginTarget.ts` - `withPluginTarget(path, nodeId)` adds `?node_id=` to a
+  plugin management call (never a plugin's screens, assets, events, RPC or
+  lifecycle) so this node forwards it to that machine (`remote_management`).
+- `pluginCluster.ts` - one plugin across the managed machines:
+  `clusterMachines` (this machine, delegated workers, then the workers that
+  did not delegate, greyed; never an admin), `machinePlugin` (installed version
+  and the one next step: install the newest release compatible with that
+  machine, registering the repository there first; update a GitHub install;
+  activate the license; apply a licensed update), `useMachinesPlugins` (each
+  machine's plugins and repositories, query key `cluster-plugins`),
+  and `runMachineAction`; releases come from `pluginReleases.ts`.
 - `pluginCatalog.ts` - reads the public plugin catalog through this node
   (`/api/ui/plugin-catalog`, `api.ts`), so the page never leaves its own origin
   and the store's CORS policy does not matter; `fetchPublicPluginCatalog` takes an

@@ -1136,9 +1136,38 @@ async fn offer_target(state: &GatewayState, offer: &TransferOffer) -> Result<Off
     })
 }
 
-/// A peer offers us a slice. Nothing is downloaded until someone accepts.
+/// Whether this machine takes an offer without a click because its operator
+/// delegated its management to the admins (`Config.admin_delegated`) and an
+/// admin of the trust chain signed the offer. A worker that did not delegate,
+/// an admin node or an offer from a non-admin still waits for the operator.
+fn delegated_accept(
+    profile: crate::profile::NodeProfile,
+    admin_delegated: bool,
+    from_admin: bool,
+) -> bool {
+    profile == crate::profile::NodeProfile::Worker && admin_delegated && from_admin
+}
+
+async fn accepts_for_admin(
+    state: &GatewayState,
+    node: Option<&crate::auth::InternalNodeAuth>,
+) -> bool {
+    let (profile, admin_delegated) = {
+        let config = state.auth.read().await;
+        (config.profile, config.admin_delegated)
+    };
+    let from_admin = node.and_then(|auth| auth.principal()).is_some_and(|issuer| {
+        crate::gateway::issuer_is_principal(state, issuer)
+            || crate::admin_trust::control_issuer_is_admin(&state.admin_trust.document(), issuer)
+    });
+    delegated_accept(profile, admin_delegated, from_admin)
+}
+
+/// A peer offers us a slice. Nothing is downloaded until someone accepts -
+/// or, on a delegated worker, until an admin offers it.
 async fn receive_offer(
     _auth: ConnectionAuth,
+    node: Option<crate::auth::InternalNodeAuth>,
     State(state): State<GatewayState>,
     Json(req): Json<OfferRequest>,
 ) -> Response {
@@ -1165,14 +1194,23 @@ async fn receive_offer(
     );
     let id = offer.id.clone();
 
-    // Development gate, off by default and read from *this* machine's
-    // environment: the sender has no way to ask for it. See `dev_auto_accept_env`.
-    if dev_auto_accept() {
-        warn!(
-            "⚙️  {} on — accepting {} without confirmation",
-            dev_auto_accept_env(),
-            offer.name
-        );
+    // Two gates, both opened by the machine whose disk is written, never by
+    // the sender: the development variable (`dev_auto_accept_env`), and this
+    // worker's admin delegation when an admin of the chain signed the offer.
+    let delegated = accepts_for_admin(&state, node.as_ref()).await;
+    if delegated || dev_auto_accept() {
+        if delegated {
+            info!(
+                "accepting {} from an admin: this worker delegated its management",
+                offer.name
+            );
+        } else {
+            warn!(
+                "⚙️  {} on — accepting {} without confirmation",
+                dev_auto_accept_env(),
+                offer.name
+            );
+        }
         let target = match offer_target(&state, &offer).await {
             Ok(a) => a,
             Err(e) => {
@@ -2911,6 +2949,16 @@ mod tests {
     /// asking. It only turns on when someone wrote a real value in this
     /// machine's variable - an absent, empty or disabled variable still
     /// requires the click, which is the production default.
+    #[test]
+    fn only_a_delegated_worker_accepts_an_admins_offer_by_itself() {
+        use crate::profile::NodeProfile;
+        assert!(delegated_accept(NodeProfile::Worker, true, true));
+        assert!(!delegated_accept(NodeProfile::Worker, true, false));
+        assert!(!delegated_accept(NodeProfile::Worker, false, true));
+        assert!(!delegated_accept(NodeProfile::Admin, true, true));
+        assert!(!delegated_accept(NodeProfile::Visitor, true, true));
+    }
+
     #[test]
     fn auto_accept_stays_shut_unless_explicitly_opened() {
         assert!(

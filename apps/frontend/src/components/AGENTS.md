@@ -151,6 +151,15 @@ Per-file list:
   POM is always last, since installing it restarts the node; each row keeps
   its own installing/installed/failed state. The checks themselves live in
   `../routes/Plugins.tsx` (`checkAllUpdates`); tests in `Plugins.test.tsx`.
+- `PluginClusterDialog.tsx` - one plugin on the cluster, opened from a plugin
+  card's Cluster button: a row per machine (`lib/pluginCluster.ts`) with its
+  version and its next step (install, update to, activate license), a
+  checkbox, Select all, "Apply to N machines" and, behind a confirmation,
+  "Uninstall from N machines" (or a row's trash button; the same
+  `/api/ui/plugins/:code/deactivate` the card uses, `uninstallFromMachine`); each machine runs on its own
+  with its running/done/failed state and Try again. A license key field shows
+  for a licensed plugin and is never saved. Workers that did not delegate are
+  listed greyed. Tests in `PluginClusterDialog.test.tsx`.
 - `PluginLoading.tsx` - the Pieces wallpaper's animation (`PuzzleBackdrop` with
   `loop` and a faster `speed`) drawn in place of a plugin screen that is
   still opening, named with `plugins.loadingNamed`,
@@ -709,6 +718,8 @@ Per-file list:
   as a dead end sent the user looking for a defect that did not exist. See
   `docs/subsystems/p2p-network.md`, "The address that stopped answering".
   `PipelineRail` and `ModelNetworkCanvas` make the same distinction.
+  A worker that delegated its management to the admins gets a "Delegated"
+  badge beside its name (`peer-delegated`).
   `RemoveNode` and `ReleaseSlice` render from here - both in one
   **toolbar at the top of the card**, beside the MTP badge,
   instead of scattered through the footer. `RemoveNode` releases this machine's slice of the model
@@ -816,7 +827,9 @@ Per-file list:
   member or candidate, the principal's refusal codes as sentences, and the
   hardware card the network sees. On a configured node its side panel also
   requests admission (`POST <endpoint>/admission` with the role, limited to
-  the network's `accepted_enrollments`), shows the request's state and, once
+  the network's `accepted_enrollments`; a worker may check "Let the network's
+  admins manage this machine", off by default, sent as `admin_delegated`, and asking again keeps what the
+  pending request said), shows the request's state and, once
   approved, joins behind a confirmation (`admissionsApi.join`). A `standing`
   approval - the machine was admitted to that network before - is not an
   answer to anything: the panel says it already holds the credentials and its
@@ -1012,7 +1025,8 @@ Key logic carriers:
   capture); the two range inputs under it serve the keyboard and screen
   readers only.
 - `ModelPresence.tsx` - `FilePresence` is the generic card foot for a file a machine lacks (`source`, `missing`
-  text); `ModelPresence` wraps it for the model, and the studio uses it for each `mmproj`/`mtp` entry of
+  text; `mayDownload={false}` on a worker that did not delegate its management hides **Download here**
+  and says why); `ModelPresence` wraps it for the model, and the studio uses it for each `mmproj`/`mtp` entry of
   `DeployPlan.copies` aimed at that machine, with the source from `fileSourceOn` (`lib/wholeModels.ts`).
   The foot of a machine card (`DeployNetworkCanvas` `cardFooter`) when the
   machine lacks the selected whole model: its running download from `useMachineDownloads`, or

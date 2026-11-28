@@ -214,6 +214,11 @@ pub enum LobbyRequest {
         /// A worker asking to join as a validator (validators spec, 1).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         validator: bool,
+        /// A worker asking to join with its management delegated to the
+        /// admins (`Config.admin_delegated`), so they see it before deciding.
+        /// Older nodes send none: not delegated.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        admin_delegated: bool,
     },
     /// A member asks the principal for the network's current connection key,
     /// because the one it holds stopped being accepted - it missed a
@@ -356,6 +361,11 @@ pub struct AdmissionRecord {
     /// A worker admitted as a validator.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub validator: bool,
+    /// A worker that asked to join with its management delegated to the
+    /// admins. What it said when it asked: after admission the worker may
+    /// change it, and its announce (`admin/delegated-v1`) is the live state.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin_delegated: bool,
 }
 
 /// Admission records kept at once; the oldest decided ones go first. The
@@ -429,6 +439,7 @@ pub fn apply_admission_request(
     records.push(AdmissionRecord {
         account: None,
         validator: false,
+        admin_delegated: false,
         node_id: node_id.to_string(),
         card,
         role,

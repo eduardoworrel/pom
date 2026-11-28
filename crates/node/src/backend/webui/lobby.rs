@@ -51,6 +51,7 @@ enum Ask {
         role: crate::config::EnrollmentRole,
         home: Option<String>,
         validator: bool,
+        admin_delegated: bool,
     },
 }
 
@@ -72,6 +73,10 @@ struct CandidateRequest {
     /// When rejected: the Unix second from which this machine may ask again,
     /// on this node's own clock (now plus what the principal said remains).
     retry_at: Option<i64>,
+    /// This machine's operator asked to join with its management delegated
+    /// to the admins. It is this node's own consent, kept here and never
+    /// taken from the grant: joining writes it to `Config.admin_delegated`.
+    admin_delegated: bool,
 }
 
 impl CandidateRequest {
@@ -89,6 +94,7 @@ impl CandidateRequest {
             "asked": self.asked,
             "standing": self.standing(),
             "retry_at": self.retry_at,
+            "admin_delegated": self.admin_delegated,
         })
     }
 }
@@ -132,6 +138,7 @@ fn sync_requests(database: &crate::db::PomDb, changed: bool) {
                     // A request kept before this field existed was asked for.
                     asked: value["asked"].as_bool().unwrap_or(true),
                     retry_at: value["retry_at"].as_i64(),
+                    admin_delegated: value["admin_delegated"].as_bool().unwrap_or(false),
                 });
         }
     }
@@ -179,6 +186,14 @@ async fn exchange(
         .copied();
     let identity = client.proof();
     let asking = matches!(ask, Ask::Admission { .. });
+    let asked_delegation = match &ask {
+        Ask::Admission {
+            role,
+            admin_delegated,
+            ..
+        } => Some(*admin_delegated && *role == crate::config::EnrollmentRole::Worker),
+        _ => None,
+    };
     let request = match ask {
         Ask::Post { message_id, text } => LobbyRequest::Post {
             identity,
@@ -194,12 +209,14 @@ async fn exchange(
             role,
             home,
             validator,
+            admin_delegated,
         } => LobbyRequest::Admission {
             identity,
             card: card.clone(),
             role,
             home,
             validator,
+            admin_delegated,
         },
     };
     let started = Instant::now();
@@ -224,10 +241,14 @@ async fn exchange(
                                         grant: None,
                                         asked: asking,
                                         retry_at: None,
+                                        admin_delegated: false,
                                     }
                                 });
                             if asking {
                                 entry.asked = true;
+                            }
+                            if let Some(admin_delegated) = asked_delegation {
+                                entry.admin_delegated = admin_delegated;
                             }
                             if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
                                 entry.name = name.trim().to_string();
@@ -315,6 +336,10 @@ pub struct AdmissionAsk {
     /// Ask to join as a validator (a worker that re-runs sampled work).
     #[serde(default)]
     pub validator: bool,
+    /// Ask to join as a worker whose management is delegated to the admins
+    /// (`Config.admin_delegated`). Ignored for a visitor.
+    #[serde(default)]
+    pub admin_delegated: bool,
 }
 
 /// `POST /api/ui/network-chat/lobby/admission` - ask the network under `key`
@@ -331,6 +356,7 @@ pub(super) async fn lobby_admission(
             role: ask.role,
             home: crate::home_statement::own(&state),
             validator: ask.validator,
+            admin_delegated: ask.admin_delegated,
         },
         Some(&ask.name),
         Some(&state.database),
@@ -555,6 +581,10 @@ pub(super) async fn join_network(
     };
     // A validator re-runs sampled work and serves no model.
     config.validator = grant.validator && request.role == crate::config::EnrollmentRole::Worker;
+    // Admin delegation is this machine's own consent, the choice its
+    // operator made when asking: never what the grant says.
+    config.admin_delegated =
+        request.admin_delegated && request.role == crate::config::EnrollmentRole::Worker;
     config.connection_key = grant.connection_key.trim().to_string();
     config.network = network;
     let relay_hints = metadata
@@ -964,6 +994,7 @@ mod tests {
             grant: None,
             asked,
             retry_at: None,
+            admin_delegated: false,
         };
         use network_lobby::AdmissionStatus::{Approved, Pending, Rejected};
         // Admitted before, left, came back: the approval is still there.

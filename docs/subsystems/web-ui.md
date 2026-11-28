@@ -500,10 +500,12 @@ local-only notice. Routes:
   node); latency stays unavailable there. The switch is "Published stats" in
   Network settings. The menu entry and the screen are now called "Networks".
   Joining is asked, not taken: the row's main button opens the lobby window,
-  whose side panel has "Request admission" with the role to join as, shows the
+  whose side panel has "Request admission" with the role to join as (a worker
+  may check a box, off by default, to be delegated: the admins may then
+  download models, send files and manage plugins on it, `security-model.md`), shows the
   request's state, and offers "Join now" (behind a confirmation) once an admin
   approved. The bell lists machines asking to join this network, with role,
-  direct or relayed connection, latency and hardware, and a link to that
+  delegation, direct or relayed connection, latency and hardware, and a link to that
   candidate's thread, where an admin approves or declines after talking;
   once decided, the candidate's window hides the conversation; on the candidate it lists the answer, with "Join now" when approved.
   After "Join now" the node restarts into the network and, until the roster

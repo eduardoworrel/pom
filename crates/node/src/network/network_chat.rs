@@ -761,6 +761,17 @@ impl NetworkChat {
         }
     }
 
+    /// Marks a worker's admission request as asking for admin delegation.
+    pub fn set_admission_admin_delegated(&self, node_id: &str, admin_delegated: bool) {
+        let mut records = self.admissions.lock().expect("admissions lock");
+        if let Some(record) = records.iter_mut().find(|r| r.node_id == node_id) {
+            if record.admin_delegated != admin_delegated {
+                record.admin_delegated = admin_delegated;
+                self.store_admissions(&records);
+            }
+        }
+    }
+
     /// Records the account a candidate's home statement names.
     pub fn set_admission_account(&self, node_id: &str, account: String) {
         let mut records = self.admissions.lock().expect("admissions lock");
@@ -801,6 +812,7 @@ impl NetworkChat {
         records.push(crate::network_lobby::AdmissionRecord {
             account: None,
             validator: false,
+            admin_delegated: false,
             node_id: node_id.to_string(),
             card: crate::network_lobby::LobbyCard {
                 hostname: hostname.to_string(),

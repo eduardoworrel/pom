@@ -217,6 +217,15 @@ Per-file list:
   Below the information panel, `../components/MeteringPanel` switches GPU
   work metering at run time (principal only, read-only for others, hidden on a
   visitor).
+- `MyMachine.tsx` admin delegation: on a worker, a panel shows whether the
+  machine delegated its management to the admins (`node.admin_delegated`) and
+  gives or withdraws it (`POST /api/ui/network/admin-delegation`).
+- `Plugins.tsx` cluster management: every action of a card stays on this
+  machine. On an admin with delegated workers in sight (`lib/pluginCluster.ts`
+  `clusterMachines`), a banner says how many it manages, and each card with a
+  GitHub source or a required license gets a **Cluster** button and an "On N
+  of M machines · K updates" line (`clusterSummary` over `useMachinesPlugins`)
+  that open `components/PluginClusterDialog.tsx` for that plugin.
 - `Plugins.tsx` - `/plugins` combines the public catalog, read by the node
   (`/api/ui/plugin-catalog`), with local state from
   `GET /api/ui/plugins`, using `code` as the identity. The public client lives

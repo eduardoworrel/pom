@@ -231,6 +231,7 @@ mod tests {
         Arc::new(RwLock::new(Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
