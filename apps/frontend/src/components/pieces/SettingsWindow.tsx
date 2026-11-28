@@ -34,7 +34,9 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
     // desktop through (the window frame is transparent, `index.css`).
     // Documentation draws its own translucent side list and opaque reader.
     if (pathname === "/documentation") return <>{children}</>;
-    return isWindowFrame() ? <div className="flex h-full min-h-0 flex-col bg-ink">{children}</div> : <>{children}</>;
+    // The Chat is see-through too, tinted enough for its text to read.
+    const tint = pathname === "/chat" ? "bg-ink/60" : "bg-ink";
+    return isWindowFrame() ? <div className={clsx("flex h-full min-h-0 flex-col", tint)}>{children}</div> : <>{children}</>;
   }
   const leaves = app.panes.flatMap((pane) => pane.leaves);
   // The deepest page that holds the address (Participants, not Network info).
