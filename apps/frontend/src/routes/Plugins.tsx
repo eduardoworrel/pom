@@ -5,11 +5,12 @@ import type { Tone } from "../components/ui";
 import { Badge, Button, Empty, ErrorState, FullBleedHeader, Input, Panel, PanelHeader, Select, Skeleton, Tabs } from "../components/ui";
 import { Confirm, Modal } from "../components/Confirm";
 import { PlatformIcon } from "../components/PlatformIcon";
-import { PluginUpdatesDialog, type UpdateItem } from "../components/PluginUpdatesDialog";
+import { useUpdatesCheck } from "../components/UpdatesCheck";
+import { compatibleReleases, sameVersion } from "../lib/pluginReleases";
 import { ApiError, api } from "../lib/api";
 import { keys, useDevelopmentPluginSources, useGithubRepositories, useNode, usePlugins, usePublicPlugin, usePublicPluginCatalog } from "../lib/queries";
 import { useSearchParams } from "react-router-dom";
-import type { DevelopmentPluginError, DevelopmentPluginRebuildResult, DevelopmentPluginSource, GithubRepository, GithubRepositoryRelease, PluginPreferences, PluginPreferencesSchema, PluginStatus, PomCoreUpdateStatus } from "../lib/types";
+import type { DevelopmentPluginError, DevelopmentPluginRebuildResult, DevelopmentPluginSource, GithubRepository, GithubRepositoryRelease, PluginPreferences, PluginPreferencesSchema, PluginStatus } from "../lib/types";
 import { releaseForTarget, supportedPlatforms, type PublicPluginCatalogEntry } from "../lib/pluginCatalog";
 import { navigateToPluginContact, navigateToPluginPurchase } from "../lib/pluginPurchase";
 import { promotionEnd, promotionFor, salesByContact, termPrice, type PlanInterval } from "../lib/pluginPricing";
@@ -68,25 +69,6 @@ function developmentError(error: unknown): DevelopmentPluginError {
 function localizedText(texts: Record<string, string> | undefined, locale: string): string | null {
   if (!texts) return null;
   return texts[locale] ?? texts[locale.split("-")[0]] ?? texts.en ?? Object.values(texts)[0] ?? null;
-}
-
-/** `v1.2.0` and `1.2.0` are the same version when deciding between install and update. */
-function sameVersion(tag: string, version: string | null | undefined): boolean {
-  return Boolean(version) && tag.replace(/^v/i, "") === version!.replace(/^v/i, "");
-}
-
-/** Releases this node can install, from newest to oldest. */
-export function compatibleReleases(repository: GithubRepository): GithubRepositoryRelease[] {
-  return repository.releases
-    .filter((release) => release.available_for_node)
-    .map((release, index) => ({ release, index }))
-    .sort((left, right) => {
-      const a = left.release.published_at ? Date.parse(left.release.published_at) : Number.NaN;
-      const b = right.release.published_at ? Date.parse(right.release.published_at) : Number.NaN;
-      if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return b - a;
-      return left.index - right.index;
-    })
-    .map(({ release }) => release);
 }
 
 function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: string[] }) {
@@ -927,88 +909,13 @@ export function Plugins() {
   const [preferencesError, setPreferencesError] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<string | null>(null);
   const [deactivateFailedCode, setDeactivateFailedCode] = useState<string | null>(null);
-  const [updatesChecking, setUpdatesChecking] = useState(false);
-  const [updates, setUpdates] = useState<{ items: UpdateItem[]; error: string | null } | null>(null);
+  const updatesCheck = useUpdatesCheck();
 
   async function refreshPluginData() {
     await Promise.all([
       plugins.refetch(),
       queryClient.invalidateQueries({ queryKey: keys.pluginUi }),
     ]);
-  }
-
-  /** Asks every installed plugin's source and POM's own releases at once. */
-  async function checkAllUpdates() {
-    setUpdatesChecking(true);
-    const items: UpdateItem[] = [];
-    const failed: string[] = [];
-    const statuses = (plugins.data ?? []).filter((status) => status.active);
-    const nameOf = (code: string) => publicEntries.find((entry) => entry.code === code)?.display_name
-      ?? repositories.find((repository) => repository.manifest.plugin_code === code)?.manifest.display_name
-      ?? code;
-    const pluginChecks = statuses.map(async (status) => {
-      if (status.public_install) {
-        const repository = repositories.find((candidate) => candidate.repository_url === status.github_repository);
-        if (!repository) return;
-        const fresh = await api.post<GithubRepository>(`/api/ui/plugins/github-repositories/${encodeURIComponent(repository.id)}/refresh`);
-        const releases = compatibleReleases(fresh ?? repository);
-        const installed = releases.findIndex((release) => sameVersion(release.tag_name, status.plugin_version));
-        const newest = releases[0];
-        if (!newest || installed === 0) return;
-        items.push({
-          key: `github:${status.code}`,
-          kind: "github",
-          name: nameOf(status.code),
-          from: status.plugin_version,
-          to: newest.tag_name,
-          changelog: newest.changelog,
-          unverified: publicEntries.find((entry) => entry.code === status.code)?.pom_team !== true,
-          morePermissions: sandboxWidens(status.sandbox, (fresh ?? repository).manifest.sandbox)
-            ? permissionsText((fresh ?? repository).manifest.sandbox ?? null)
-            : null,
-          install: () => api.post(`/api/ui/plugins/github-repositories/${encodeURIComponent(repository.id)}/install`, {
-            release_id: newest.release_id,
-          }),
-        });
-      } else if (!status.development_install || status.licensed_plugins.includes(status.code)) {
-        const answer = await api.post<PluginStatus[]>(`/api/ui/plugins/${encodeURIComponent(status.code)}/update/check`);
-        const update = (Array.isArray(answer) ? answer : []).find((entry) => entry.code === status.code)?.available_update;
-        if (!update) return;
-        items.push({
-          key: `licensed:${status.code}`,
-          kind: "licensed",
-          name: nameOf(status.code),
-          from: status.plugin_version,
-          to: update.version,
-          changelog: update.changelog,
-          install: () => api.post(`/api/ui/plugins/${encodeURIComponent(status.code)}/update/apply`, { release_id: update.release_id }),
-        });
-      }
-    });
-    const pomCheck = api.post<PomCoreUpdateStatus>("/api/ui/pom-update/check").then((answer) => {
-      if (answer?.check_error && !answer.core_update) failed.push(`POM: ${answer.check_error}`);
-      const update = answer?.core_update;
-      if (!update) return;
-      items.push({
-        key: "pom",
-        kind: "pom",
-        name: "POM",
-        from: answer.current_version ?? null,
-        to: update.release_id,
-        changelog: update.changelog,
-        blocked: update.installable
-          ? null
-          : t(update.blocked === "container" ? "about.pomBlockedContainer" : "about.pomBlockedInvitation"),
-        install: () => api.post("/api/ui/pom-update/apply", { release_id: update.release_id }),
-      });
-    });
-    const results = await Promise.allSettled([...pluginChecks, pomCheck]);
-    for (const result of results) {
-      if (result.status === "rejected") failed.push(result.reason instanceof Error ? result.reason.message : String(result.reason));
-    }
-    setUpdates({ items, error: failed.length > 0 ? `${t("plugins.updatesCheckFailed")} ${failed.join("; ")}` : null });
-    setUpdatesChecking(false);
-    await Promise.all([githubRepositories.refetch(), refreshPluginData()]);
   }
 
   async function activate(event: React.FormEvent<HTMLFormElement>) {
@@ -1250,11 +1157,6 @@ export function Plugins() {
     repository_url: repositoryUrl,
   }));
 
-  /** What a release's sandbox asks for, one permission per line. */
-  function permissionsText(sandbox: GithubRepository["manifest"]["sandbox"]): string {
-    return sandbox ? sandboxPermissions(sandbox, t).join("\n") : t("plugins.sandboxLeaves");
-  }
-
   /** The install dialog's permissions: what the release asks for and whether an update asks for more. */
   function installSandboxNote(target: { repository: GithubRepository; update: boolean }) {
     const next = target.repository.manifest.sandbox ?? null;
@@ -1375,9 +1277,9 @@ export function Plugins() {
         actions={readOnly || tab !== "catalog" ? undefined : (
           <Button
             variant="outline"
-            loading={updatesChecking}
+            loading={updatesCheck.checking}
             icon={<RefreshCw className="h-3.5 w-3.5" />}
-            onClick={() => void checkAllUpdates()}
+            onClick={() => void updatesCheck.run()}
           >
             {t("plugins.updatesCheck")}
           </Button>
@@ -1590,15 +1492,7 @@ export function Plugins() {
         )}
       </div>
 
-      {updates && (
-        <PluginUpdatesDialog
-          open
-          items={updates.items}
-          error={updates.error}
-          onClose={() => setUpdates(null)}
-          onInstalled={() => Promise.all([githubRepositories.refetch(), refreshPluginData()])}
-        />
-      )}
+      {updatesCheck.dialog}
       {preferencesCard && preferencesSchema && (
         <PreferencesDialog
           open

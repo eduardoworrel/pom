@@ -258,7 +258,7 @@ Per-file list:
   that ignores it is still filtered here) and lives in the Develop tab; a visitor,
   with no Develop tab, gets it in the list. Its right column is license activation and the "Add from GitHub"
   card (public repository URL), plus a development notice only when the source
-  mount is missing, empty or unreadable. The header's "Check for updates" asks
+  mount is missing, empty or unreadable. The header's "Check for updates" (`components/UpdatesCheck.tsx`, also in the top bar's POM menu; release helpers in `lib/pluginReleases.ts`) asks
   every installed plugin (a GitHub install refreshes its repository, a licensed
   one calls `update/check`) and POM (`/api/ui/pom-update/check`) at once and
   opens `components/PluginUpdatesDialog.tsx` with what is newer: Install per

@@ -206,7 +206,7 @@ screen itself. The operator drags the icons into any order within each group
 (POM's screens, resident apps, closable apps); the order is kept in
 `localStorage` (`<slug>.dock.order`). On a desktop the top bar ends with the date and time, which open the
 Notification Center (`components/pieces/NotificationCenter.tsx`): translucent
-widgets for this node's usage, the bell's activity and the apps running in the
+widgets for the language and theme, this node's usage, the bell's activity and the apps running in the
 background; a phone keeps the usage popover and the bell. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash

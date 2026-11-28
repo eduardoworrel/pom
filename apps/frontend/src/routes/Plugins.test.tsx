@@ -1258,10 +1258,10 @@ describe("Plugins", () => {
     expect(screen.getByTestId("plugins-pagination-bottom")).toBeTruthy();
     expect(screen.getAllByText(`Página 1 de ${pages}`)).toHaveLength(2);
     fireEvent.click(screen.getAllByRole("button", { name: "Próxima" })[0]);
-    expect(mocks.catalogQueries.at(-1)).toEqual({ q: undefined, page: 2, perPage: PAGE_SIZE, exclude: ["base"] });
+    expect(mocks.catalogQueries.filter(Boolean).at(-1)).toEqual({ q: undefined, page: 2, perPage: PAGE_SIZE, exclude: ["base"] });
 
     fireEvent.change(screen.getByLabelText("Buscar plugins"), { target: { value: "  qdrant " } });
-    await waitFor(() => expect(mocks.catalogQueries.at(-1)).toEqual({ q: "qdrant", page: 1, perPage: PAGE_SIZE, exclude: ["base"] }));
+    await waitFor(() => expect(mocks.catalogQueries.filter(Boolean).at(-1)).toEqual({ q: "qdrant", page: 1, perPage: PAGE_SIZE, exclude: ["base"] }));
   });
 
   it("puts the example plugin and the publishing link in the Develop your plugin tab", async () => {

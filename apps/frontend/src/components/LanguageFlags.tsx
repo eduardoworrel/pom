@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../i18n/provider";
 import { brand } from "../lib/brand";
 
-const LANGUAGES = [
+export const LANGUAGES = [
   { id: "en", label: "English" },
   { id: "pt-BR", label: "Português (Brasil)" },
 ] as const;

@@ -4,8 +4,6 @@ import {
   Globe2,
   Info,
   Menu,
-  Moon,
-  Sun,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -24,10 +22,8 @@ import { NotificationCenter } from "./pieces/NotificationCenter";
 import { DemoClock } from "./DemoMode";
 import { SidebarContent } from "./Sidebar";
 import { Badge, Dot, Skeleton } from "./ui";
-import { LanguageFlags } from "./LanguageFlags";
 import { PomMenu } from "./pieces/PomMenu";
 import { DesktopModeButton } from "./pieces/DesktopModeButton";
-import { useTheme } from "../lib/theme";
 import { OpenNativeChatWindowButton, QuitNativeAppButton } from "./OpenNativeChatWindowButton";
 export { TlsChip } from "./TlsIndicator";
 
@@ -196,24 +192,6 @@ function ProfileBadge() {
 
 
 /** Light or dark, beside the language; the Sidebar's foot keeps the same pair for phones. */
-function ThemeButton() {
-  const { t } = useI18n();
-  const { theme, toggle } = useTheme();
-  const label = theme === "dark" ? t("topbar.useLightTheme") : t("topbar.useDarkTheme");
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      aria-label={label}
-      title={label}
-      data-testid="topbar-theme"
-      className="flex h-6 w-7 items-center justify-center rounded-md text-fg/85 transition-colors hover:bg-fg/10 hover:text-fg"
-    >
-      {theme === "dark" ? <Moon className="h-[15px] w-[15px]" /> : <Sun className="h-[15px] w-[15px]" />}
-    </button>
-  );
-}
-
 export function Topbar() {
   const { t } = useI18n();
   const [drawer, setDrawer] = useState(false);
@@ -257,8 +235,6 @@ export function Topbar() {
           {/* On a phone they stay at the foot of the Sidebar's drawer. */}
           <span className="hidden lg:contents">
             <DesktopModeButton />
-            <LanguageFlags menubar />
-            <ThemeButton />
           </span>
           {/* A phone keeps the usage popover and the bell; a desktop has the
               Notification Center, opened by the date and time. */}

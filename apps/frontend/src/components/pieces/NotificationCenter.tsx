@@ -8,7 +8,10 @@
  */
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Settings2, X } from "lucide-react";
+import { ArrowRight, Moon, Settings2, Sun, X } from "lucide-react";
+import { brand } from "../../lib/brand";
+import { useTheme } from "../../lib/theme";
+import { LANGUAGES } from "../LanguageFlags";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -83,6 +86,33 @@ export function QuotaWidget() {
             </div>
           </div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+/** The language and the light or dark theme, like the tiles of the macOS Control Center. */
+export function PreferencesWidget() {
+  const { t, locale, setLocale } = useI18n();
+  const { theme, toggle } = useTheme();
+  const tile = (active: boolean) =>
+    clsx("flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[0.74rem] font-medium transition-colors", active ? "bg-iris text-white" : "text-fg hover:bg-fg/10");
+  return (
+    <section data-testid="center-preferences" className="pom-widget grid grid-cols-2 gap-2 p-2">
+      <div role="group" aria-label={locale === "pt-BR" ? "Idioma" : "Language"} className="flex gap-1 rounded-xl bg-fg/5 p-1">
+        {LANGUAGES.map((language) => (
+          <button key={language.id} type="button" aria-pressed={locale === language.id} title={language.label} aria-label={language.label} onClick={() => setLocale(language.id)} className={tile(locale === language.id)}>
+            {brand.flags?.[language.id] ? <img src={brand.flags[language.id]} alt="" className="h-3.5 w-5 rounded-[2px] object-cover" /> : language.id}
+          </button>
+        ))}
+      </div>
+      <div role="group" aria-label={t("topbar.useDarkTheme")} className="flex gap-1 rounded-xl bg-fg/5 p-1">
+        <button type="button" data-testid="center-theme-light" aria-pressed={theme === "light"} aria-label={t("topbar.useLightTheme")} title={t("topbar.useLightTheme")} onClick={() => theme !== "light" && toggle()} className={tile(theme === "light")}>
+          <Sun className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" data-testid="center-theme-dark" aria-pressed={theme === "dark"} aria-label={t("topbar.useDarkTheme")} title={t("topbar.useDarkTheme")} onClick={() => theme !== "dark" && toggle()} className={tile(theme === "dark")}>
+          <Moon className="h-3.5 w-3.5" />
+        </button>
       </div>
     </section>
   );
@@ -208,6 +238,7 @@ export function NotificationCenter() {
             ref={panelRef}
             className="fixed bottom-24 right-2 top-9 z-50 flex w-[20rem] flex-col gap-2.5 [&>*]:shrink-0 overflow-y-auto overscroll-y-contain pb-2"
           >
+            <PreferencesWidget />
             <QuotaWidget />
             <Notifications variant="center" open />
             <BackgroundServicesWidget />

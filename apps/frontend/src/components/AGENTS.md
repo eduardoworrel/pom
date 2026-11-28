@@ -215,7 +215,7 @@ Per-file list:
   file `assets/brand/pieces-icon.svg` is the same drawing. `DesktopModeButton.tsx` (beside the language: full screen, tiled
   windows or custom windows, the `mode` of `WindowsProvider`), `PomMenu.tsx` (the top bar's Apple-like menu on a desktop: the
   `brand.menubar` glyph as a mask, opening Pieces, Plugins, Settings,
-  Documentation and About, filtered by `canAccessRoute`), `WindowLeadInset.tsx` (in a dock window's frame, pads the top tab row or
+  Documentation and About, filtered by `canAccessRoute`, and "Check for updates", the Plugins screen's check of every plugin and POM, shared through `UpdatesCheck.tsx` `useUpdatesCheck`), `WindowLeadInset.tsx` (in a dock window's frame, pads the top tab row or
   header - `.pom-tabs`, `header`, `[data-window-lead]` - past the traffic
   lights, which stay over the screen while the title bar hides), `SettingsWindow.tsx` (also around the shell's `main` in full screen
   mode, for the app `lib/activeApp.ts` says the dock opened; also a plugin with several menu entries as one
@@ -496,7 +496,7 @@ Per-file list:
   for it, with an amber/rose dot near or over a ceiling; a click opens a
   popover like the bell's with each plan's spend and when it turns over, the
   reset credits and a link to `/config/usage` to reset or ask for more; the
-  drawing is `QuotaParts.tsx`, shared with that screen) and the bell (`Notifications`), both below `lg` only: on a desktop the date and time at the end of the bar open `pieces/NotificationCenter.tsx`, a column of translucent widgets (`.pom-widget` in `index.css`) over the right edge - usage as rings (`QuotaWidget`), the bell's activity (`Notifications variant="center"`, which also reports the unread count to the button) and the apps running in the background with no screen (`BackgroundServicesWidget`, which left the Pieces desk); the panel is portalled to `document.body` because the bar's backdrop blur would contain a fixed child. The network badge opens Settings on Network information, as a window outside full screen mode. The `Este nó` ("This node") button is not
+  drawing is `QuotaParts.tsx`, shared with that screen) and the bell (`Notifications`), both below `lg` only: on a desktop the date and time at the end of the bar open `pieces/NotificationCenter.tsx`, a column of translucent widgets (`.pom-widget` in `index.css`) over the right edge - the language and the theme (`PreferencesWidget`, which took them off the desktop bar), usage as rings (`QuotaWidget`), the bell's activity (`Notifications variant="center"`, which also reports the unread count to the button) and the apps running in the background with no screen (`BackgroundServicesWidget`, which left the Pieces desk); the panel is portalled to `document.body` because the bar's backdrop blur would contain a fixed child. The network badge opens Settings on Network information, as a window outside full screen mode. The `Este nó` ("This node") button is not
   rendered.
   Mobile drawer renders `SidebarContent` inside an animated
   panel whose fixed backdrop unmounts synchronously when navigation closes it,

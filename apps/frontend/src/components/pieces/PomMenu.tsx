@@ -16,7 +16,8 @@ import { useProfile } from "../../lib/profile";
 import { useWindows } from "./windows";
 import { setActiveApp } from "../../lib/activeApp";
 import { PIECES_ROUTE, SystemAppIcon, useSettingsApp, type SystemApp } from "./systemApps";
-import { BookOpen, Info, Puzzle, Settings } from "lucide-react";
+import { BookOpen, Info, Puzzle, RefreshCw, Settings } from "lucide-react";
+import { useUpdatesCheck } from "../UpdatesCheck";
 import { PuzzleIcon } from "../icons/PuzzleIcon";
 
 type Entry = { key: string; labelKey: string; to: string; app: SystemApp; separatorBefore?: boolean };
@@ -31,6 +32,7 @@ export function PomMenu() {
   const windows = useWindows();
   const navigate = useNavigate();
   const settings = useSettingsApp();
+  const updates = useUpdatesCheck();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -107,8 +109,34 @@ export function PomMenu() {
               </button>
             </div>
           ))}
+          {/* Plugins and POM itself, like macOS's Software Update. */}
+          {known && canAccessRoute("/plugins", profile) && (
+            <>
+              <div className="mx-2 my-1 h-px bg-fg/10" />
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="pom-menu-updates"
+                disabled={updates.checking}
+                onClick={() => {
+                  setOpen(false);
+                  void updates.run();
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[0.82rem] text-fg hover:bg-iris hover:text-white disabled:opacity-60"
+              >
+                <RefreshCw className={clsx("h-3.5 w-3.5 opacity-80", updates.checking && "animate-spin")} aria-hidden="true" />
+                {t("plugins.updatesCheck")}…
+              </button>
+            </>
+          )}
         </div>
       )}
+      {updates.checking && !open && (
+        <span data-testid="pom-menu-checking" className="pointer-events-none absolute left-full top-1/2 ml-1 -translate-y-1/2">
+          <RefreshCw className="h-3 w-3 animate-spin text-muted" aria-hidden="true" />
+        </span>
+      )}
+      {updates.dialog}
     </div>
   );
 }
