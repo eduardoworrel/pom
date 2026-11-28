@@ -73,6 +73,32 @@ describe("PluginClusterDialog", () => {
     expect(mocks.post.mock.calls.some(([path]) => !String(path).includes("node_id="))).toBe(false);
   });
 
+  it("installs from a repository the machine already registered, without registering it again", async () => {
+    plugins.self = [];
+    try {
+      mount();
+      fireEvent.click(await screen.findByLabelText("Select admin-01"));
+      fireEvent.click(await screen.findByText("Install 1.2.0", { selector: "[data-testid='plugin-cluster-row-self'] *" }));
+      await waitFor(() => expect(mocks.post).toHaveBeenCalledWith("/api/ui/plugins/github-repositories/r1/install", { release_id: "rel2" }));
+      expect(mocks.post).not.toHaveBeenCalledWith("/api/ui/plugins/github-repositories", expect.anything());
+    } finally {
+      plugins.self = [{ code: "x", active: true, plugin_version: "1.2.0", public_install: true, available_update: null }];
+    }
+  });
+
+  it("uses the machine's own registration when registering is refused as a duplicate", async () => {
+    mount();
+    // rack-3 read no repository, but registers it meanwhile.
+    mocks.post.mockImplementation((path: string) =>
+      path === "/api/ui/plugins/github-repositories?node_id=rack" ? Promise.reject(new Error("this GitHub repository was already registered")) : Promise.resolve({}),
+    );
+    mocks.get.mockImplementation((path: string) =>
+      Promise.resolve(path.startsWith("/api/ui/plugins/github-repositories") ? [repo] : plugins[target(path)]),
+    );
+    fireEvent.click(await screen.findByText("Install latest"));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith("/api/ui/plugins/github-repositories/r1/install?node_id=rack", { release_id: "rel2" }));
+  });
+
   it("uninstalls from the checked machines behind a confirmation", async () => {
     mount();
     await screen.findByText("Installed: 1.1.0");

@@ -14,7 +14,7 @@ const repo = (tags: string[], url = URL) => ({
 describe("machinePlugin", () => {
   it("offers the newest compatible release to a machine without the plugin", () => {
     expect(machinePlugin("x", URL, false, [], [repo(["v1.2.0", "v1.1.0"])])).toEqual({
-      kind: "ready", version: null, action: { type: "install-github", repositoryUrl: URL, version: "1.2.0" },
+      kind: "ready", version: null, action: { type: "install-github", repositoryUrl: URL, version: "1.2.0", repositoryId: "r1", releaseId: "rel-v1.2.0" },
     });
     // The repository is not registered there yet: install latest, version unknown.
     expect(machinePlugin("x", URL, false, [], [])).toMatchObject({ action: { type: "install-github", version: null } });

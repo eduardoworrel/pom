@@ -54,7 +54,14 @@ export type MachinePlugin =
       version: string | null;
       /** The next step on this machine, `null` when it is current. */
       action:
-        | { type: "install-github"; repositoryUrl: string; version: string | null }
+        | {
+            type: "install-github";
+            repositoryUrl: string;
+            version: string | null;
+            /** The repository and release when that machine already registered it. */
+            repositoryId?: string;
+            releaseId?: string;
+          }
         | { type: "update-github"; repositoryId: string; releaseId: string; version: string }
         | { type: "activate-license" }
         | { type: "update-licensed"; releaseId: string; version: string }
@@ -100,7 +107,13 @@ export function machinePlugin(
   if (requiresLicense) return { kind: "ready", version: null, action: { type: "activate-license" } };
   if (repositoryUrl) {
     const newest = repository ? compatibleReleases(repository)[0] : undefined;
-    return { kind: "ready", version: null, action: { type: "install-github", repositoryUrl, version: newest ? bare(newest.tag_name) : null } };
+    return {
+      kind: "ready",
+      version: null,
+      action: repository && newest
+        ? { type: "install-github", repositoryUrl, version: bare(newest.tag_name), repositoryId: repository.id, releaseId: newest.release_id }
+        : { type: "install-github", repositoryUrl, version: newest ? bare(newest.tag_name) : null },
+    };
   }
   return { kind: "ready", version: null, action: null };
 }
@@ -141,9 +154,22 @@ export async function runMachineAction(
   const at = (path: string) => withPluginTarget(path, machine.nodeId);
   switch (action.type) {
     case "install-github": {
-      const repository = await api.post<GithubRepository>(at("/api/ui/plugins/github-repositories"), {
-        repository_url: action.repositoryUrl,
-      });
+      if (action.repositoryId && action.releaseId) {
+        await api.post(at(`/api/ui/plugins/github-repositories/${encodeURIComponent(action.repositoryId)}/install`), {
+          release_id: action.releaseId,
+        });
+        return;
+      }
+      // Register the repository there; a machine that registered it since it
+      // was read refuses that, and its own registration is used instead.
+      const repository = await api
+        .post<GithubRepository>(at("/api/ui/plugins/github-repositories"), { repository_url: action.repositoryUrl })
+        .catch(async (error) => {
+          const listed = await api.get<GithubRepository[]>(at("/api/ui/plugins/github-repositories"));
+          const known = listed?.find((item) => sameRepository(item.repository_url, action.repositoryUrl));
+          if (!known) throw error;
+          return known;
+        });
       const newest = Array.isArray(repository?.releases) ? compatibleReleases(repository)[0] : undefined;
       if (!newest) throw new Error("no_compatible_release");
       await api.post(at(`/api/ui/plugins/github-repositories/${encodeURIComponent(repository.id)}/install`), {
