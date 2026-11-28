@@ -3766,6 +3766,9 @@ appearance.wallpaperDetail,"The desktop behind your apps, kept on this machine: 
 appearance.defaultTitle,POM,POM
 appearance.default,The POM puzzle animation,A animação do quebra-cabeça do POM
 appearance.network,The POM network at work,A rede do POM trabalhando
+launcher.search,Search the apps,Buscar nos apps
+launcher.noMatch,No app matches the search.,Nenhum app corresponde à busca.
+launcher.allOpen,Every app installed here is open.,Todos os apps instalados aqui estão abertos.
 appearance.ownTitle,Your images,Suas imagens
 appearance.addImages,Add images,Adicionar imagens
 appearance.ownEmpty,No images yet. Add one or more from this computer.,Nenhuma imagem ainda. Adicione uma ou mais deste computador.

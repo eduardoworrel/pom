@@ -17,6 +17,7 @@ import { useI18n } from "../../i18n/provider";
 import type { ActivePluginUi } from "../../lib/pluginUi";
 import { AppIcon } from "./shared";
 import { usePieces } from "./PiecesProvider";
+import { Launcher } from "./Launcher";
 import { useWindows } from "./windows";
 import { useChatUnread } from "../../lib/networkChatUnread";
 import { setActiveApp } from "../../lib/activeApp";
@@ -50,6 +51,7 @@ export function Dock() {
   const { hidden, kept, order, setOrder } = useDockPrefs();
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [launcher, setLauncher] = useState(false);
   const dockRef = useRef<HTMLUListElement>(null);
   // The POM screens the operator took off the dock stay off (Settings > Appearance brings them back).
   const system = inOrder(systemApps(useMenuSections()).filter((app) => !hidden.has(`system:${app.key}`)), (app) => `system:${app.key}`, order);
@@ -130,8 +132,8 @@ export function Dock() {
           type="button"
           data-dock-key={`system:${app.key}`}
           onClick={() =>
-            // Pieces is the desktop the windows float on: its tile goes there.
-            app.to === PIECES_ROUTE ? pieces.goTo(PIECES_ROUTE) : openApp(`system:${app.key}`, name, app.to, <SystemAppIcon app={app} />)
+            // Pieces opens the launcher with the closed apps, like the macOS Applications folder.
+            app.to === PIECES_ROUTE ? setLauncher((open) => !open) : openApp(`system:${app.key}`, name, app.to, <SystemAppIcon app={app} />)
           }
           aria-label={t("backgroundServices.goToSystem", { name })}
           aria-current={here ? "page" : undefined}
@@ -272,6 +274,7 @@ export function Dock() {
           {closable.map(tile)}
         </ul>
       </section>
+      {launcher && <Launcher onClose={() => setLauncher(false)} />}
       {menu && (
         <div
           role="menu"

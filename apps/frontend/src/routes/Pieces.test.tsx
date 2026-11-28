@@ -419,6 +419,23 @@ describe("Services", () => {
     expect(screen.queryByTestId("lifecycle-on_demand")).toBeNull();
   });
 
+  it("opens the launcher from the Pieces icon, searches the closed apps and starts one", async () => {
+    mocks.plugins = [
+      { code: "hermes", version: "0.2.0", manifest: manifest("hermes"), on_demand: true, running: false },
+      { code: "goose", version: "0.1.0", manifest: manifest("goose"), on_demand: true, running: false },
+    ];
+    mocks.openPlugin.mockResolvedValue({ code: "goose", running: true });
+    mount("admin");
+    fireEvent.click(within(screen.getByTestId("dock-system-pieces")).getByRole("button"));
+    const launcher = screen.getByTestId("pieces-launcher");
+    expect(within(launcher).getByTestId("launcher-app-hermes")).toBeTruthy();
+    fireEvent.change(within(launcher).getByRole("textbox"), { target: { value: "goo" } });
+    expect(within(launcher).queryByTestId("launcher-app-hermes")).toBeNull();
+    fireEvent.click(within(launcher).getByTestId("launcher-app-goose"));
+    await waitFor(() => expect(mocks.openPlugin).toHaveBeenCalledWith("goose"));
+    expect(screen.queryByTestId("pieces-launcher")).toBeNull();
+  });
+
   it("says so when no plugin is installed", () => {
     mocks.plugins = [];
     mount();
