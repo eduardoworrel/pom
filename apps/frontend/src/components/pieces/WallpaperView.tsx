@@ -50,7 +50,7 @@ export function WallpaperView({ wallpaper, credit = false }: { wallpaper: Wallpa
 export function ShellWallpaper() {
   const wallpaper = useWallpaper();
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden bg-[#06040f]">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden bg-[#06040f]">
       <WallpaperView wallpaper={wallpaper} />
     </div>
   );

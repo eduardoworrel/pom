@@ -826,7 +826,7 @@ export default function App() {
           </ErrorBoundary>
           {/* The windows open over the screen, below the top bar: a layer over
               the whole column put their title bars under it. */}
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="relative isolate flex min-h-0 flex-1 flex-col">
           {/* The wallpaper behind every screen, as behind the windows: Pieces
               draws its own, the others are tinted over this one. */}
           {piecesEnabled && location.pathname !== "/pieces" && <ShellWallpaper />}

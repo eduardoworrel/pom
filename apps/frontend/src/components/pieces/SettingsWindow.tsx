@@ -15,7 +15,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useI18n } from "../../i18n/provider";
 import { isWindowFrame, windowApp } from "../../lib/windowFrame";
 import { useActiveApp } from "../../lib/activeApp";
-import { isInApp, usePluginApp, useSettingsApp } from "./systemApps";
+import { isInApp, useMenuSections, usePluginApp, useSettingsApp } from "./systemApps";
 
 export function SettingsWindow({ children }: { children: ReactNode }) {
   const { t } = useI18n();
@@ -25,10 +25,16 @@ export function SettingsWindow({ children }: { children: ReactNode }) {
   // window on a Settings page lists the Settings ones.
   // Outside a window (full screen mode), the app the dock last opened as a page.
   const activeApp = useActiveApp();
-  const owner = isWindowFrame() ? windowApp() : activeApp;
+  const sections = useMenuSections();
+  // Outside a window the app comes from the address too, so a reload or a
+  // link (not only the dock) keeps the side list: the plugin that owns this
+  // page, else Settings when the page is one of its.
+  const holds = (to?: string) => Boolean(to) && (pathname === to || pathname.startsWith(`${to}/`));
+  const routePlugin = sections.flatMap((section) => [section, ...(section.children ?? [])]).find((entry) => entry.pluginCode && holds(entry.to))?.pluginCode ?? null;
+  const owner = isWindowFrame() ? windowApp() : routePlugin ? `plugin:${routePlugin}` : activeApp;
   const plugin = usePluginApp(owner?.startsWith("plugin:") ? owner.slice("plugin:".length) : null);
   const settings = useSettingsApp();
-  const app = owner?.startsWith("plugin:") ? plugin : isWindowFrame() || owner === settings?.key || owner === `system:${settings?.key}` ? settings : null;
+  const app = owner?.startsWith("plugin:") && plugin ? plugin : isWindowFrame() || !owner?.startsWith("plugin:") ? settings : null;
   if (!app?.panes || !isInApp(app, pathname)) {
     // A window's page is opaque; only the side list of a paged app lets the
     // desktop through (the window frame is transparent, `index.css`).
