@@ -20,6 +20,8 @@ import { useNode, usePluginUi, usePublicPluginCatalog } from "../../lib/queries"
 import type { PublicPluginCatalogEntry } from "../../lib/pluginCatalog";
 import { useToast } from "../../lib/toast";
 import { AppIcon, displayName, formatMemory } from "./shared";
+import { useWindows } from "./windows";
+import { setActiveApp } from "../../lib/activeApp";
 
 /** How long a launched app bounces on the dock before the POM goes to its screen. */
 export const LAUNCH_MS = 900;
@@ -73,6 +75,7 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [settingsCode, setSettingsCode] = useState<string | null>(null);
   const [launching, setLaunching] = useState<string | null>(null);
+  const windows = useWindows();
   const [menu, setMenu] = useState<{ code: string; x: number; y: number } | null>(null);
 
   const entryOf = (code: string) => catalog.data?.plugins.find((entry) => entry.code === code);
@@ -101,6 +104,18 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
       });
   };
 
+  // An app opens the way the desktop mode says: a window over the screen in
+  // the windows modes, its route in full screen.
+  const show = (plugin: ActivePluginUi, route: string) => {
+    const key = `plugin:${plugin.code}`;
+    if (windows && windows.mode !== "full") {
+      windows.open({ key, title: nameOf(plugin), path: route, icon: <AppIcon plugin={plugin} engine={engines.has(plugin.code)} dim={false} small storeIcon={entryOf(plugin.code)?.icon_url} /> });
+    } else {
+      setActiveApp(key);
+      navigate(route);
+    }
+  };
+
   const launch = (plugin: ActivePluginUi) => {
     const route = routeOf(plugin.code);
     setLaunching(plugin.code);
@@ -109,7 +124,7 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
       .then(() => {
         window.setTimeout(() => {
           setLaunching(null);
-          if (route) navigate(route);
+          if (route) show(plugin, route);
         }, LAUNCH_MS);
       })
       .catch((error: unknown) => {
@@ -160,7 +175,7 @@ export function PiecesProvider({ children }: { children: ReactNode }) {
         const route = routeOf(menuPlugin.code);
         const items: MenuItem[] = [
           ...(!running ? [{ key: "open", label: t("backgroundServices.open"), act: () => launch(menuPlugin) }] : []),
-          ...(running && route ? [{ key: "go", label: t("backgroundServices.menuGoTo"), act: () => navigate(route) }] : []),
+          ...(running && route ? [{ key: "go", label: t("backgroundServices.menuGoTo"), act: () => show(menuPlugin, route) }] : []),
           { key: "settings", label: t("backgroundServices.menuSettings"), act: () => setSettingsCode(menuPlugin.code) },
           menuPlugin.on_demand
             ? { key: "resident", label: t("backgroundServices.menuKeepOn"), act: () => changeLifecycle(menuPlugin, menuPlugin.lifecycle_default === "resident" ? null : "resident") }

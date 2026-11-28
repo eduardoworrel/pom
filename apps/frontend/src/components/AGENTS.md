@@ -197,7 +197,7 @@ Per-file list:
   with no plugin: a collapsed bar that expands upwards to half the area and
   reads the core's live tail (`useClusterConsole`, `/api/ui/cluster-console`).
 - `pieces/` - the POM's "operating system", shared by the Pieces screen and the
-  shell: `PiecesProvider.tsx` (mounted once in `App.tsx`: the apps, which
+  shell: `PiecesProvider.tsx` (mounted once in `App.tsx`, inside `WindowsProvider`, so launching an app from the desktop opens it as a window outside full screen mode: the apps, which
   one is launching - on the dock, bouncing, then its screen - and the
   windows any icon opens: `AppSettings` with how the plugin loads, the
   right-click `ContextMenu`, the close confirmation), `Dock.tsx` (the open
@@ -496,7 +496,7 @@ Per-file list:
   for it, with an amber/rose dot near or over a ceiling; a click opens a
   popover like the bell's with each plan's spend and when it turns over, the
   reset credits and a link to `/config/usage` to reset or ask for more; the
-  drawing is `QuotaParts.tsx`, shared with that screen) and the bell (`Notifications`). The `Este nó` ("This node") button is not
+  drawing is `QuotaParts.tsx`, shared with that screen; on `lg` and up the popover is a widget instead, open until closed, dragged by its header, its place and open state in `localStorage`) and the bell (`Notifications`). The `Este nó` ("This node") button is not
   rendered.
   Mobile drawer renders `SidebarContent` inside an animated
   panel whose fixed backdrop unmounts synchronously when navigation closes it,

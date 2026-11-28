@@ -857,9 +857,9 @@ export default function App() {
   return (
     <ChatSessionProvider>
       {piecesEnabled ? (
-        <PiecesProvider>
-          <WindowsProvider>{shell}</WindowsProvider>
-        </PiecesProvider>
+        <WindowsProvider>
+          <PiecesProvider>{shell}</PiecesProvider>
+        </WindowsProvider>
       ) : (
         shell
       )}
