@@ -140,8 +140,8 @@ export function isInApp(app: SystemApp, pathname: string): boolean {
 
 /**
  * The app icon of a POM screen, drawn like a macOS app icon: a squircle in the
- * app's colours with a soft light from the top, an inner bevel, a large faint
- * echo of the glyph for depth and the glyph itself, big and crisp, in front.
+ * app's colours with a soft light from the top, an inner bevel and the
+ * glyph, big and crisp.
  */
 export function SystemAppIcon({ app }: { app: SystemApp }) {
   const Icon = app.icon;
@@ -154,7 +154,6 @@ export function SystemAppIcon({ app }: { app: SystemApp }) {
         boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 -1.5px 3px rgb(0 0 0 / 0.28), 0 0 0 0.5px rgb(0 0 0 / 0.35), 0 6px 14px rgb(0 0 0 / 0.3)",
       }}
     >
-      <Icon aria-hidden="true" size={46} strokeWidth={1.4} className="absolute -bottom-3 -right-3 opacity-[0.13]" />
       <Icon size={24} strokeWidth={1.85} className="relative drop-shadow-[0_1.5px_1.5px_rgb(0_0_0/0.35)]" />
     </span>
   );
