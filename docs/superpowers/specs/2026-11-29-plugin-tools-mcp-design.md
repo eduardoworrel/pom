@@ -37,10 +37,11 @@ chat can coordinate several agents.
 
 ## Constraints
 
-- Compatibility policy: released POM refuses unknown fields in a plugin's
-  release manifest, so tools are **not declared in the manifest**; the node
-  asks a running plugin for them (below). A released plugin that does not
-  answer simply offers no tools.
+- Tools are **declared in the release manifest** (`tools` section). Released
+  POM refuses unknown manifest fields, so a plugin release that declares tools
+  needs a POM that knows the section: a breaking change written in the
+  release notes, like the `sandbox` section - POM ships first, then the
+  plugin releases. A plugin without the section offers no tools.
 - Plugins are a process boundary: a call reaches a plugin only through
   `pom-plugin-host` and the existing C ABI operations.
 - `/v1` routes accept only API keys minted by this node; `/mcp` follows the
@@ -60,24 +61,25 @@ chat can coordinate several agents.
 
 ## Design
 
-### Plugin side (two new operations, one new host route)
+### Plugin side (a manifest section, one operation, one host route)
 
-Built on the existing `rpc.<op>` path (`/api/ui/plugins/<code>/rpc/<op>`
-already reaches a plugin's `rpc.<op>` through the host):
-
-- `rpc.tools.list` -> `{ summary, tools: [{ name, description, input_schema }] }`.
+- Release manifest `tools`:
+  `{ summary, list: [{ name, description, input_schema, destructive? }] }`.
   `summary` is one line saying what the plugin can do (shown while closed).
   Tool names are short and local (`send_message`); the node exposes them as
-  `<code>.<name>` (`harness.send_message`).
-- `rpc.tools.call` `{ name, arguments }` -> `{ content: [...], is_error? }`
+  `<code>.<name>` (`harness.send_message`). The license server carries the
+  section into the signed manifest, like `sandbox`; the dev rebuild reads it
+  from the source's manifest.
+- `rpc.tools.call` (on the existing `rpc.<op>` path, which already reaches a
+  plugin through the host) `{ name, arguments }` -> `{ content: [...], is_error? }`
   (MCP content blocks: text, or an image/resource link).
 - `POST /api/plugin-host/event` `{ type, payload }` (host token, payload
   <= 64 KiB): the node fans it out to MCP sessions that opened that plugin, as
   `notifications/message` with `{ plugin, type, payload }`. The existing
   `plugin.message` (plugin to plugin) stays as it is.
 
-The node reads `tools.list` when the plugin's host becomes ready and again
-on update; an error or unknown operation means "no tools".
+The node reads the section on install and update; a tool is offered only
+while the plugin's host is ready.
 
 ### Node side
 
@@ -86,7 +88,7 @@ on update; an error or unknown operation means "no tools".
   `notifications/tools/list_changed`, `notifications/message`. Bearer auth
   with a node-minted API key, as `/v1`.
 - A tool registry (`plugin_tools.rs`) keyed by `plugin_code`, filled from
-  `tools.list`, cleared when a plugin stops.
+  the manifests, cleared when a plugin stops.
 - **Per-session filter (the context rule).** A new session sees only:
   - `pom.plugins` - lists installed plugins with tools, one `summary` line each;
   - `pom.open_plugin {code}` / `pom.close_plugin {code}` - adds or removes
@@ -120,7 +122,7 @@ latest output), `open_herdr_tab {agent}`, `stop_agent {agent}`. Events:
 - `/mcp` and `tools/call` require a node-minted API key; profiles keep their
   rules (a tool call runs as the plugin, inside its sandbox).
 - A plugin's tool runs in that plugin; the node never runs tool code.
-- A tool marked `destructive: true` in `tools.list` asks for confirmation in
+- A tool marked `destructive: true` in the manifest asks for confirmation in
   the POM Chat (other clients follow MCP's own annotations).
 
 ## Left to the builder
