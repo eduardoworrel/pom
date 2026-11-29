@@ -347,7 +347,8 @@ describe("Plugins", () => {
     expect(screen.getByText("R$ 14,99/mês")).toBeTruthy();
     expect(screen.getByAltText("Alpha & Beta")).toBeTruthy();
     const screenshotGroup = screen.getByRole("group", { name: "Capturas de tela" });
-    expect(within(screenshotGroup).getAllByRole("img", { name: /captura de tela/i })).toHaveLength(4);
+    expect(within(screenshotGroup).getAllByRole("img", { name: /captura de tela/i })).toHaveLength(1);
+    expect(within(screenshotGroup).getByText(/^\+\d+$/)).toBeTruthy();
     expect(screen.getByText("Sigma")).toBeTruthy();
     expect(screen.getByText("Licença ativa")).toBeTruthy();
     expect(screen.getByText("1.1.0")).toBeTruthy();
@@ -742,8 +743,7 @@ describe("Plugins", () => {
     // The compact card does not repeat the last update lookup nor the features.
     expect(within(card as HTMLElement).queryByText(updateDate)).toBeNull();
     expect(within(card as HTMLElement).queryByText("Funcionalidades")).toBeNull();
-    expect(within(card as HTMLElement).getByText("Última instalação")).toBeTruthy();
-    expect(within(card as HTMLElement).getByText(installDate)).toBeTruthy();
+    expect(within(card as HTMLElement).queryByText("Última instalação")).toBeNull();
     expect(within(card as HTMLElement).getByText("Licença válida até")).toBeTruthy();
     expect(within(card as HTMLElement).getByText(expirationDate)).toBeTruthy();
     expect(within(card as HTMLElement).queryByText(leaseDate)).toBeNull();

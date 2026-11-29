@@ -231,8 +231,8 @@ Per-file list:
   `GET /api/ui/plugins`, using `code` as the identity. The public client lives
   in `lib/pluginCatalog.ts` and accepts plugins
   with a compatible commercial release. Missing image data uses placeholders;
-  up to four screenshots open in an Escape-dismissible lightbox that restores
-  focus. Descriptions use Brazilian Portuguese when available and otherwise
+  the card shows the first screenshot (with a "+N" count); a click opens
+  every one in an Escape-dismissible lightbox that restores focus. Descriptions use Brazilian Portuguese when available and otherwise
   fall back to English. License validity, granted plugins, activation
   candidates and usage by `plugin_code` come from the node's authenticated
   state, never the public catalog. The full-bleed screen follows the header and
@@ -276,8 +276,9 @@ Per-file list:
   install button) and links to `https://pieceofmind.cloud/plugins/publicar/`,
   saying that a submission is reviewed before it is listed. Cards no longer
   show the plugin code; one Version field shows the installed version or else
-  the newest one this node can install, and the supported systems are icons
-  (`components/PlatformIcon.tsx`). A catalog card with a `github_url` shows Install: it
+  the newest one this node can install, the supported systems are icons beside the title
+  (`components/PlatformIcon.tsx`), the repository is a GitHub icon link in the
+  card's actions, and the install date is not shown. A catalog card with a `github_url` shows Install: it
   registers the repository and installs its newest release compatible with
   this node, at once for a `pom_team: true` plugin and after a confirmation
   with an unverified-code warning for anything else (the install is at the

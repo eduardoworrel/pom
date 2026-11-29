@@ -2753,6 +2753,7 @@ plugins.platform.linux,Linux,Linux
 plugins.platform.macos,macOS,macOS
 plugins.platform.windows,Windows,Windows
 plugins.platforms,Platforms,Plataformas
+plugins.repository,Repository on GitHub,Repositório no GitHub
 plugins.pomTeam,POM team,Equipe POM
 plugins.preferencesDialogTitle,{name} preferences,Preferências de {name}
 plugins.preferencesDirectoryHint,Absolute path on this node. It is created when missing.,Caminho absoluto neste nó. Ele é criado se não existir.

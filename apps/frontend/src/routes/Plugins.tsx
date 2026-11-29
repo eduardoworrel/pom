@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, ChevronLeft, ChevronRight, Download, ExternalLink, GitBranch, Hammer, KeyRound, MessageSquare, Package, RefreshCw, Save, Search, Settings, ShieldCheck, Sparkles, Trash2, Upload, X, XCircle } from "lucide-react";
+import { AlertTriangle, BookOpen, ChevronLeft, ChevronRight, Download, ExternalLink, GitBranch, Github, Hammer, KeyRound, MessageSquare, Package, RefreshCw, Save, Search, Settings, ShieldCheck, Sparkles, Trash2, Upload, X, XCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Tone } from "../components/ui";
@@ -127,8 +127,8 @@ function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: str
   const arrow = "absolute top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
   return (
     <>
-      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={t("plugins.screenshots")}>
-        {screenshots.map((url, index) => (
+      <div className="relative" role="group" aria-label={t("plugins.screenshots")}>
+        {screenshots.slice(0, 1).map((url, index) => (
           <button
             key={`${url}:${index}`}
             type="button"
@@ -138,17 +138,22 @@ function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: str
               returnFocusRef.current = event.currentTarget;
               setActive(index);
             }}
-            className="group overflow-hidden rounded-md border border-line bg-raised transition-colors hover:border-iris focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris"
+            className="group block w-full overflow-hidden rounded-md border border-line bg-raised transition-colors hover:border-iris focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris"
           >
             <img
               src={url}
               alt={t("plugins.screenshotAlt", { name, number: index + 1 })}
               loading="lazy"
               referrerPolicy="no-referrer"
-              className="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transition-none"
+              className="aspect-[21/9] w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transition-none"
             />
           </button>
         ))}
+        {screenshots.length > 1 && (
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[0.65rem] font-medium text-white">
+            +{screenshots.length - 1}
+          </span>
+        )}
       </div>
       <dialog
         ref={dialogRef}
@@ -403,7 +408,6 @@ function PluginCard({
     : status?.state
       ? stateTone(status.state)
       : "neutral";
-  const installedAt = formatDateTime(status?.installed_at, locale);
   // The validity of the license, not the technical `lease_expires_at` that the
   // heartbeat pushes every few days.
   const licenseExpiresAt = formatDateTime(
@@ -416,7 +420,7 @@ function PluginCard({
     .map((interval) => ({ interval, ...termPrice(entry, interval, locale) }))
     .filter((term) => term.full !== null);
   const promotion = terms.some((term) => term.sale) ? terms.map((term) => promotionFor(entry?.promotion, term.interval)).find(Boolean) ?? null : null;
-  const screenshots = (entry?.screenshot_urls.length ? entry.screenshot_urls : repository?.screenshot_urls ?? []).slice(0, 4);
+  const screenshots = (entry?.screenshot_urls.length ? entry.screenshot_urls : repository?.screenshot_urls ?? []);
   const isLicenseEnded = status?.state === "expired" || status?.state === "revoked";
   const hasLicense = entry?.requires_license !== false
     && status?.public_install !== true
@@ -498,7 +502,14 @@ function PluginCard({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-sm font-semibold text-fg">{name}</h2>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate font-display text-sm font-semibold text-fg">{name}</h2>
+            {platforms.length > 0 && (
+              <span className="flex shrink-0 items-center gap-1.5 text-muted" aria-label={t("plugins.platforms")}>
+                {platforms.map((os) => <PlatformIcon key={os} os={os} label={t(`plugins.platform.${os}`)} />)}
+              </span>
+            )}
+          </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Badge tone={badgeTone}>{licenseLabel}</Badge>
             {entry?.featured && <Badge tone="iris">{t("plugins.featured")}</Badge>}
@@ -518,6 +529,19 @@ function PluginCard({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {(repository?.repository_url ?? entry?.github_url) && (
+            <a
+              href={repository?.repository_url ?? entry?.github_url ?? undefined}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t("plugins.repository")}
+              title={(repository?.repository_url ?? entry?.github_url ?? "").replace(/^https:\/\//, "")}
+              data-testid={`plugin-repository-${code}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-line/40 hover:text-fg"
+            >
+              <Github className="h-4 w-4" aria-hidden="true" />
+            </a>
+          )}
           {repository && !readOnly && (
             <>
               <button
@@ -568,12 +592,6 @@ function PluginCard({
             <p className="break-words">{status.installation_error}</p>
           </div>
         )}
-        {repository && (
-          <a className="block truncate text-[0.7rem] text-iris underline" href={repository.repository_url} target="_blank" rel="noreferrer">
-            {repository.repository_url.replace(/^https:\/\//, "")}
-          </a>
-        )}
-
         <ScreenshotStrip name={name} screenshots={screenshots} />
 
         {hasRequiredLicense && activationUsage && machineUsageState && machineUsageCount && (
@@ -604,20 +622,6 @@ function PluginCard({
             <div>
               <dt className="eyebrow mb-0.5 text-[0.6rem]">{t("plugins.version")}</dt>
               <dd className="font-mono text-fg">{version}</dd>
-            </div>
-          )}
-          {platforms.length > 0 && (
-            <div>
-              <dt className="eyebrow mb-0.5 text-[0.6rem]">{t("plugins.platforms")}</dt>
-              <dd className="flex items-center gap-2 pt-0.5 text-muted">
-                {platforms.map((os) => <PlatformIcon key={os} os={os} label={t(`plugins.platform.${os}`)} />)}
-              </dd>
-            </div>
-          )}
-          {active && installedAt && (
-            <div>
-              <dt className="eyebrow mb-0.5 text-[0.6rem]">{t("plugins.installedAt")}</dt>
-              <dd className="text-fg">{installedAt}</dd>
             </div>
           )}
           {hasLicense && licenseExpiresAt && (
