@@ -558,7 +558,10 @@ errors are `isError` results with the reason text; `destructive` becomes
 sends a `notifications/message` (`logger` = plugin, `data {type, payload}`) to
 the sessions that have the plugin open; failed sends are dropped. Only the
 protocol versions with an `initialize` handshake (up to 2025-11-25) are
-offered, since the open set lives in the session.
+offered, since the open set lives in the session. `Caller.profile` is this
+node's own profile (the API key carries none). An open set keeps a stopped
+plugin's code, so its tools come back when it restarts. Notifications are
+spawned with a 2 s timeout and dropped on timeout.
 
 `src/plugin_ui.rs` is the interface provided by plugins: it validates the
 `pom-plugin-ui/v1` manifest a plugin returns in the `query` operation's

@@ -151,6 +151,7 @@ mod local_discovery;
 mod local_discovery_tests;
 #[cfg(target_os = "macos")]
 mod macos_status;
+mod mcp;
 mod membership;
 #[path = "backend/messages.rs"]
 mod messages;
@@ -207,7 +208,6 @@ mod plugin_session;
 #[path = "inference/plugin_stage_link.rs"]
 mod plugin_stage_link;
 mod plugin_tools;
-mod mcp;
 mod plugin_ui;
 #[path = "plugins.rs"]
 mod plugins;

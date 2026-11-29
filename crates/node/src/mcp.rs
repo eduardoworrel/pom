@@ -36,6 +36,10 @@ const CLOSE_TOOL: &str = "pom.close_plugin";
 /// A session nobody used for this long is closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
+/// A notification still waiting for room in the session's channel after this
+/// long is dropped, so a client that reads no stream never holds a task.
+const SEND_TIMEOUT: Duration = Duration::from_secs(2);
+
 type Service = StreamableHttpService<PomMcp, LocalSessionManager>;
 
 /// The open MCP sessions of this node, shared through `GatewayState`.
@@ -64,7 +68,7 @@ impl Session {
     fn list_changed(&self) {
         if let Some(peer) = self.peer.lock().expect("mcp peer").clone() {
             tokio::spawn(async move {
-                let _ = peer.notify_tool_list_changed().await;
+                let _ = tokio::time::timeout(SEND_TIMEOUT, peer.notify_tool_list_changed()).await;
             });
         }
     }
@@ -97,7 +101,7 @@ impl McpSessions {
             .with_logger(plugin);
             tokio::spawn(async move {
                 #[allow(deprecated)]
-                let _ = peer.notify_logging_message(message).await;
+                let _ = tokio::time::timeout(SEND_TIMEOUT, peer.notify_logging_message(message)).await;
             });
         }
     }
@@ -112,6 +116,8 @@ impl McpSessions {
             let mut config = StreamableHttpServerConfig::default();
             // The route sits behind the API key and is reached by any address
             // the node is known by, not only loopback.
+            // DNS rebinding cannot reach it: every request needs a node-minted
+            // API key header, which a rebinding page cannot supply.
             config = config.disable_allowed_hosts();
             StreamableHttpService::new(
                 move || {
@@ -346,11 +352,9 @@ impl ServerHandler for PomMcp {
         *self.session.peer.lock().expect("mcp peer") = Some(context.peer.clone());
         if let Some(sessions) = self.sessions.upgrade() {
             sessions.watch(&state);
-            sessions
-                .sessions
-                .lock()
-                .expect("mcp sessions")
-                .push(Arc::downgrade(&self.session));
+            let mut list = sessions.sessions.lock().expect("mcp sessions");
+            list.retain(|session| session.strong_count() > 0);
+            list.push(Arc::downgrade(&self.session));
         }
         let _ = self.session.state.set(state);
         self.negotiate_initialize(&request)
@@ -485,6 +489,7 @@ mod tests {
 
     struct Fixture {
         base: String,
+        mcp: Arc<McpSessions>,
         chat: Arc<crate::plugins::PluginRuntime>,
         _directory: tempfile::TempDir,
         _environment: crate::plugins::tests::RestoreEnvironment,
@@ -516,12 +521,14 @@ mod tests {
         state.auth.write().await.api_keys.push(api_key);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let mcp = state.mcp.clone();
         let app = routes().with_state(state);
         let server = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
         Fixture {
             base: format!("http://{addr}"),
+            mcp,
             chat,
             _directory: directory,
             _environment: environment,
@@ -702,5 +709,61 @@ mod tests {
         plugin_tools_uninstall(&fixture.chat).await;
         recorder.wait_changed(1).await;
         assert_eq!(names(&client).await, BUILT_IN);
+    }
+
+    #[tokio::test]
+    async fn events_to_a_client_that_reads_no_stream_do_not_block_calls() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let http = reqwest::Client::new();
+        let url = format!("{}/mcp?plugins=chat", fixture.base);
+        let post = |body: Value, session: Option<String>| {
+            let mut request = http
+                .post(&url)
+                .bearer_auth(API_KEY)
+                .header("accept", "application/json, text/event-stream")
+                .header("mcp-protocol-version", "2025-06-18")
+                .json(&body);
+            if let Some(session) = session {
+                request = request.header("mcp-session-id", session);
+            }
+            request.send()
+        };
+        let init = post(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "t", "version": "1"}}}),
+            None,
+        )
+        .await
+        .unwrap();
+        let session = init.headers()["mcp-session-id"].to_str().unwrap().to_owned();
+        init.text().await.unwrap();
+        post(
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            Some(session.clone()),
+        )
+        .await
+        .unwrap();
+        // No GET stream is ever opened, so nobody reads these.
+        for index in 0..100 {
+            fixture.mcp.publish("chat", "tick", json!({ "index": index }));
+        }
+        let answer = tokio::time::timeout(Duration::from_secs(10), async {
+            post(
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                    "name": "pom.plugins", "arguments": {}}}),
+                Some(session),
+            )
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+        })
+        .await
+        .expect("the call answered promptly");
+        assert!(answer.contains("chat - Messages"), "{answer}");
+        plugin_tools_uninstall(&fixture.chat).await;
     }
 }
