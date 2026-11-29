@@ -37,6 +37,9 @@ pub(crate) struct GithubRepositoryManifest {
     /// legacy plugin (`enterprise_protocol::sandbox`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<enterprise_protocol::PluginSandbox>,
+    /// The MCP tools the plugin offers; absent when it declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<enterprise_protocol::PluginTools>,
     /// Screenshots: paths relative to the repository root or `https://` URLs,
     /// with the same rules as `pom-plugin-ui/v1`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -101,6 +104,8 @@ pub(crate) struct GithubPluginManifest {
     pub preferences: Option<PluginPreferencesSchema>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<enterprise_protocol::PluginSandbox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<enterprise_protocol::PluginTools>,
 }
 
 #[derive(Debug, Clone)]
@@ -332,6 +337,7 @@ impl GithubReleaseClient {
                 artifacts: [(target, LICENSE_MANIFEST_PATH.to_owned())].into_iter().collect(),
                 preferences: None,
                 sandbox: None,
+                tools: None,
                 screenshots: Vec::new(),
             },
             ui_manifest: None,
@@ -431,6 +437,7 @@ impl GithubReleaseClient {
             changelog: None,
             preferences: repository.manifest.preferences.clone(),
             sandbox: repository.manifest.sandbox.clone(),
+            tools: repository.manifest.tools.clone(),
         };
         validate_manifest(&manifest, plugin_code, &release.release_id, os, arch)?;
         validate_integrity(&manifest, &bytes, None)?;
@@ -809,6 +816,7 @@ impl GithubReleaseClient {
                     artifacts: std::collections::BTreeMap::from([(target, distribution.asset)]),
                     preferences: distribution.preferences,
                     sandbox: distribution.sandbox,
+                    tools: distribution.tools,
                     screenshots: Vec::new(),
                 };
                 validate_repository_manifest(&manifest)?;
@@ -1041,6 +1049,7 @@ impl GithubReleaseClient {
             changelog: release.body,
             preferences: repository.manifest.preferences.clone(),
             sandbox: repository.manifest.sandbox.clone(),
+            tools: repository.manifest.tools.clone(),
         };
         validate_manifest(&manifest, &manifest.plugin_code, release_id, os, arch)?;
         validate_integrity(&manifest, &binary, asset.digest.as_deref())?;
@@ -1388,6 +1397,9 @@ pub(crate) fn validate_repository_manifest(
     }
     if let Some(preferences) = &manifest.preferences {
         validate_preferences_schema(preferences)?;
+    }
+    if let Some(tools) = &manifest.tools {
+        tools.validate()?;
     }
     if manifest.screenshots.len() > 8
         || !manifest
@@ -1850,6 +1862,7 @@ pub(crate) mod tests {
             changelog: None,
             preferences: None,
             sandbox: None,
+            tools: None,
         };
         validate_manifest(
             &manifest,
@@ -2438,6 +2451,7 @@ pub(crate) mod tests {
             )]),
             preferences: None,
             sandbox: None,
+            tools: None,
             screenshots: vec!["docs/screenshots/overview.png".into()],
         };
         validate_repository_manifest(&manifest).unwrap();

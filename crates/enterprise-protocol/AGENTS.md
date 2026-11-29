@@ -18,6 +18,12 @@ way: absent is a legacy plugin, run without a sandbox; present, it declares
 network, listening, GPU and extra read-only paths, ignores unknown fields and
 reads an unknown value as the narrowest one, so a newer release installs on an
 older node. `sandbox_widens` decides whether an update asks for more.
+`PluginManifest.tools` (`src/tools.rs`) is optional too: the MCP tools the
+release offers (`summary`, and `list` of name, description, object
+`input_schema`, `destructive`). `PluginTools::validate` refuses a bad name
+(`[a-z][a-z0-9_]*`), a duplicate, a summary over 200 characters, a non-object
+schema or more than 16 tools; the node refuses to install a release that
+fails it.
 
 It also publishes `MAX_IPC_FRAME_BYTES`, the shared limit for JSON frames in
 the local stdin/stdout communication between `pom` and `pom-plugin-host`.

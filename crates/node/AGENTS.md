@@ -420,7 +420,9 @@ in the bell. `plugin_host_api::routes` is every `host_api` route; on Unix
 `main` also serves it on `<project root>/.pom-host-api.sock` (0600,
 `spawn_unix_server`), named to plugins as `host_api.socket_path`. Each install state keeps the release's `sandbox` declaration
 (`PluginStatus.sandbox`, the running artifact's: a development build wins);
-`sandbox_enforced` stays `false` until `pom-plugin-host` applies it. `PluginManager::acp_agents` merges the live `acp_agent`
+`sandbox_enforced` stays `false` until `pom-plugin-host` applies it. The same states keep the release's `tools` section
+(`enterprise_protocol::PluginTools`, from the release manifest, the GitHub manifest or the development source's `manifest.json`/`release/manifest.json`); install and the
+development rebuild refuse a section that fails `PluginTools::validate`. `PluginManager::acp_agents` merges the live `acp_agent`
 services with the ones saved under `plugin_acp_agents:<code>` for stopped
 on-demand plugins (`plugin_services::chat_agents`); `deactivate` forgets them. `plugin_ui::chat_agents`
 serves them at `GET /api/ui/chat/agents` (empty for a user session), and

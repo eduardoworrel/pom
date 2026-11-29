@@ -808,6 +808,9 @@ pub(crate) struct PersistedPluginState {
     /// The installed release's sandbox; `None` for a legacy plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<enterprise_protocol::PluginSandbox>,
+    /// The installed release's MCP tools; `None` when it declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<enterprise_protocol::PluginTools>,
     /// Last installation/handshake failure, without changing the license state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installation_error: Option<String>,
@@ -832,6 +835,8 @@ struct PublicPluginInstallState {
     preferences_schema: Option<enterprise_protocol::PluginPreferencesSchema>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sandbox: Option<enterprise_protocol::PluginSandbox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tools: Option<enterprise_protocol::PluginTools>,
     installed_at: String,
 }
 
@@ -847,6 +852,8 @@ struct DevelopmentPluginInstallState {
     /// From the source's release manifest at rebuild time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sandbox: Option<enterprise_protocol::PluginSandbox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tools: Option<enterprise_protocol::PluginTools>,
 }
 
 /// A version update available for installation - of the plugin itself, never of
@@ -1813,6 +1820,7 @@ impl PluginRuntime {
         persisted.plugin_path = Some(path.to_string_lossy().into_owned());
         persisted.preferences_schema = manifest.manifest.preferences.clone();
         persisted.sandbox = manifest.manifest.sandbox.clone();
+        persisted.tools = manifest.manifest.tools.clone();
         persisted.installation_error = None;
         persisted.last_success_at = Some(chrono::Utc::now().to_rfc3339());
         if let Some(database) = &self.database {
@@ -1962,6 +1970,7 @@ impl PluginRuntime {
             plugin_path: None,
             preferences_schema: response.plugin_manifest.preferences.clone(),
             sandbox: response.plugin_manifest.sandbox.clone(),
+            tools: response.plugin_manifest.tools.clone(),
             installation_error: None,
         };
         if let Some(database) = &self.database {
@@ -2884,6 +2893,7 @@ impl PluginRuntime {
         persisted.plugin_path = Some(path.to_string_lossy().into_owned());
         persisted.preferences_schema = manifest.manifest.preferences.clone();
         persisted.sandbox = manifest.manifest.sandbox.clone();
+        persisted.tools = manifest.manifest.tools.clone();
         persisted.installed_at = Some(chrono::Utc::now().to_rfc3339());
         persisted.last_success_at = Some(chrono::Utc::now().to_rfc3339());
         if let Some(database) = &self.database {
@@ -2969,6 +2979,7 @@ impl PluginRuntime {
             plugin_path: path.to_string_lossy().into_owned(),
             preferences_schema: manifest.preferences.clone(),
             sandbox: manifest.sandbox.clone(),
+            tools: manifest.tools.clone(),
             installed_at: chrono::Utc::now().to_rfc3339(),
         };
         if let Some(old_host) = self.host.lock().await.take() {
@@ -3060,6 +3071,7 @@ impl PluginRuntime {
         &self,
         bytes: &[u8],
         sandbox: Option<enterprise_protocol::PluginSandbox>,
+        tools: Option<enterprise_protocol::PluginTools>,
     ) -> Result<String, LicenseClientError> {
         let _guard = self.update_lock.lock().await;
         if bytes.is_empty() || bytes.len() as u64 > 512 * 1024 * 1024 {
@@ -3145,6 +3157,7 @@ impl PluginRuntime {
             plugin_path: path.to_string_lossy().into_owned(),
             installed_at: installed_at.clone(),
             sandbox,
+            tools,
         };
 
         let save_result = if let Some(database) = &self.database {
@@ -3776,7 +3789,7 @@ impl PluginManager {
                 exit_code: None,
             })?;
         let installed_at = runtime
-            .install_development_artifact(&built.bytes, built.sandbox.clone())
+            .install_development_artifact(&built.bytes, built.sandbox.clone(), built.tools.clone())
             .await
             .map_err(|_| crate::plugin_dev::DevPluginError {
                 code: crate::plugin_dev::DevPluginErrorCode::InstallFailed,
@@ -5821,6 +5834,11 @@ fn validate_manifest_for_runtime(
         crate::plugin_github::validate_preferences_schema(preferences)
             .map_err(|error| LicenseClientError::new(LicenseErrorCode::ServerError, error))?;
     }
+    if let Some(tools) = &manifest.tools {
+        tools
+            .validate()
+            .map_err(|error| LicenseClientError::new(LicenseErrorCode::ServerError, error))?;
+    }
     Ok(())
 }
 
@@ -6377,6 +6395,7 @@ mod tests {
             plugin_path: "/data/plugins/strata/lib.so".into(),
             installed_at: "now".into(),
             sandbox: None,
+            tools: None,
         };
         let key = format!("{DEVELOPMENT_INSTALL_SETTING_PREFIX}strata");
         host.save_local_setting(&key, &serde_json::to_value(&installed).unwrap()).unwrap();
@@ -6444,6 +6463,7 @@ mod tests {
                 changelog: None,
                 preferences: None,
                 sandbox: None,
+                tools: None,
                 key_id: "test".into(),
                 signature: "test-signature".into(),
             },
@@ -6582,6 +6602,38 @@ mod tests {
         let again = runtime();
         assert_eq!(again.shell_asset("i18n/en.json"), Some(catalog));
         assert_eq!(again.shell_asset("ui/icon.png"), None);
+    }
+
+    #[tokio::test]
+    async fn the_tools_section_is_kept_with_the_installed_state() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let database =
+            Arc::new(crate::db::PomDb::open(directory.path().join("pom.db")).expect("database"));
+        let service = Arc::new(MockLicenseService::new());
+        let tools = enterprise_protocol::PluginTools {
+            summary: "Search notes".into(),
+            list: vec![enterprise_protocol::PluginTool {
+                name: "search_notes".into(),
+                description: "Find notes".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                destructive: false,
+            }],
+        };
+        let mut response = activation("logs", "ent-1");
+        response.plugin_manifest.tools = Some(tools.clone());
+        service.grant("logs", response, b"plugin-binary".to_vec()).await;
+        let manager =
+            PluginManager::test_manager_with_database(&["logs"], service.clone(), database.clone());
+        let runtime = manager.runtime_for("logs").expect("runtime");
+        activate_ready(&runtime, "PM-logs", "0.1.0").await;
+        assert_eq!(runtime.persisted_state().await.unwrap().tools, Some(tools.clone()));
+        // A later start reads the section back from the database.
+        let json = database
+            .local_setting_json(&runtime.setting_key())
+            .expect("read")
+            .expect("state saved");
+        let reloaded: PersistedPluginState = serde_json::from_str(&json).expect("state reads");
+        assert_eq!(reloaded.tools, Some(tools));
     }
 
     #[tokio::test]
@@ -6801,6 +6853,7 @@ mod tests {
             plugin_path: "/p.so".into(),
             installed_at: "now".into(),
             sandbox: sandbox.clone(),
+            tools: None,
         };
         let public = PublicPluginInstallState {
             fingerprint,
@@ -6814,6 +6867,7 @@ mod tests {
             plugin_path: "/p.so".into(),
             preferences_schema: None,
             sandbox,
+            tools: None,
             installed_at: "now".into(),
         };
         // What an older node saved: the same state without the field.
@@ -6854,6 +6908,7 @@ mod tests {
                 .into_owned(),
             preferences_schema: None,
             sandbox: None,
+            tools: None,
             installed_at: "2026-09-24T00:00:00Z".into(),
         };
         database
@@ -7703,7 +7758,7 @@ mod tests {
         );
         let receiver = manager.runtime_for("receiver").expect("runtime");
         receiver
-            .install_development_artifact(b"receiver build", None)
+            .install_development_artifact(b"receiver build", None, None)
             .await
             .expect("install the receiving plugin");
         let (before, _) = manager.events_after(None);
@@ -7770,7 +7825,7 @@ mod tests {
             ..Default::default()
         };
         runtime
-            .install_development_artifact(b"local development artifact", Some(sandbox.clone()))
+            .install_development_artifact(b"local development artifact", Some(sandbox.clone()), None)
             .await
             .expect("install local development build");
 

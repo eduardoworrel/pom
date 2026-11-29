@@ -129,6 +129,8 @@ pub(crate) struct BuiltPlugin {
     pub elapsed_ms: u64,
     /// The source's release manifest `sandbox`; `None` for a legacy plugin.
     pub sandbox: Option<enterprise_protocol::PluginSandbox>,
+    /// The source's release manifest `tools`; `None` when it declares none.
+    pub tools: Option<enterprise_protocol::PluginTools>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,6 +151,7 @@ struct Source {
     /// The manifest's rebuild steps for this machine's operating system.
     prepare: Vec<PrepareStep>,
     sandbox: Option<enterprise_protocol::PluginSandbox>,
+    tools: Option<enterprise_protocol::PluginTools>,
 }
 
 /// One `development.rebuild` entry: a script inside the source and its
@@ -335,7 +338,7 @@ fn canonical_source(root: &Path, repository: &str) -> Result<Source, DevPluginEr
     if !cargo_manifest.starts_with(&source) || !cargo_manifest.is_file() {
         return Err(DevPluginError::new(DevPluginErrorCode::InvalidSource));
     }
-    let (plugin_code, menu_label, prepare, sandbox) = validate_plugin_manifests(&source)?;
+    let (plugin_code, menu_label, prepare, sandbox, tools) = validate_plugin_manifests(&source)?;
     Ok(Source {
         repository: repository.to_owned(),
         plugin_code,
@@ -344,6 +347,7 @@ fn canonical_source(root: &Path, repository: &str) -> Result<Source, DevPluginEr
         cargo_manifest,
         prepare,
         sandbox,
+        tools,
     })
 }
 
@@ -487,6 +491,7 @@ type PluginManifests = (
     Option<String>,
     Vec<PrepareStep>,
     Option<enterprise_protocol::PluginSandbox>,
+    Option<enterprise_protocol::PluginTools>,
 );
 
 fn validate_plugin_manifests(root: &Path) -> Result<PluginManifests, DevPluginError> {
@@ -494,6 +499,7 @@ fn validate_plugin_manifests(root: &Path) -> Result<PluginManifests, DevPluginEr
     let mut label = None;
     let mut prepare = Vec::new();
     let mut sandbox = None;
+    let mut tools = None;
     for relative in [
         Path::new("manifest.json"),
         Path::new("release/manifest.json"),
@@ -542,6 +548,17 @@ fn validate_plugin_manifests(root: &Path) -> Result<PluginManifests, DevPluginEr
                 .map_err(|_| DevPluginError::new(DevPluginErrorCode::InvalidSource))?;
             sandbox = Some(parsed);
         }
+        if relative != Path::new("ui/manifest.json") {
+            if let Some(section) = value.get("tools") {
+                let parsed: enterprise_protocol::PluginTools =
+                    serde_json::from_value(section.clone())
+                        .map_err(|_| DevPluginError::new(DevPluginErrorCode::InvalidSource))?;
+                parsed
+                    .validate()
+                    .map_err(|_| DevPluginError::new(DevPluginErrorCode::InvalidSource))?;
+                tools = Some(parsed);
+            }
+        }
         plugin_code = Some(code.to_owned());
         prepare.extend(rebuild_steps(root, &value)?);
     }
@@ -550,7 +567,7 @@ fn validate_plugin_manifests(root: &Path) -> Result<PluginManifests, DevPluginEr
     }
     let plugin_code =
         plugin_code.ok_or_else(|| DevPluginError::new(DevPluginErrorCode::InvalidSource))?;
-    Ok((plugin_code, label, prepare, sandbox))
+    Ok((plugin_code, label, prepare, sandbox, tools))
 }
 
 pub(crate) fn list_mounted_sources(
@@ -761,6 +778,7 @@ pub(crate) async fn build_source(
         bytes,
         elapsed_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
         sandbox: source.sandbox,
+        tools: source.tools,
     })
 }
 
