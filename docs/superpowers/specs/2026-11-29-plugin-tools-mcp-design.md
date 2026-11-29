@@ -1,6 +1,6 @@
 # Plugin tools over MCP - design
 
-Date: 2026-11-29. Status: proposed.
+Date: 2026-11-29. Status: implemented.
 
 ## Intent
 
@@ -44,8 +44,8 @@ chat can coordinate several agents.
   plugin releases. A plugin without the section offers no tools.
 - Plugins are a process boundary: a call reaches a plugin only through
   `pom-plugin-host` and the existing C ABI operations.
-- `/v1` routes accept only API keys minted by this node; `/mcp` follows the
-  same rule.
+- `/v1` routes accept only API keys minted by this node; `/mcp` is stricter
+  (see Security): a key needs the `plugin_tools` permission.
 
 ## Approaches
 
@@ -73,8 +73,9 @@ chat can coordinate several agents.
 - `rpc.tools.call` (on the existing `rpc.<op>` path, which already reaches a
   plugin through the host) `{ name, arguments }` -> `{ content: [...], is_error? }`
   (MCP content blocks: text, or an image/resource link).
-- `POST /api/plugin-host/event` `{ type, payload }` (host token, payload
-  <= 64 KiB): the node fans it out to MCP sessions that opened that plugin, as
+- `POST /api/plugin-host/event` `{ type, payload, notify? }` (host token, payload
+  <= 64 KiB; `notify` also shows a notice or confirmation in the bell and
+  answers `{notice_id}`): the node fans it out to MCP sessions that opened that plugin, as
   `notifications/message` with `{ plugin, type, payload }`. The existing
   `plugin.message` (plugin to plugin) stays as it is.
 
@@ -119,11 +120,20 @@ latest output), `open_herdr_tab {agent}`, `stop_agent {agent}`. Events:
 
 ## Security
 
-- `/mcp` and `tools/call` require a node-minted API key; profiles keep their
-  rules (a tool call runs as the plugin, inside its sandbox).
+- `/mcp` opens only to this machine's operator: a key minted with the
+  `plugin_tools` permission (off by default, set on the keys screen) or the
+  operator's panel session cookie (in local mode, a loopback request from the
+  panel). Inference keys, the connection key, the password header and any
+  other node get 403. Profiles keep their rules (a tool call runs as the
+  plugin, inside its sandbox).
 - A plugin's tool runs in that plugin; the node never runs tool code.
 - A tool marked `destructive: true` in the manifest asks for confirmation in
   the POM Chat (other clients follow MCP's own annotations).
+- A plugin that needs a human decision raises a confirmation through
+  `POST /api/plugin-host/event` with `notify.actions`; the operator answers
+  from the bell (`POST /api/ui/notifications/:id/answer`, panel only) and the
+  plugin receives `notification.answer {notice_id, action, by}`, or
+  `expired`.
 
 ## Left to the builder
 

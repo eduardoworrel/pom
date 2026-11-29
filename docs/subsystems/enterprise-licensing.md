@@ -350,8 +350,9 @@ the UI manifest, while ABI, features, preferences and the binary name come from
 the per-platform manifest attached to the selected release. `feature_set`
 belongs to the `plugin_code` and can be omitted if the plugin announces no
 features; `preferences` is also optional and uses the typed schema documented
-below, and so is `sandbox` (`plugins-ui.md`, "Release preferences and host
-context"). Both GitHub manifest types ignore fields they do not know, so a
+below, and so are `sandbox` (`plugins-ui.md`, "Release preferences and host
+context") and `tools` (`plugins-ui.md`, "Tools"; a release that declares
+`tools` needs a POM that knows the section, so POM ships first). Both GitHub manifest types ignore fields they do not know, so a
 field a newer plugin adds does not make this node refuse it; nodes released
 before the sandbox section refused unknown fields, so a release that adds
 `sandbox` does not install on them. POM validates code, ABI, platform,

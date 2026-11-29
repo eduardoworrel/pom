@@ -294,7 +294,12 @@ from before the column stay off) and the operator's panel session
 mode, then `plugins::operator_panel_request`, shared with the notice answer
 route); the password header alone opens nothing there and mints no session. It
 refuses the connection key, inference-only keys and any request that came from
-another node (`local_only`), whatever credential it carries.
+another node (`local_only`), whatever credential it carries. The same panel
+check guards answering a plugin's confirmation from the bell
+(`POST /api/ui/notifications/:id/answer`). Local mode with no panel password
+trusts the processes of the machine: a local process can forge the browser
+headers the panel check falls back to, so it can open `/mcp` and answer a
+confirmation; with a password, only the session cookie works.
 
 ## Logs, audit and plugins
 

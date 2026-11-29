@@ -1163,9 +1163,13 @@ tool opens it. A tool's failure, or the node's (no such tool, plugin not
 running, timeout), is a result with `isError: true` and the reason as text. A
 plugin's events (`POST /api/plugin-host/event`, `plugins-ui.md`) reach the
 sessions that have it open as `notifications/message` with
-`data: {plugin, type, payload}`. `POST /api/ui/notifications/:id/answer
+`data: {plugin, type, payload}` (each send bounded to 2 s, so a stalled client
+never blocks the plugin). With no panel password, local mode trusts the
+processes of the machine, so any local process can pass for the panel; with a
+password only the session cookie opens `/mcp`. `POST /api/ui/notifications/:id/answer
 {action}` (this machine's operator session only, never the connection key or a peer) answers a plugin's confirmation notice from
-the bell. Code: `crates/node/src/mcp.rs`.
+the bell; the plugin receives `notification.answer` (`plugins-ui.md`). Code:
+`crates/node/src/mcp.rs`.
 
 ### Token budgets, checked before the pipeline
 

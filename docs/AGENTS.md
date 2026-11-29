@@ -38,6 +38,9 @@ separately). Layout:
 
 ## reports/
 
+- `2026-11-29-plugin-tools-release-notes.md` - draft release notes of plugin
+  tools over MCP: the `/mcp` door, the plugin-tools key permission, the
+  breaking manifest change and the 10 s rule for plugin authors.
 - `hf-provider-reuse.md` - pre-implementation survey and reuse boundaries of
   the `ModelProvider` integration with the Hugging Face CLI.
 - `hf-provider.md` - delivery report of that integration: authenticated CLI

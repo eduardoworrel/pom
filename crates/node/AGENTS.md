@@ -569,7 +569,7 @@ its tools) adds its `<code>.<name>` tools and sends `tools/list_changed`, as
 does `tools_changed` for every session with an open plugin. Tool and node
 errors are `isError` results with the reason text; `destructive` becomes
 `annotations.destructiveHint`. `McpSessions::publish(plugin, kind, payload)`
-sends a `notifications/message` (`logger` = plugin, `data {type, payload}`) to
+sends a `notifications/message` (`logger` = plugin, `data {plugin, type, payload}`) to
 the sessions that have the plugin open; failed sends are dropped. Only the
 protocol versions with an `initialize` handshake (up to 2025-11-25) are
 offered, since the open set lives in the session. `Caller.profile` is this

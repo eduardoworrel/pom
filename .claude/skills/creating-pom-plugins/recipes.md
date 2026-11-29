@@ -118,6 +118,20 @@ token hidden from `Debug`). Routes: `GET /node`, `GET /peers`,
 identity statements; anything else is 403). `context.rs` in the template
 already keeps `host_api` only when it is loopback.
 
+### F2. Offering tools to agents (`tools`)
+
+1. Declare `tools` in `release/manifest.json` (reference.md section 3), few
+   tools, each with a precise `input_schema`.
+2. Handle `rpc.tools.call`: match `params.name`, run, answer `{content:
+   [{type: "text", text}], is_error?}`. Under 10 s only: start long work in
+   a thread, return `{"handle": ...}` as text and offer a `read_<thing>`
+   tool that polls it.
+3. Report progress with `POST /api/plugin-host/event {type, payload}`; add
+   `notify` when the person must hear, and `notify.actions` for a question
+   (`notification.answer` brings the reply).
+4. To use another plugin's tool, `POST /api/plugin-host/tools/call`.
+5. Test the manifest section and the reply shape with a contract test.
+
 ## G. Using the node's models (`gateway`)
 
 `gateway.openai_base_url` + `Authorization: Bearer <gateway.api_key>`:
