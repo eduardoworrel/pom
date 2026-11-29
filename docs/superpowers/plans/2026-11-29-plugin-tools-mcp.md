@@ -104,6 +104,33 @@
 - [ ] **Step 4: Run** - PASS.
 - [ ] **Step 5: Commit** `plugin host api: events to MCP sessions and plugin-to-plugin tool calls`.
 
+### Task 4b: Only this machine's operator calls its plugin tools
+
+A plugin tool runs on this machine with this machine's data (the harness
+drives its agents), so `/mcp` must not open to everyone who holds an
+inference key: an inference key may have been handed to someone to use the
+models. Two credentials open `/mcp`, nothing else: a key the operator minted
+with the plugin-tools permission, and the operator's own panel session.
+
+**Files:**
+- Modify: `crates/node/src/backend/db.rs` (column + migration), `crates/node/src/backend/auth.rs` (new extractor), `crates/node/src/backend/admin.rs` (create key option), `crates/node/src/mcp.rs` (use the extractor), `apps/frontend/src/components/ApiKeysTable.tsx` (+ test, i18n), `docs/subsystems/http-api.md`, `docs/subsystems/security-model.md`, `crates/node/AGENTS.md`, `docs/guides/screens/` guide of the keys screen (both languages)
+
+**Interfaces:**
+- Consumes: `/mcp` routes (Task 3).
+- Produces:
+  - `api_keys.plugin_tools INTEGER NOT NULL DEFAULT 0 CHECK (plugin_tools IN (0,1))`, added on load to an older database (existing keys stay 0: inference only).
+  - `POST /admin/api-keys` accepts optional `plugin_tools: bool` (default false); the list returns it.
+  - `pub struct PluginToolsAuth` (axum extractor, `backend/auth.rs`): accepts (a) an active key of this node with `plugin_tools = 1`, or (b) the operator's administrative UI session (the `HttpOnly` cookie the panel already uses, same-origin). Refuses the connection key, inference-only keys (403 `{"error":"plugin_tools_not_allowed"}`) and any request that reached this node from another node (peer mTLS identity, the tunnel or the gateway's forwarded marker: 403 `{"error":"local_only"}`).
+  - `/mcp` (GET/POST/DELETE) uses `PluginToolsAuth` instead of `ApiKeyAuth`; `/v1` is unchanged.
+  - Keys screen: a "Can call this machine's plugin tools" checkbox when creating a key (off by default), a badge on such keys.
+- Task 7 note: the POM Chat connects to `/mcp` with the panel session (same-origin credentials), not with the chat API key.
+
+- [ ] **Step 1: Failing tests**: Rust `an_inference_key_cannot_open_mcp` (403 plugin_tools_not_allowed), `a_plugin_tools_key_opens_mcp`, `the_panel_session_opens_mcp`, `the_connection_key_cannot_open_mcp`, `a_request_from_another_node_is_local_only` (testkit peer identity, even with a plugin_tools key), `an_older_database_gets_plugin_tools_off`, `creating_a_key_with_plugin_tools_keeps_the_flag`; frontend `ApiKeysTable.test.tsx`: `the plugin tools checkbox is off by default and sent when checked`.
+- [ ] **Step 2: Run** `cargo.sh test -p node mcp:: api_key` and the vitest file - FAIL.
+- [ ] **Step 3: Implement**; the existing Task 3 tests switch to a key minted with `plugin_tools: true`.
+- [ ] **Step 4: Run** - PASS (also `cargo.sh test -p node mcp::` whole module).
+- [ ] **Step 5: Commit** `mcp: only plugin-tools keys and the panel session open /mcp, never from another node`.
+
 ### Task 5: Documentation and release notes (POM side)
 
 **Files:**
