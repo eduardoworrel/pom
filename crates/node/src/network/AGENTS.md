@@ -163,6 +163,12 @@ dedicated or member, with iroh's hole punching), are in
   `for_extensions` instead of a single process-wide network, so a member of B
   is no member for a call in A, and a call naming a network the node is not in
   has no members. `auth::set_member_oracle` installs it with the own network.
+  The call names its network with the `x-<slug>-network` header
+  (`network_header`, `headers_for` on the sending side); `serve.rs` and
+  `quic.rs` take it off the request into `CallNetwork` before any route runs.
+  A malformed value names no network of ours. On such a call
+  `auth::internal_token_for_call` wants that membership's connection key,
+  never the own one.
 - `identity.rs` - the node's **only** Ed25519 key and the `node_id` (SHA256 of
   the pubkey). It lives in `<project_root>/.pom-node.key` (or `$POM_NODE_KEY`).
   The endpoint id (`secret_key`, the hex of the pubkey), the trust chain's

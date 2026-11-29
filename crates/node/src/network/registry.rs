@@ -75,6 +75,44 @@ impl NetworkRegistry {
     }
 }
 
+/// The header a peer call made for a remote membership carries: the id of
+/// the network it belongs to. Older nodes neither send nor read it, and a
+/// call without it belongs to the own network.
+pub(crate) fn network_header() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| format!("x-{}-network", crate::brand::slug()))
+}
+
+/// The longest network id accepted from a header: an anchor fingerprint is a
+/// 64-digit hex string.
+const MAX_NETWORK_ID_LEN: usize = 128;
+
+/// Takes the network header off a request (no route sees it) and returns the
+/// network it names. A malformed value names no network at all, so the call
+/// fails the membership check instead of falling back to the own network.
+pub(crate) fn take_call_network(headers: &mut axum::http::HeaderMap) -> Option<CallNetwork> {
+    let value = headers.remove(network_header())?;
+    let text = value.to_str().unwrap_or_default().trim();
+    let valid = !text.is_empty()
+        && text.len() <= MAX_NETWORK_ID_LEN
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':');
+    Some(CallNetwork(NetworkId::new(if valid { text } else { "\u{0}invalid" })))
+}
+
+/// The headers a peer call for `network` adds: none for the own network.
+pub(crate) fn headers_for(network: Option<&NetworkId>) -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(network) = network {
+        if let (Ok(name), Ok(value)) = (
+            reqwest::header::HeaderName::from_bytes(network_header().as_bytes()),
+            reqwest::header::HeaderValue::from_str(network.as_str()),
+        ) {
+            headers.insert(name, value);
+        }
+    }
+    headers
+}
+
 static REGISTRY: OnceLock<Arc<NetworkRegistry>> = OnceLock::new();
 
 /// Set once by the binary, with the own network. A test bench that never
@@ -97,6 +135,27 @@ mod tests {
                 .await
                 .unwrap(),
         )
+    }
+
+    #[test]
+    fn the_network_header_names_the_call_and_leaves_the_request() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert!(take_call_network(&mut headers).is_none());
+        for (name, value) in headers_for(Some(&NetworkId::new("ab12"))).iter() {
+            headers.insert(name.clone(), value.clone());
+        }
+        assert_eq!(take_call_network(&mut headers), Some(CallNetwork(NetworkId::new("ab12"))));
+        assert!(headers.get(network_header()).is_none());
+        assert!(headers_for(None).is_empty());
+    }
+
+    #[test]
+    fn a_malformed_network_header_names_no_network_of_ours() {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(network_header(), "../own".parse().unwrap());
+        let named = take_call_network(&mut headers).unwrap();
+        assert_ne!(named.0.as_str(), "../own");
+        assert!(!named.0.as_str().is_empty());
     }
 
     #[tokio::test]

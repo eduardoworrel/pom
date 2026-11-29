@@ -283,6 +283,24 @@ pub fn is_valid_internal_node_token(config: &Config, token: &str) -> bool {
     connection_key_accepted(config, token)
 }
 
+/// The connection key a node-to-node call must carry: the own network's, or
+/// the key of the remote membership the call names (spec 2026-11-28,
+/// section 4). A call naming a network this node is not a member of has no
+/// key that holds.
+pub(crate) fn internal_token_for_call(
+    config: &Config,
+    network: Option<&crate::registry::CallNetwork>,
+    token: &str,
+) -> bool {
+    match network {
+        None => is_valid_internal_node_token(config, token),
+        Some(crate::registry::CallNetwork(id)) => config.memberships.get(id).is_some_and(|m| {
+            !m.connection_key.is_empty()
+                && key_accepted_at(&m.connection_key, token, chrono::Utc::now().timestamp())
+        }),
+    }
+}
+
 // ── Changing the connection key without cutting anything off ────────────────
 
 /// How long after the principal decides a rotation every node keeps
@@ -654,7 +672,12 @@ pub(crate) async fn validate_internal_node_headers(
         == Some("1");
     let key_holds = {
         let config = config.read().await;
-        is_internal && is_valid_internal_node_token(&config, supplied)
+        is_internal
+            && internal_token_for_call(
+                &config,
+                extensions.get::<crate::registry::CallNetwork>(),
+                supplied,
+            )
     };
     let is_member = caller_is_member(extensions).await;
     let caller = extensions
@@ -1369,6 +1392,32 @@ mod registry_membership_tests {
                 .unwrap()
                 .with_admission(auth, trust),
         )
+    }
+
+    #[test]
+    fn a_call_naming_a_membership_must_carry_that_networks_key() {
+        let mut config: Config =
+            serde_json::from_value(serde_json::json!({"profile": "admin", "connection_key": "own-key"}))
+                .unwrap();
+        config.memberships.remote.push(crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new("b"),
+            display_name: "B".into(),
+            role: crate::memberships::RemoteRole::Visitor,
+            connection_key: "b-key".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+        });
+        let b = crate::registry::CallNetwork(crate::memberships::NetworkId::new("b"));
+        let c = crate::registry::CallNetwork(crate::memberships::NetworkId::new("c"));
+        assert!(internal_token_for_call(&config, None, "own-key"));
+        assert!(!internal_token_for_call(&config, None, "b-key"));
+        assert!(internal_token_for_call(&config, Some(&b), "b-key"));
+        assert!(!internal_token_for_call(&config, Some(&b), "own-key"));
+        assert!(!internal_token_for_call(&config, Some(&c), "own-key"));
     }
 
     #[tokio::test]

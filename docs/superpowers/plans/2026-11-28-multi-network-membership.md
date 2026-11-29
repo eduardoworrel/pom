@@ -73,12 +73,15 @@ in `docs/subsystems/build-and-run.md`).
   becomes `set_registry`. Test: a member of B is not a member for a call
   naming A.
 
-- [ ] **2.2 Network header.** New optional `x-<slug>-network` header
+- [x] **2.2 Network header.** New optional `x-<slug>-network` header
   (`brand::env_var`-style naming helper) set by `peer_client` on every peer
   call made for a remote membership; `auth.rs` reads it into the request
   extensions. Absent header from an older node = shared network. Tests in
   `gateway::testkit`: header to A from a B member -> 403; no header from a
   single-network peer -> accepted as today.
+  Done as unit tests on `auth` and `registry` (the registry is a process
+  global, so a route test cannot install two of them); the senders start
+  using `headers_for` with the remote contexts (3.1).
 
 - [ ] **2.3 Inference session context.** Optional `network_id` in the
   session setup of `/v1/prefill` (not in `frame/v1-batch` steps); the infer
