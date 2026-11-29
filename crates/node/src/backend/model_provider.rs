@@ -765,6 +765,21 @@ async fn start_one(state: GatewayState, request: DownloadRequest) -> Response {
     } else {
         destination
     };
+    // A remote membership's download stays inside the disk quota its
+    // operator gave that network, and is tagged with it (plan task 5.3).
+    let (serving, quotas) = {
+        let config = state.auth.read().await;
+        (config.serving_network.clone(), config.serving_quotas)
+    };
+    let root = crate::config::project_root();
+    if let Some(network) = &serving {
+        let used = crate::memberships::owned_bytes_in(&root, network);
+        if let Some(refusal) =
+            crate::memberships::disk_quota_refusal(&quotas, used, file.size_bytes.unwrap_or(0))
+        {
+            return conflict("membership_quota_exceeded", refusal);
+        }
+    }
     if let (Some(size), Some(free)) = (file.size_bytes, folder_free_bytes(&destination).await) {
         if free < size {
             return conflict(
@@ -798,6 +813,13 @@ async fn start_one(state: GatewayState, request: DownloadRequest) -> Response {
             .to_string_lossy()
             .into_owned(),
     );
+    if let (Some(network), Some(path)) = (&serving, job.local_path.as_deref()) {
+        if let Err(error) =
+            crate::memberships::tag_file_in(&root, network, path, file.size_bytes.unwrap_or(0))
+        {
+            tracing::warn!("could not tag a membership's download: {error}");
+        }
+    }
     webui::jobs().write().await.insert(id.clone(), job);
 
     let cancel = CancellationToken::new();

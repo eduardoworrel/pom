@@ -83,6 +83,90 @@ pub struct MembershipQuotas {
     pub disk_bytes: Option<u64>,
 }
 
+/// The files a remote membership brought to this machine (plan task 5.3):
+/// `networks/<id>/files.json`. A file a remote admin downloads is tagged
+/// with its network; the tag decides who may delete it and what counts
+/// against that network's disk quota. Leaving drops the tag, never the file.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OwnedFiles {
+    #[serde(default)]
+    pub files: Vec<OwnedFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnedFile {
+    pub path: String,
+    #[serde(default)]
+    pub bytes: u64,
+}
+
+fn owned_files_path(root: &std::path::Path, id: &NetworkId) -> PathBuf {
+    membership_dir_in(root, id).join("files.json")
+}
+
+pub(crate) fn owned_files_in(root: &std::path::Path, id: &NetworkId) -> OwnedFiles {
+    std::fs::read_to_string(owned_files_path(root, id))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_owned_files_in(root: &std::path::Path, id: &NetworkId, files: &OwnedFiles) -> std::io::Result<()> {
+    let path = owned_files_path(root, id);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, serde_json::to_vec_pretty(files).unwrap_or_default())
+}
+
+/// Tags a file with the network that brought it.
+pub(crate) fn tag_file_in(root: &std::path::Path, id: &NetworkId, path: &str, bytes: u64) -> std::io::Result<()> {
+    let mut files = owned_files_in(root, id);
+    files.files.retain(|file| file.path != path);
+    files.files.push(OwnedFile { path: path.to_string(), bytes });
+    save_owned_files_in(root, id, &files)
+}
+
+/// Drops a file's tag (deleted, or the membership left).
+pub(crate) fn untag_file_in(root: &std::path::Path, id: &NetworkId, path: &str) -> std::io::Result<()> {
+    let mut files = owned_files_in(root, id);
+    let before = files.files.len();
+    files.files.retain(|file| file.path != path);
+    if files.files.len() == before {
+        return Ok(());
+    }
+    save_owned_files_in(root, id, &files)
+}
+
+/// Bytes a membership's files take now: only files still on disk count.
+pub(crate) fn owned_bytes_in(root: &std::path::Path, id: &NetworkId) -> u64 {
+    owned_files_in(root, id)
+        .files
+        .iter()
+        .filter(|file| std::path::Path::new(&file.path).exists())
+        .map(|file| file.bytes)
+        .sum()
+}
+
+/// The membership a file belongs to, among `ids`.
+pub(crate) fn owner_of_in(root: &std::path::Path, ids: &[NetworkId], path: &str) -> Option<NetworkId> {
+    ids.iter()
+        .find(|id| owned_files_in(root, id).files.iter().any(|file| file.path == path))
+        .cloned()
+}
+
+/// Why a membership's download does not fit its disk quota.
+pub fn disk_quota_refusal(quotas: &MembershipQuotas, used: u64, incoming: u64) -> Option<String> {
+    let limit = quotas.disk_bytes?;
+    (used.saturating_add(incoming) > limit).then(|| {
+        format!(
+            "membership_quota_exceeded: this network's files would take {:.1} GiB and its disk quota on this machine is {:.1} GiB",
+            used.saturating_add(incoming) as f64 / 1_073_741_824.0,
+            limit as f64 / 1_073_741_824.0
+        )
+    })
+}
+
 /// Why a membership's deploy does not fit its quota (plan task 5.1).
 pub fn vram_quota_refusal(quotas: &MembershipQuotas, slice_bytes: u64) -> Option<String> {
     let limit = quotas.vram_bytes?;
@@ -313,6 +397,30 @@ pub fn membership_trust_path(id: &NetworkId) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_belongs_to_the_network_that_brought_it_and_counts_against_its_quota() {
+        let root = std::env::temp_dir().join(format!("pom-owned-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).unwrap();
+        let b = NetworkId::new("bbbb-owned");
+        let c = NetworkId::new("cccc-owned");
+        let file = root.join("model.gguf");
+        std::fs::write(&file, b"x").unwrap();
+        let path = file.to_string_lossy().to_string();
+        tag_file_in(&root, &b, &path, 5 << 30).unwrap();
+        assert_eq!(owner_of_in(&root, &[b.clone(), c.clone()], &path), Some(b.clone()));
+        assert_eq!(owned_bytes_in(&root, &b), 5 << 30);
+        assert_eq!(owned_bytes_in(&root, &c), 0);
+        let quotas = MembershipQuotas { vram_bytes: None, disk_bytes: Some(8 << 30) };
+        assert!(disk_quota_refusal(&quotas, owned_bytes_in(&root, &b), 2 << 30).is_none());
+        assert!(disk_quota_refusal(&quotas, owned_bytes_in(&root, &b), 4 << 30).is_some());
+        // A file gone from disk no longer counts.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(owned_bytes_in(&root, &b), 0);
+        untag_file_in(&root, &b, &path).unwrap();
+        assert_eq!(owner_of_in(&root, &[b], &path), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn an_own_slice_is_blocked_only_when_remote_slices_leave_too_little() {
         let gib = 1u64 << 30;

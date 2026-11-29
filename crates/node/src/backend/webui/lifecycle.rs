@@ -466,6 +466,8 @@ pub(crate) async fn end_membership(
         }
     }
     crate::network_chat::stop_membership_chat(&id);
+    // Its files stay on this machine, no longer tagged (plan 3.2, 5.3).
+    let _ = std::fs::remove_file(crate::memberships::membership_dir(&id).join("files.json"));
     crate::gateway::forget_membership_app(&id);
     // Best effort, as for the own network: the principal forgets this
     // machine and rotates that network's key.

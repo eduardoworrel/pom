@@ -250,8 +250,13 @@ in `docs/subsystems/build-and-run.md`).
   the deploy's answer on the own admin's screen; a bell notification comes
   with phase 6.
 
-- [ ] **5.3 File ownership.** Downloads tagged with their membership;
+- [x] **5.3 File ownership.** Downloads tagged with their membership;
   eviction and delete respect the owner. Test.
+  Done: `memberships::{tag_file_in, owner_of_in, owned_bytes_in,
+  disk_quota_refusal}`, wired into `model_provider::start_one` and
+  `setup::delete_model`; leave removes the tags. A download is tagged when
+  it starts (a cancelled one leaves a tag that counts nothing once the file
+  is gone). There is no automatic eviction to respect.
 
 - [ ] **5.4 Delegation limits** (decision 5). `delegated` per membership;
   with two or more delegated memberships, remote admins get model downloads

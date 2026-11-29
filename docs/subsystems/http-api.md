@@ -914,6 +914,12 @@ own slice it replaces releases while remote memberships' slices are loaded
 (`409 remote_slices_in_the_way`, `slices: [{network_id, model, start_layer,
 end_layer}]`); nothing unloads by itself. `POST /api/ui/memberships/{id}/unload`
 (LocalOnly) unloads that membership's slice; the membership stays.
+A download a membership's admin starts is tagged with that network
+(`networks/<id>/files.json`, `memberships::tag_file_in`) and refused past its
+`quotas.disk_bytes` (`409 membership_quota_exceeded`; files no longer on disk
+do not count). `POST /api/ui/models/delete` from that network deletes only
+its own files (`403 not_owned`); this machine's operator gets a
+`membership_file` warning for one. Leaving drops the tags, never the files.
 
 **A membership's Chat** (plan task 4.5). `GET /api/ui/network-chat`,
 `POST /api/ui/network-chat` and `GET /api/ui/network-chat/file/:id` take an

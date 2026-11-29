@@ -1032,6 +1032,34 @@ pub(super) async fn delete_model(
         .unwrap_or(0);
     let mut warnings = Vec::new();
 
+    // Files a remote membership brought (plan task 5.3): that network's
+    // admins delete only their own; this machine's operator is warned.
+    let root = crate::config::project_root();
+    let target_text = path.to_string_lossy().to_string();
+    let serving = state.auth.read().await.serving_network.clone();
+    let members: Vec<crate::memberships::NetworkId> = match crate::registry::get() {
+        Some(registry) => registry.remote_ids(),
+        None => Vec::new(),
+    };
+    let owner = crate::memberships::owner_of_in(&root, &members, &target_text);
+    if let Some(network) = &serving {
+        if owner.as_ref() != Some(network) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "reason": "not_owned",
+                    "error": "this network may delete only the files it brought to this machine",
+                })),
+            )
+                .into_response();
+        }
+    } else if let Some(network) = &owner {
+        warnings.push(json!({
+            "kind": "membership_file",
+            "message": format!("this file belongs to network {}, which may still use it", network.short()),
+        }));
+    }
+
     // Serving now: deleting the model, one of its multipart files or one of
     // its active sidecars must never be silent.
     if let Some(cfg) = state.runtime.config().await {
@@ -1088,6 +1116,9 @@ pub(super) async fn delete_model(
             Json(json!({ "error": format!("could not delete: {e}") })),
         )
             .into_response();
+    }
+    if let Some(network) = &owner {
+        let _ = crate::memberships::untag_file_in(&root, network, &target_text);
     }
     info!("🗑️  deleted from disk: {}", path.display());
     Json(json!({ "deleted": true, "path": target, "freed_bytes": size })).into_response()
