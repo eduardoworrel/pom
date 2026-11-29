@@ -5,8 +5,9 @@
  * - questions (`notification.confirm`): wait for Accept or Refuse, like a
  *   transfer offer, and the answer returns to the plugin's window. They live only
  *   in this tab, because this is where the plugin waits for the answer;
- * - notices (`notification.notify`, local or received from the network): just a
- *   message, without buttons. They enter as unread and become read when the person
+ * - notices (`notification.notify`, local or received from the network): a
+ *   message; one a plugin's own process raised may carry confirmation buttons
+ *   (`notify.actions`), answered through `POST /api/ui/notifications/:id/answer`. They enter as unread and become read when the person
  *   opens the bell. The read ids stay in `localStorage`, so a network notice
  *   that remains in the node's snapshot does not come back as new after a reload.
  */
@@ -32,6 +33,12 @@ export interface PluginNotice {
   source: "local" | "network";
   senderNodeId?: string;
   read: boolean;
+  /** Confirmation buttons a plugin's own process asked for (`notify.actions`). */
+  actions?: { id: string; label: string }[];
+  /** When an unanswered confirmation expires (ISO 8601). */
+  expiresAt?: string;
+  /** The action that closed the confirmation, `expired` included. */
+  answered?: string;
 }
 
 type Entry = PendingPluginConfirm & { resolve: (action: "accepted" | "cancelled") => void };
@@ -112,6 +119,13 @@ export function markPluginNoticesRead() {
   if (unread.length === 0) return;
   rememberRead(unread.map((notice) => notice.id));
   notices = notices.map((notice) => (notice.read ? notice : { ...notice, read: true }));
+  emit();
+}
+
+/** Records how a confirmation notice closed: its buttons go away. */
+export function markPluginNoticeAnswered(id: string, action: string) {
+  if (!notices.some((item) => item.id === id && item.answered !== action)) return;
+  notices = notices.map((item) => (item.id === id ? { ...item, answered: action } : item));
   emit();
 }
 

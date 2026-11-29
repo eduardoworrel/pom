@@ -33,6 +33,10 @@ pub(super) fn routes() -> Router<GatewayState> {
             get(crate::plugins::list_plugin_events),
         )
         .route(
+            "/api/ui/notifications/:id/answer",
+            post(crate::plugins::answer_plugin_notice),
+        )
+        .route(
             "/api/ui/plugins/:code/assets/*path",
             get(crate::plugin_ui::plugin_asset),
         )

@@ -2519,7 +2519,9 @@ notifications.offerFailed,The offer could not be answered,A oferta não pôde se
 notifications.offerRejected,Offer rejected,Oferta recusada
 notifications.offerTitle,{host} wants to send this · {size},{host} quer enviar isto · {size}
 notifications.pluginConfirmDetail,Asked by {plugin}. Your answer goes back to the plugin.,Pedido de {plugin}. Sua resposta volta para o plugin.
+notifications.pluginNoticeAnswered,Answered: {action},Respondido: {action}
 notifications.pluginNoticeDismiss,Remove notice,Remover aviso
+notifications.pluginNoticeExpired,No longer takes an answer,Não aceita mais resposta
 notifications.pluginNoticeLocal,This interface,Nesta interface
 notifications.pluginNoticeNetwork,From the network,Da rede
 notifications.pluginNoticeNew,New,Nova

@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, RwLock as StdRwLock};
+use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use tokio::sync::{Mutex, RwLock};
 
 /// The Request Statistics/Logs plugin. It is named because `crate::reqlog`,
@@ -3340,8 +3340,52 @@ pub(crate) struct PluginManager {
     github_client: crate::plugin_github::GithubReleaseClient,
     github_repositories: StdRwLock<HashMap<String, crate::plugin_github::GithubRepository>>,
     github_repositories_lock: Mutex<()>,
-    events: PluginEventHub,
+    events: Arc<PluginEventHub>,
     tools_changed: tokio::sync::broadcast::Sender<()>,
+    /// Plugin notices that carry confirmation buttons and await an answer.
+    confirms: Arc<StdMutex<HashMap<String, PendingConfirm>>>,
+}
+
+/// A button on a plugin notice (`notify.actions`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct NoticeAction {
+    pub id: String,
+    pub label: String,
+}
+
+/// A plugin notice with buttons the operator has not answered yet.
+#[derive(Debug, Clone)]
+struct PendingConfirm {
+    plugin: String,
+    actions: Vec<String>,
+}
+
+/// How long a confirmation waits when the plugin names no expiry.
+pub(crate) const DEFAULT_CONFIRM_EXPIRY_S: u64 = 900;
+/// The longest expiry a plugin may ask for (a day).
+const MAX_CONFIRM_EXPIRY_S: u64 = 86_400;
+const MAX_NOTICE_ACTIONS: usize = 3;
+const MAX_ACTION_LABEL_CHARS: usize = 40;
+
+/// `^[a-z][a-z0-9_]{0,31}$`; `expired` is reserved for the node.
+fn valid_action_id(value: &str) -> bool {
+    value.len() <= 32
+        && value.bytes().next().is_some_and(|byte| byte.is_ascii_lowercase())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        && value != "expired"
+}
+
+/// Why answering a confirmation failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoticeAnswerError {
+    /// No notice with buttons by that id was ever raised here.
+    NotFound,
+    /// Answered already, or expired.
+    Closed,
+    /// Not one of the notice's buttons.
+    InvalidAction,
 }
 
 /// The largest `payload` of a plugin-to-plugin message.
@@ -3467,35 +3511,115 @@ impl PluginManager {
     /// A notice a plugin's own process raises (`POST /api/plugin-host/notify`):
     /// the interface shows it like the screen's `notification.notify` with
     /// `scope: "local"`, in the bell and as a toast. Answers the notice id.
-    pub(crate) fn plugin_notice(
+    ///
+    /// With `actions` (1 to 3) the bell
+    /// shows them, the first answer ([`Self::answer_notice`]) wins and reaches
+    /// the plugin as the native event `notification.answer {notice_id, action,
+    /// by}`; after `expires_in_s` without an answer it gets `action: "expired"`.
+    /// Without actions it is a plain notice.
+    pub(crate) fn plugin_confirm(
         &self,
         from: &str,
         title: &str,
         body: Option<&str>,
         level: &str,
+        actions: &[NoticeAction],
+        expires_in_s: u64,
     ) -> Result<String, PluginMessageError> {
         let title = title.trim();
+        let mut seen = HashSet::new();
         if title.is_empty()
             || title.len() > MAX_NOTICE_TITLE_BYTES
             || body.is_some_and(|body| body.len() > MAX_NOTICE_BODY_BYTES)
             || !matches!(level, "info" | "success" | "warning" | "error")
+            || actions.len() > MAX_NOTICE_ACTIONS
+            || !(1..=MAX_CONFIRM_EXPIRY_S).contains(&expires_in_s)
+            || actions.iter().any(|action| {
+                !valid_action_id(&action.id)
+                    || !seen.insert(action.id.as_str())
+                    || action.label.trim().is_empty()
+                    || action.label.chars().count() > MAX_ACTION_LABEL_CHARS
+            })
         {
             return Err(PluginMessageError::Invalid);
         }
         let id = uuid::Uuid::new_v4().simple().to_string();
-        self.events.push(plugin_event_envelope(
-            "plugin.notice",
-            from,
-            serde_json::json!({
-                "message_id": id,
-                "plugin_code": from,
-                "title": title,
-                "body": body.unwrap_or_default(),
-                "level": level,
-                "sent_at": chrono::Utc::now().to_rfc3339(),
-            }),
-        ));
+        let mut payload = serde_json::json!({
+            "message_id": id,
+            "plugin_code": from,
+            "title": title,
+            "body": body.unwrap_or_default(),
+            "level": level,
+            "sent_at": chrono::Utc::now().to_rfc3339(),
+        });
+        if !actions.is_empty() {
+            let expires_at =
+                chrono::Utc::now() + chrono::Duration::seconds(expires_in_s as i64);
+            payload["actions"] = serde_json::json!(actions);
+            payload["expires_at"] = serde_json::json!(expires_at.to_rfc3339());
+            self.confirms
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(
+                    id.clone(),
+                    PendingConfirm {
+                        plugin: from.to_owned(),
+                        actions: actions.iter().map(|action| action.id.clone()).collect(),
+                    },
+                );
+            let confirms = self.confirms.clone();
+            let events = self.events.clone();
+            let runtime = self.runtime_for(from);
+            let notice_id = id.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(expires_in_s)).await;
+                let _ = close_confirm(
+                    &confirms,
+                    &events,
+                    runtime,
+                    &notice_id,
+                    "expired",
+                    serde_json::Value::Null,
+                )
+                .await;
+            });
+        }
+        self.events
+            .push(plugin_event_envelope("plugin.notice", from, payload));
         Ok(id)
+    }
+
+    /// The operator's answer to a plugin notice with buttons
+    /// (`POST /api/ui/notifications/:id/answer`). Only the first answer counts.
+    pub(crate) async fn answer_notice(
+        &self,
+        notice_id: &str,
+        action: &str,
+        by: &str,
+    ) -> Result<(), NoticeAnswerError> {
+        let plugin = {
+            let confirms = self
+                .confirms
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let pending = confirms.get(notice_id).ok_or(NoticeAnswerError::NotFound)?;
+            if pending.actions.is_empty() {
+                return Err(NoticeAnswerError::Closed);
+            }
+            if !pending.actions.iter().any(|known| known == action) {
+                return Err(NoticeAnswerError::InvalidAction);
+            }
+            pending.plugin.clone()
+        };
+        close_confirm(
+            &self.confirms,
+            &self.events,
+            self.runtime_for(&plugin),
+            notice_id,
+            action,
+            serde_json::json!(by),
+        )
+        .await
     }
 
     /// Events with a sequence greater than `after`. Without `after`, only the
@@ -3572,8 +3696,9 @@ impl PluginManager {
             github_client,
             github_repositories: StdRwLock::new(github_repositories),
             github_repositories_lock: Mutex::new(()),
-            events: PluginEventHub::default(),
+            events: Arc::default(),
             tools_changed: tokio::sync::broadcast::channel(16).0,
+            confirms: Arc::default(),
         });
         for runtime in manager.runtime_values() {
             let _ = runtime.tools_changed.set(manager.tools_changed.clone());
@@ -4767,6 +4892,32 @@ pub(crate) async fn list_plugin_events(
     .into_response()
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct NoticeAnswerBody {
+    pub action: String,
+}
+
+/// `POST /api/ui/notifications/:id/answer {action}`: the operator presses a
+/// button of a plugin notice in the bell. Only the first answer counts (`409`
+/// after it, or once the notice expired); the plugin gets
+/// `notification.answer {notice_id, action, by: "operator"}`.
+pub(crate) async fn answer_plugin_notice(
+    _auth: crate::auth::ConnectionAuth,
+    axum::extract::State(state): axum::extract::State<crate::gateway::GatewayState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    axum::Json(body): axum::Json<NoticeAnswerBody>,
+) -> axum::response::Response {
+    let refuse = |status: StatusCode, error: &str| {
+        (status, axum::Json(serde_json::json!({ "error": error }))).into_response()
+    };
+    match state.plugins.answer_notice(&id, &body.action, "operator").await {
+        Ok(()) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(NoticeAnswerError::NotFound) => refuse(StatusCode::NOT_FOUND, "no such notice"),
+        Err(NoticeAnswerError::Closed) => refuse(StatusCode::CONFLICT, "already_answered"),
+        Err(NoticeAnswerError::InvalidAction) => refuse(StatusCode::BAD_REQUEST, "invalid action"),
+    }
+}
+
 /// Plugins every node keeps installed and up to date by itself, in the background:
 /// a new installation has no plugin, and searching and downloading models is the
 /// Hugging Face plugin's screen. `(plugin_code, public GitHub repository)`.
@@ -5028,6 +5179,42 @@ fn merge_preferences(
 /// native `host.event` operation. See `docs/subsystems/plugins-ui.md`, section
 /// "Events and notifications".
 pub(crate) const PLUGIN_EVENTS_PROTOCOL: &str = "pom-plugin-events/v1";
+
+/// Closes a pending confirmation once: marks it answered (its action list
+/// emptied, so a later answer is `Closed`) and delivers `notification.answer`
+/// to the plugin's native backend and its screens.
+async fn close_confirm(
+    confirms: &StdMutex<HashMap<String, PendingConfirm>>,
+    events: &PluginEventHub,
+    runtime: Option<Arc<PluginRuntime>>,
+    notice_id: &str,
+    action: &str,
+    by: serde_json::Value,
+) -> Result<(), NoticeAnswerError> {
+    let plugin = {
+        let mut confirms = confirms
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pending = confirms
+            .get_mut(notice_id)
+            .ok_or(NoticeAnswerError::NotFound)?;
+        if pending.actions.is_empty() {
+            return Err(NoticeAnswerError::Closed);
+        }
+        pending.actions.clear();
+        pending.plugin.clone()
+    };
+    let envelope = plugin_event_envelope(
+        "notification.answer",
+        &plugin,
+        serde_json::json!({ "notice_id": notice_id, "action": action, "by": by }),
+    );
+    events.push(envelope.clone());
+    if let Some(runtime) = runtime {
+        runtime.send_host_event(envelope).await;
+    }
+    Ok(())
+}
 
 pub(crate) fn plugin_event_envelope(
     event_type: &str,

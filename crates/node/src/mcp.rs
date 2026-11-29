@@ -83,9 +83,9 @@ impl McpSessions {
 
     /// Sends a plugin's event to every session that has the plugin open, as an
     /// MCP `notifications/message` (`logger` = the plugin code, `data` =
-    /// `{type, payload}`). A send that fails or lags is dropped.
-    // Used by the plugin event bridge (Task 4 of the plugin tools plan).
-    #[allow(deprecated, dead_code)]
+    /// `{plugin, type, payload}`). A send that fails or lags is dropped.
+    /// Raised by `POST /api/plugin-host/event`.
+    #[allow(deprecated)]
     pub(crate) fn publish(&self, plugin: &str, kind: &str, payload: Value) {
         for session in self.live() {
             if !session.is_open(plugin) {
@@ -96,7 +96,7 @@ impl McpSessions {
             };
             let message = LoggingMessageNotificationParam::new(
                 LoggingLevel::Info,
-                json!({ "type": kind, "payload": payload.clone() }),
+                json!({ "plugin": plugin, "type": kind, "payload": payload.clone() }),
             )
             .with_logger(plugin);
             tokio::spawn(async move {

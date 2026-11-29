@@ -56,6 +56,7 @@ import { Badge, Button, Empty, Progress } from "./ui";
 import {
   answerPendingPluginConfirm,
   dismissPluginNotice,
+  markPluginNoticeAnswered,
   markPluginNoticesRead,
   usePendingPluginConfirms,
   usePluginNotices,
@@ -158,6 +159,28 @@ function isAuthorityOffer(offer: NetworkOffer): offer is AuthorityOffer {
 
 function isSliceOffer(offer: NetworkOffer): offer is TransferOffer {
   return !offer.kind || offer.kind === "slice";
+}
+
+/** Whether a confirmation notice still takes an answer. */
+function noticeOpen(notice: PluginNotice): boolean {
+  if (notice.answered) return false;
+  return !notice.expiresAt || Date.parse(notice.expiresAt) > Date.now();
+}
+
+/**
+ * Answers a confirmation notice (`POST /api/ui/notifications/:id/answer`).
+ * The first answer wins: a `409` means another tab answered or it expired.
+ */
+async function answerNotice(id: string, action: string) {
+  try {
+    await api.post(`/api/ui/notifications/${encodeURIComponent(id)}/answer`, { action });
+    markPluginNoticeAnswered(id, action);
+  } catch (error) {
+    const status = (error as { status?: unknown } | null)?.status;
+    if (status === 409 || status === 404) {
+      markPluginNoticeAnswered(id, "expired");
+    }
+  }
 }
 
 function noticeIcon(notice: PluginNotice) {
@@ -429,6 +452,25 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
                   detail={notice.body || undefined}
                   footer={
                     <>
+                      {notice.actions && noticeOpen(notice) && notice.actions.map((action, index) => (
+                        <Button
+                          key={action.id}
+                          size="sm"
+                          variant={index === 0 ? "primary" : "ghost"}
+                          onClick={() => void answerNotice(notice.id, action.id)}
+                        >
+                          {action.label}
+                        </Button>
+                      ))}
+                      {notice.actions && !noticeOpen(notice) && (
+                        <span className="text-xs text-muted">
+                          {notice.answered && notice.answered !== "expired"
+                            ? t("notifications.pluginNoticeAnswered", {
+                              action: notice.actions.find((action) => action.id === notice.answered)?.label ?? notice.answered,
+                            })
+                            : t("notifications.pluginNoticeExpired")}
+                        </span>
+                      )}
                       {freshNotices.has(notice.id) && <Badge tone="iris">{t("notifications.pluginNoticeNew")}</Badge>}
                       <span className="font-mono text-[0.7rem] text-faint">
                         {t(notice.source === "network" ? "notifications.pluginNoticeNetwork" : "notifications.pluginNoticeLocal")} · {since(notice.createdAt)}

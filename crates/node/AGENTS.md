@@ -414,9 +414,17 @@ from `spawn_installed_watcher` (a 5 s diff of `installed_summaries`, so every
 install path is covered), and `plugin_host_api::plugins` serves the same summary
 to plugins at `GET /api/plugin-host/plugins`. `PluginManager::send_plugin_message`
 (`POST /api/plugin-host/message`) delivers `plugin.message` to one running
-target only, natively and in the queue with that `target`; `plugin_notice`
+target only, natively and in the queue with that `target`; `plugin_confirm`
 (`POST /api/plugin-host/notify`) queues a `plugin.notice` the interface shows
-in the bell. `plugin_host_api::routes` is every `host_api` route; on Unix
+in the bell, with optional confirmation buttons (`actions`,
+`expires_in_s`) kept in `PluginManager.confirms` until the first
+`answer_notice` (`POST /api/ui/notifications/:id/answer`,
+`plugins::answer_plugin_notice`) or the expiry task delivers
+`notification.answer` to the plugin. `POST /api/plugin-host/event` forwards a
+plugin's event to its open MCP sessions (`McpSessions::publish`) and, with
+`notify`, raises the notice too; `POST /api/plugin-host/tools/call` calls
+another plugin's tool through `plugin_tools::call` with `caller_plugin` set
+(its own tools are 409). `plugin_host_api::routes` is every `host_api` route; on Unix
 `main` also serves it on `<project root>/.pom-host-api.sock` (0600,
 `spawn_unix_server`), named to plugins as `host_api.socket_path`. Each install state keeps the release's `sandbox` declaration
 (`PluginStatus.sandbox`, the running artifact's: a development build wins);

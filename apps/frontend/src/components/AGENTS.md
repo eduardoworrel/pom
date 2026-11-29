@@ -550,7 +550,12 @@ Per-file list:
   into each of `POM_PHRASES` and closes back, and the `.pom-login-link`
   nodes; styles `.pom-chat-hero*` in `index.css`. Under reduced motion it
   holds PIECE OF MIND open.
-- `Notifications.tsx` - The activity bell: carries the default-password
+- `Notifications.tsx` - The activity bell: a plugin notice with
+  confirmation buttons (`notify.actions` from a plugin's own process) shows
+  them until answered (`POST /api/ui/notifications/:id/answer`; a 409 means
+  another tab answered or it expired) or expired, then "Answered: <label>" or
+  "No longer takes an answer" (`PluginBridge` marks the notice answered when
+  the node's `notification.answer` arrives). It also carries the default-password
   notice (once per start of the node, `lib/defaultPasswordNotice.ts`; it
   replaced the fixed `DefaultPasswordNotice` banner), counts running slicing jobs
   (`useJobs`), transfers worth notifying (`useTransfers` +

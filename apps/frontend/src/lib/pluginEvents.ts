@@ -39,6 +39,8 @@ export type PluginEventType =
   | "model.stopped"
   /** A message from another plugin of this machine (`POST /api/plugin-host/message`), to the target only. */
   | "plugin.message"
+  /** The operator answered (or let expire) a plugin notice with buttons, to that plugin only. */
+  | "notification.answer"
   /** The person clicked "Try again" on the plugin's loader error (`lib/pluginLoader.ts`). */
   | "loader.retry";
 
@@ -49,6 +51,7 @@ const NODE_EVENT_TYPES: readonly PluginEventType[] = [
   "model.serving",
   "model.stopped",
   "plugin.message",
+  "notification.answer",
 ];
 
 export interface PluginEvent<P = Record<string, unknown>> {
@@ -150,6 +153,10 @@ export interface NodeNotice {
   body?: string;
   level: "info" | "success" | "warning" | "error";
   createdAt: string;
+  /** Confirmation buttons (`notify.actions`), answered from the bell. */
+  actions?: { id: string; label: string }[];
+  /** When an unanswered confirmation expires (ISO 8601). */
+  expiresAt?: string;
 }
 
 /**
@@ -173,7 +180,32 @@ export function readNodeNotice(value: unknown): NodeNotice | null | undefined {
     body: typeof payload.body === "string" && payload.body ? payload.body : undefined,
     level: levels.find((level) => level === payload.level) ?? "info",
     createdAt: typeof payload.sent_at === "string" ? payload.sent_at : new Date().toISOString(),
+    ...readNoticeActions(payload),
   };
+}
+
+function readNoticeActions(payload: Record<string, unknown>): Pick<NodeNotice, "actions" | "expiresAt"> {
+  if (!Array.isArray(payload.actions)) return {};
+  const actions = payload.actions.filter(
+    (action): action is { id: string; label: string } =>
+      typeof action === "object" && action !== null
+      && typeof (action as { id?: unknown }).id === "string"
+      && typeof (action as { label?: unknown }).label === "string",
+  ).map(({ id, label }) => ({ id, label }));
+  if (actions.length === 0) return {};
+  return {
+    actions,
+    expiresAt: typeof payload.expires_at === "string" ? payload.expires_at : undefined,
+  };
+}
+
+/** A `notification.answer` the node published: which notice closed and how. */
+export function readNoticeAnswer(value: unknown): { noticeId: string; action: string } | undefined {
+  const event = value as { type?: unknown; payload?: unknown } | null;
+  if (typeof event !== "object" || event === null || event.type !== "notification.answer") return undefined;
+  const payload = event.payload as { notice_id?: unknown; action?: unknown } | null;
+  if (typeof payload?.notice_id !== "string" || typeof payload.action !== "string") return undefined;
+  return { noticeId: payload.notice_id, action: payload.action };
 }
 
 /**

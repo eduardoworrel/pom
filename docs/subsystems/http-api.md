@@ -1149,8 +1149,11 @@ code, summary, tool count), `pom.open_plugin {code}` and
 on the `initialize` request opens those plugins, and calling a closed plugin's
 tool opens it. A tool's failure, or the node's (no such tool, plugin not
 running, timeout), is a result with `isError: true` and the reason as text. A
-plugin's events reach the sessions that have it open as
-`notifications/message`. Code: `crates/node/src/mcp.rs`.
+plugin's events (`POST /api/plugin-host/event`, `plugins-ui.md`) reach the
+sessions that have it open as `notifications/message` with
+`data: {plugin, type, payload}`. `POST /api/ui/notifications/:id/answer
+{action}` (same-origin session) answers a plugin's confirmation notice from
+the bell. Code: `crates/node/src/mcp.rs`.
 
 ### Token budgets, checked before the pipeline
 

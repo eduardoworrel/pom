@@ -14,11 +14,12 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { api, postNetworkChat } from "../lib/api";
-import { addPendingPluginConfirm, addPluginNotice } from "../lib/pluginInbox";
+import { addPendingPluginConfirm, addPluginNotice, markPluginNoticeAnswered } from "../lib/pluginInbox";
 import {
   forwardNodeEvent,
   installPluginCommandExecutor,
   readNodeNotice,
+  readNoticeAnswer,
   listenForPluginCommands,
   publishPluginEvent,
   type ConfirmRequest,
@@ -169,6 +170,8 @@ export function PluginBridge() {
         if (stopped) return;
         if (Array.isArray(response.events)) {
           for (const item of response.events as Array<{ event?: unknown }>) {
+            const answer = readNoticeAnswer(item.event);
+            if (answer) markPluginNoticeAnswered(answer.noticeId, answer.action);
             if (!showNodeNotice(item.event)) forwardNodeEvent(item.event);
           }
         }
