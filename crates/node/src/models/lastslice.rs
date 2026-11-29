@@ -99,6 +99,26 @@ fn path_for(config_path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// The journal of the slice a remote worker membership runs on this machine
+/// (spec 2026-11-28, section 7). `None` is the own network's journal, the
+/// file earlier releases wrote, so it keeps being read as it was.
+pub fn path_for_membership(
+    config_path: &Path,
+    network: Option<&crate::memberships::NetworkId>,
+) -> PathBuf {
+    let Some(network) = network else {
+        return path_for(config_path);
+    };
+    let safe: String = network
+        .as_str()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let mut s = config_path.as_os_str().to_os_string();
+    s.push(format!(".last-slice.{safe}.json"));
+    PathBuf::from(s)
+}
+
 /// Records the slice, and at which point of its life.
 #[cfg(test)]
 pub fn save(cfg: &NodeConfig, state: SliceState) -> Result<()> {
@@ -244,6 +264,18 @@ fn read_annotation(p: &Path) -> Option<Annotation> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_membership_has_its_own_journal() {
+        let config = Path::new("/h/pom.json");
+        let own = path_for_membership(config, None);
+        assert_eq!(own, path_for(config));
+        let b = path_for_membership(config, Some(&crate::memberships::NetworkId::new("b/1")));
+        let c = path_for_membership(config, Some(&crate::memberships::NetworkId::new("c")));
+        assert_eq!(b, Path::new("/h/pom.json.last-slice.b_1.json"));
+        assert_ne!(b, c);
+        assert_ne!(b, own);
+    }
+
     use super::*;
 
     /// Two nodes on the same machine run with different POM_CONFIG. If the

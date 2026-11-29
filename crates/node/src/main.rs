@@ -988,6 +988,15 @@ async fn async_main(
     } else {
         None
     };
+    // An earlier release kept the own network in standby while the node was
+    // a member elsewhere; this release keeps both live (spec 2026-11-28).
+    if let Some(config) = existing_config.as_mut() {
+        if crate::webui::standby::migrate_into_memberships(config)? {
+            config.save()?;
+            crate::webui::standby::discard();
+            info!("the own network is back from standby; the other network is now a membership");
+        }
+    }
     if let Some(config) = existing_config.as_mut() {
         apply_env_overrides(config, &args);
     }

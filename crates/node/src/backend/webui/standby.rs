@@ -135,6 +135,82 @@ fn restore_primary_at(
     Ok(true)
 }
 
+/// Moves a node saved by an earlier release onto memberships (spec
+/// 2026-11-28, section 9): the network it is a member of now becomes its
+/// first remote membership, and the own network in standby comes back into
+/// the top-level config. Returns `true` when `config` changed; the caller
+/// saves it and only then calls [`discard`], so a crash in between runs the
+/// migration again from the same standby file.
+pub(crate) fn migrate_into_memberships(config: &mut crate::config::Config) -> anyhow::Result<bool> {
+    migrate_into_memberships_at(
+        &standby_path(),
+        &crate::config::admin_trust_path(),
+        &crate::config::project_root(),
+        config,
+    )
+}
+
+fn migrate_into_memberships_at(
+    path: &std::path::Path,
+    trust_path: &std::path::Path,
+    root: &std::path::Path,
+    config: &mut crate::config::Config,
+) -> anyhow::Result<bool> {
+    if !path.exists() {
+        return Ok(false);
+    }
+    let Some(role) = crate::memberships::RemoteRole::from_profile(config.profile) else {
+        // An admin with a standby file is not a member anywhere: an earlier
+        // leave stopped before discarding it. Bring the own network back.
+        return Ok(false);
+    };
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let snapshot: PrimarySnapshot =
+        serde_json::from_str(&text).with_context(|| format!("read {}", path.display()))?;
+    let own_document = crate::admin_trust::parse_transported(&snapshot.trust_document)?;
+    let own_id = crate::memberships::NetworkId::of_document(&own_document);
+
+    // The foreign chain is the one on disk now. A run interrupted after it
+    // moved finds it already in its membership folder.
+    let foreign = if trust_path.exists() {
+        let document = crate::admin_trust::AdminTrust::load_or_empty(trust_path.to_path_buf()).document();
+        let id = crate::memberships::NetworkId::of_document(&document);
+        let target = crate::memberships::membership_dir_in(root, &id).join("trust.json");
+        std::fs::create_dir_all(target.parent().expect("membership dir"))?;
+        crate::admin_trust::AdminTrust::install_document(&target, document)?;
+        std::fs::remove_file(trust_path).with_context(|| format!("remove {}", trust_path.display()))?;
+        Some(id)
+    } else {
+        None
+    };
+    let Some(foreign_id) = foreign.or_else(|| config.memberships.remote.first().map(|m| m.network_id.clone()))
+    else {
+        anyhow::bail!("the network this node is a member of has no trust chain on disk");
+    };
+
+    let membership = crate::memberships::RemoteMembership {
+        network_id: foreign_id.clone(),
+        display_name: config.network.public_name.clone(),
+        role,
+        connection_key: config.connection_key.clone(),
+        network: config.network.clone(),
+        bootstrap_nodes: config.bootstrap_nodes.clone(),
+        relay_peers: config.relay_peers.clone(),
+        delegated: config.admin_delegated,
+        quotas: Default::default(),
+        joined_at: chrono::Utc::now().timestamp(),
+    };
+    if config.memberships.get(&foreign_id).is_none() {
+        config
+            .memberships
+            .insert(&own_id, membership)
+            .map_err(|refusal| anyhow::anyhow!("{refusal}"))?;
+    }
+    config.admin_delegated = false;
+    restore_primary_at(path, trust_path, config)?;
+    Ok(true)
+}
+
 /// The trust chain of the node's own network while it is in standby (the
 /// node visits another network). Visitor charging names the visitor's home
 /// network from it (`crate::home_statement`).
@@ -224,6 +300,45 @@ mod tests {
         assert!(!leaving.setup_pending);
         let restored = crate::admin_trust::AdminTrust::load_or_empty(trust_path.clone());
         assert_eq!(restored.document().primary.pubkey, own_pubkey);
+
+        // A member saved by the earlier release moves onto memberships.
+        let mut member = config(serde_json::json!({
+            "profile": "visitor",
+            "connection_key": "chave-alheia",
+            "network": { "public_name": "Rede Alheia" },
+        }));
+        let foreign_key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        let foreign_node = crate::identity::NodeId::from_pubkey(&foreign_key.verifying_key()).0;
+        let foreign_principal = crate::admin_trust::AuthorityPrincipal::from_signing_key(
+            foreign_node,
+            crate::p2p::secret_key(&foreign_key).public().to_string(),
+            &foreign_key,
+        );
+        let migrate_trust = dir.join("migrate-trust.json");
+        let foreign_trust = crate::admin_trust::AdminTrust::bootstrap_primary(
+            &migrate_trust,
+            "rede-alheia",
+            foreign_principal,
+            &foreign_key,
+        )
+        .unwrap();
+        let foreign_id = crate::memberships::NetworkId::of_document(&foreign_trust.document());
+        let migrate_standby = dir.join("migrate-standby.json");
+        assert!(save_primary_at(&migrate_standby, &own, &document, &own_pubkey).unwrap());
+        assert!(migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut member).unwrap());
+        assert_eq!(member.profile, crate::profile::NodeProfile::Admin);
+        assert_eq!(member.connection_key, "chave-da-minha-rede");
+        let remote = member.memberships.get(&foreign_id).expect("membership");
+        assert_eq!(remote.role, crate::memberships::RemoteRole::Visitor);
+        assert_eq!(remote.connection_key, "chave-alheia");
+        assert_eq!(remote.display_name, "Rede Alheia");
+        let moved = crate::memberships::membership_dir_in(&dir, &foreign_id).join("trust.json");
+        assert!(moved.exists());
+        let own_back = crate::admin_trust::AdminTrust::load_or_empty(migrate_trust.clone());
+        assert_eq!(own_back.document().primary.pubkey, own_pubkey);
+        // An admin is not a member anywhere: nothing to migrate.
+        let mut admin = config(serde_json::json!({ "profile": "admin" }));
+        assert!(!migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut admin).unwrap());
 
         // With nothing in standby there is nothing to restore.
         let mut never = config(serde_json::json!({ "profile": "worker" }));
