@@ -877,8 +877,17 @@ membership; a bare id the own network does not serve goes to the one
 membership whose live peers offer it. Refusals carry `error.code`:
 `ambiguous_model` (400, `error.choices` lists each `<model>@<network>`),
 `ambiguous_network` (400), `unknown_network` (400), `model_not_found` (404,
-also for a model the named network does not serve). A remote target answers
-`503 network_not_routed` until routing to memberships lands (plan task 4.3).
+also for a model the named network does not serve). A remote target is
+delegated by `delegation::member_layer` (`delegate_to_membership`): the
+model id without its suffix, `x_pom.network` dropped, goes to an admin entry
+node of that network (`membership_entry_nodes`: its own chain, its own
+peers) as `POST /v1/gateway/delegate`, signed by this node with that
+network's key and network header, with this node's home statement; the
+answer streams back unchanged. A worker membership delegates the same way:
+this node plans nothing for another network. `503 network_unreachable`
+when that network's context is not running, `503 no_entry_node` when no
+entry node of it is in sight or answers. A request already delegated to this
+node never goes on to a membership.
 A node with no membership resolves exactly as before.
 
 `GET /v1/models` lists the own models as before, then each remote

@@ -182,9 +182,12 @@ in `docs/subsystems/build-and-run.md`).
   the out-of-credit status, which need that network's payment settings and
   capabilities over the wire (with 4.3 / 4.5).
 
-- [ ] **4.3 Routing to a remote membership.** `delegation.rs::delegate_route`
+- [x] **4.3 Routing to a remote membership.** `delegation.rs::delegate_route`
   (381) and `entry_nodes` (131) take the target membership; visitor and
   worker memberships delegate to that network's entry nodes. Test.
+  Done in `member_layer` (`delegate_to_membership`, `membership_entry_nodes`,
+  `admin::post_internal_json_in`). Spend recording per network (`tap_payment`)
+  is left for 4.5.
 
 - [ ] **4.4 No transitive access** (decision 6). A request that arrived by
   delegation (a peer caller, not a local API key or the local UI) may only

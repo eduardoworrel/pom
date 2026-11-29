@@ -741,6 +741,9 @@ boundary.
   `gateway::generation::MeterCollect`. Spec
   `docs/superpowers/specs/2026-11-08-gpu-work-metering-design.md`.
 - `delegation.rs` - the member gateway and the payment gate for visitors
+  (and, on a node with remote memberships, `delegate_to_membership`: a model
+  `pick_network` places in a membership goes to that network's admin entry
+  nodes with its key and network header, whatever this node's own role)
   (`POST /v1/gateway/delegate`, `member_layer`): every member that is not an
   admin delegates - the one shape the product has, since decision 5 of
   2026-11-15 deleted the access-mode knobs: a visitor always (phase A), a

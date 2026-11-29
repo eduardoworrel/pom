@@ -1395,7 +1395,7 @@ fn network_hint_of(x_pom: &Option<serde_json::Value>) -> Option<&str> {
 }
 
 /// [`pick_network`] over this node's live state.
-async fn resolve_target(
+pub(crate) async fn resolve_target(
     state: &GatewayState,
     requested: &str,
     hint: Option<&str>,
