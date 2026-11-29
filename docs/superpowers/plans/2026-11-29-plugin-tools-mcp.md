@@ -1,0 +1,145 @@
+# Plugin tools over MCP Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Plugins declare tools in their release manifest; the node serves them over MCP at `/mcp` with a per-session "open plugin" filter, forwards calls to the plugin and fans out plugin events; the POM Chat and the harness plugin are the first client and the first provider.
+
+**Architecture:** A `tools` section joins `PluginSandbox`'s neighbours in the manifest types (`crates/enterprise-protocol`), is persisted with the plugin state and feeds a registry (`crates/node/src/plugin_tools.rs`). `crates/node/src/mcp.rs` is a hand-written MCP streamable-HTTP server (JSON-RPC on POST, SSE on GET) authenticated by `crate::auth::ApiKeyAuth`; a call becomes `rpc.tools.call` through `PluginManager::query_audit`, the path `plugin_ui::plugin_rpc` already uses.
+
+**Tech Stack:** Rust (axum, serde_json, tokio broadcast), React/TypeScript (the Chat), Node.js (the harness launcher).
+
+**Spec:** `docs/superpowers/specs/2026-11-29-plugin-tools-mcp-design.md`
+
+## Global Constraints
+
+- MCP protocol version `2025-06-18`, streamable HTTP, session header `Mcp-Session-Id`. No new MCP crate: hand-written JSON-RPC (my call, keeps the dependency set and the surface small).
+- Exposed tool name: `<plugin_code>.<name>`; local names match `^[a-z][a-z0-9_]{0,47}$`.
+- Built-in tools: `pom.plugins`, `pom.open_plugin {code}`, `pom.close_plugin {code}`.
+- `/mcp?plugins=a,b` opens those plugins at `initialize`; calling a closed plugin's tool opens it.
+- Call timeout 120 s, result at most 1 MiB, event payload at most 64 KiB.
+- Docs in English, no em dashes, no machine names; never run prettier.
+- Breaking change: a plugin release with `tools` needs the POM that ships this; written in the release notes.
+
+## Review Focus
+
+- A plugin stops or is updated while a session has it open: its tools disappear and the session gets `tools/list_changed`; a call answers an MCP error, never hangs.
+- Two plugins declaring the same local name: names stay distinct through the `<code>.` prefix.
+- A tool's reply that is not valid MCP content (plain JSON object): wrapped as one text block, not dropped.
+- A client that never opens the SSE stream: calls still work; events are dropped for it without growing memory.
+- An invalid manifest `tools` section (bad name, missing schema): the install is refused with a named reason, like a bad `sandbox`.
+
+---
+
+### Task 1: The manifest `tools` section
+
+**Files:**
+- Create: `crates/enterprise-protocol/src/tools.rs`
+- Modify: `crates/enterprise-protocol/src/lib.rs` (module + re-export), `crates/node/src/plugins.rs:810-850` (beside `sandbox`), `crates/node/src/plugin_github.rs:39,103`, `crates/node/src/plugin_dev.rs:131,151`
+
+**Interfaces:**
+- Produces: `pub struct PluginTools { pub summary: String, pub list: Vec<PluginTool> }`, `pub struct PluginTool { pub name: String, pub description: String, pub input_schema: serde_json::Value, #[serde(default)] pub destructive: bool }`, `impl PluginTools { pub fn validate(&self) -> Result<(), String> }`; field `tools: Option<PluginTools>` on every struct that carries `sandbox`, persisted in the plugin state.
+
+- [ ] **Step 1: Failing tests** in `tools.rs`: `a_valid_section_parses_and_validates`; `validate` refuses a name `Bad-Name` (`"invalid tool name: Bad-Name"`), a duplicate name, a `summary` over 200 chars, a non-object `input_schema`, more than 16 tools. In `plugins.rs` tests: `the_tools_section_is_kept_with_the_installed_state` (install from a manifest with `tools`, reload state, section equal).
+- [ ] **Step 2: Run** `cargo test -p enterprise-protocol tools` - FAIL (module missing).
+- [ ] **Step 3: Implement** the types and `validate`; thread `tools` exactly where `sandbox` flows (release manifest, GitHub manifest, dev rebuild reading `manifest.json`/`release/manifest.json`/`ui/manifest.json`); install refuses a section that fails `validate`.
+- [ ] **Step 4: Run** `cargo test -p enterprise-protocol && cargo test -p node plugins::` - PASS.
+- [ ] **Step 5: Commit** `plugins: tools section in the release manifest`.
+
+### Task 2: Tool registry and call forwarding
+
+**Files:**
+- Create: `crates/node/src/plugin_tools.rs`
+- Modify: `crates/node/src/main.rs` or `lib.rs` (module), `crates/node/src/plugins.rs` (accessor + change notification)
+
+**Interfaces:**
+- Consumes: `PluginTools` (Task 1), `PluginManager::query_audit(code, op, query) -> Option<Value>`.
+- Produces:
+  - `pub(crate) struct ToolGroup { pub code: String, pub summary: String, pub tools: Vec<PluginTool> }`
+  - `pub(crate) async fn groups(plugins: &PluginManager) -> Vec<ToolGroup>` (active plugins only, sorted by code)
+  - `pub(crate) async fn call(state: &GatewayState, full_name: &str, arguments: Value, caller: Caller) -> Result<Vec<Value>, ToolError>` where `Caller { profile: String, plugin: Option<String> }` and `ToolError { NotFound, NotRunning, Timeout, Failed(String) }`
+  - `PluginManager::tools_changed() -> tokio::sync::broadcast::Receiver<()>` fired on activate/deactivate/update/host exit.
+
+- [ ] **Step 1: Failing tests** (fake plugin via the existing test fixture in `plugins.rs` tests): `only_active_plugins_offer_tools`; `a_call_reaches_rpc_tools_call_with_name_and_arguments` (assert query `{"params":{"name":"send_message","arguments":{..}},"profile":..}` on `rpc.tools.call`); `a_plain_json_reply_becomes_one_text_block`; `a_reply_over_1_mib_is_an_error`; `an_unknown_tool_is_not_found`; `deactivating_fires_tools_changed`.
+- [ ] **Step 2: Run** `cargo test -p node plugin_tools` - FAIL.
+- [ ] **Step 3: Implement**; reply `{content:[..], is_error?}` passes through, anything else is serialized into `[{type:"text",text}]`; `tokio::time::timeout(120 s)`.
+- [ ] **Step 4: Run** - PASS.
+- [ ] **Step 5: Commit** `node: plugin tool registry and rpc.tools.call forwarding`.
+
+### Task 3: The `/mcp` server with the open-plugin filter
+
+**Files:**
+- Create: `crates/node/src/mcp.rs`
+- Modify: gateway router (where `chat_tools::routes()` is merged)
+
+**Interfaces:**
+- Consumes: Task 2.
+- Produces: `pub(crate) fn routes() -> axum::Router<GatewayState>` with `POST /mcp`, `GET /mcp` (SSE), `DELETE /mcp`; `pub(crate) struct McpSessions` in `GatewayState` with `fn publish(&self, plugin: &str, kind: &str, payload: Value)` (used by Task 4).
+
+- [ ] **Step 1: Failing tests** with `gateway::testkit` and a minted API key:
+  - `initialize_returns_a_session_and_the_protocol_version` (`Mcp-Session-Id` header, `protocolVersion == "2025-06-18"`, `capabilities.tools.listChanged == true`);
+  - `a_new_session_lists_only_the_built_in_tools` (exactly `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`);
+  - `pom_plugins_lists_each_plugin_with_its_summary`;
+  - `open_plugin_adds_its_tools_and_queues_list_changed`;
+  - `the_plugins_query_opens_at_initialize` (`/mcp?plugins=fake`);
+  - `calling_a_closed_plugins_tool_opens_it`;
+  - `a_request_without_an_api_key_is_401`; `an_unknown_session_is_404`;
+  - `a_plugin_that_stops_leaves_open_sessions_with_list_changed`.
+- [ ] **Step 2: Run** `cargo test -p node mcp::` - FAIL.
+- [ ] **Step 3: Implement**: JSON-RPC methods `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`; per session `{open: BTreeSet<String>, tx: mpsc::Sender<Value>(64)}` (full channel drops, Review Focus); sessions expire after 30 min idle; tool errors map to `result.isError = true` with the reason text; `destructive` goes out as `annotations.destructiveHint`.
+- [ ] **Step 4: Run** - PASS.
+- [ ] **Step 5: Commit** `node: MCP server at /mcp with per-session plugin tools`.
+
+### Task 4: Plugin events and plugin-to-plugin calls on host_api
+
+**Files:**
+- Modify: `crates/node/src/plugin_host_api.rs` (routes near `/api/plugin-host/message`, module doc)
+
+**Interfaces:**
+- Consumes: `McpSessions::publish` (Task 3), `plugin_tools::call` (Task 2).
+- Produces: `POST /api/plugin-host/event {type, payload}` -> `202`; `POST /api/plugin-host/tools/call {name, arguments}` -> `{content, is_error?}`.
+
+- [ ] **Step 1: Failing tests**: `an_event_reaches_sessions_that_opened_the_plugin_only` (as `notifications/message` with `params.data == {plugin, type, payload}`); `an_event_over_64_kib_is_413`; `a_plugin_calls_another_plugins_tool` (`Caller.plugin == Some(caller_code)`); `a_plugin_cannot_call_its_own_tools_through_host_api` (409, avoids self loops).
+- [ ] **Step 2: Run** `cargo test -p node plugin_host_api` - FAIL.
+- [ ] **Step 3: Implement** with `caller_code` for the host token.
+- [ ] **Step 4: Run** - PASS.
+- [ ] **Step 5: Commit** `plugin host api: events to MCP sessions and plugin-to-plugin tool calls`.
+
+### Task 5: Documentation and release notes (POM side)
+
+**Files:**
+- Modify: `docs/subsystems/plugins-ui.md` (new "Tools and MCP" section), `docs/subsystems/http-api.md` (`/mcp`, the two host routes), `crates/node/AGENTS.md` (or `src` folder AGENTS for the new modules), `docs/reports/2026-11-28-plugin-sandbox-release-notes.md` (breaking change line for `tools`), `.claude/skills/creating-pom-plugins/` reference (manifest section, `rpc.tools.call`, events) and template manifest (empty example commented in the reference only).
+
+- [ ] **Step 1:** Write the sections; verify every route and field name against Tasks 1-4 code.
+- [ ] **Step 2: Run** `cd apps/frontend && npm test -- src/routes/Documentation` - PASS (docs embed).
+- [ ] **Step 3: Commit** `docs: plugin tools over MCP`.
+
+### Task 6: Harness tools (plugin repo `pom-plugin-harness`)
+
+**Files:**
+- Modify: `release/manifest.json` (`tools` section), `src/lib.rs` (`rpc.tools.call` in `query_inner`), `runtime/launcher.mjs` (agent endpoints), `runtime/agents.mjs`, tests under `tests/`
+
+**Interfaces:**
+- Produces tools: `list_agents {}`, `start_agent {kind: "pi"|"opencode", task: string, name?: string}`, `send_message {agent, text}`, `read_agent {agent, since?: number}` -> `{status, output, cursor}`, `open_herdr_tab {agent}`, `stop_agent {agent}` (`destructive: true`). Summary: `"Run and follow coding agents (pi, opencode) in herdr tabs."`
+- Events through `POST /api/plugin-host/event`: `agent.finished`, `agent.needs_input`, `agent.failed` with `{agent, name, summary}`.
+
+- [ ] **Step 1: Failing tests**: Rust `tools_call_forwards_to_the_launcher_and_wraps_text` (fake launcher port); node `tests/agents-api.test.mjs`: `start then read returns the pane output`, `send_message writes to the agent pane`, `stop removes the agent`, `an exit posts agent.finished`.
+- [ ] **Step 2: Run** `cargo test` and `node --test tests/` - FAIL.
+- [ ] **Step 3: Implement**: launcher loopback routes `/agents` (GET list, POST start), `/agents/:id/message`, `/agents/:id/output?since=`, `/agents/:id/focus`, `DELETE /agents/:id`, built on the existing herdr workspace helpers; output read from the herdr pane; the Rust side maps each tool to one route and keeps TMPDIR in any child env.
+- [ ] **Step 4: Run** - PASS; rebuild on the dev node and call through `curl -H "Authorization: Bearer <key>" .../mcp` (initialize, open harness, `harness.list_agents`).
+- [ ] **Step 5: Commit** in the plugin repo `tools: agents over MCP`.
+
+### Task 7: The POM Chat as MCP client
+
+**Files:**
+- Create: `apps/frontend/src/lib/mcpClient.ts`, `apps/frontend/src/components/PluginMention.tsx`, `apps/frontend/src/components/PluginEventCard.tsx`
+- Modify: `apps/frontend/src/routes/Chat.tsx`, `apps/frontend/src/lib/chatStore.ts` (`ChatSession.openPlugins: string[]`), i18n `messages.csv`, `src/routes/AGENTS.md`, `docs/guides/screens/chat(.pt-BR).md`
+
+**Interfaces:**
+- Consumes: `/mcp` (Task 3).
+- Produces: `class McpClient { static connect(key: string, plugins: string[]): Promise<McpClient>; listTools(): Promise<McpTool[]>; call(name: string, args: unknown): Promise<McpResult>; open(code: string): Promise<void>; close(code: string): Promise<void>; onEvent(fn: (e: PluginEvent) => void): () => void; onToolsChanged(fn: () => void): () => void; dispose(): void }`.
+
+- [ ] **Step 1: Failing tests** (jsdom, fetch mocked): `mcpClient.test.ts` - `connect sends initialize with the plugins query and keeps the session id`, `listTools after open includes harness.*`; `Chat.mcp.test.tsx` - `typing @ lists plugins from pom.plugins`, `picking harness saves it in the session and sends its tools`, `without a mention only the built-in tools are sent`, `a destructive tool asks for confirmation before calling`, `an event from an open plugin renders a card`.
+- [ ] **Step 2: Run** `npx vitest run src/lib/mcpClient.test.ts src/routes/Chat.mcp.test.tsx` - FAIL.
+- [ ] **Step 3: Implement**: the Chat merges MCP tools with the existing `/v1/pom/tools` image tools in the same tool-call loop; names with `.` are sent to the model as `harness__send_message` and mapped back (OpenAI names forbid `.`).
+- [ ] **Step 4: Run** the tests and `npm run build` - PASS.
+- [ ] **Step 5: Commit** `chat: plugin tools through MCP with @mentions and event cards`.
