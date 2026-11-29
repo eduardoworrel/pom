@@ -2215,6 +2215,16 @@ impl Network {
         self
     }
 
+    /// The trust chain and config this context admits peers with. A remote
+    /// membership's are that network's (`registry::attach_membership`).
+    pub(crate) fn admission_parts(
+        &self,
+    ) -> Option<(crate::auth::AuthState, Arc<crate::admin_trust::AdminTrust>)> {
+        self.admission
+            .as_ref()
+            .map(|admission| (admission.auth.clone(), admission.trust.clone()))
+    }
+
     pub async fn set_local_auto_discovery(&self, enabled: bool) -> anyhow::Result<()> {
         if !enabled {
             self.local_discovery.disable().await;

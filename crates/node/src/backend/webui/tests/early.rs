@@ -612,4 +612,31 @@ mod leave_membership_tests {
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
         assert_eq!(body_of(resp).await["reason"], "not_a_member");
     }
+
+    #[tokio::test]
+    async fn a_ban_signed_in_b_lands_in_bs_chain_and_ends_only_b() {
+        let state = state_with("me", vec![]).await;
+        {
+            let mut config = state.auth.write().await;
+            config.memberships.remote.push(membership("bbbb", "B"));
+            config.memberships.remote.push(membership("cccc", "C"));
+        }
+        let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        let principal = crate::admin_trust::AuthorityPrincipal::from_signing_key("pb", "eb", &key);
+        let b_trust =
+            crate::admin_trust::AdminTrust::bootstrap_primary_in_memory("b-net", principal.clone(), &key)
+                .unwrap();
+        let ban = crate::membership::revoke(&key, &principal, &b_trust.document(), "me", 100).unwrap();
+        let added = b_trust.merge_revocations(vec![ban.clone()]);
+        assert!(bans_node(&added, "me"));
+        assert!(!bans_node(&added, "someone-else"));
+        // B's admin signs nothing the own network accepts.
+        assert!(state.admin_trust.merge_revocations(vec![ban]).is_empty());
+
+        let resp = end_membership(&state, &NetworkId::new("bbbb"), false).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let config = state.auth.read().await;
+        assert_eq!(config.memberships.remote.len(), 1);
+        assert_eq!(config.memberships.remote[0].network_id.as_str(), "cccc");
+    }
 }

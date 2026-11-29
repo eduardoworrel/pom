@@ -142,8 +142,15 @@ in `docs/subsystems/build-and-run.md`).
   stops announcing, but its loop tasks keep ticking idle until the process
   ends: they have no stop signal yet.
 
-- [ ] **3.3 Ban per membership.** A revocation from B removes only B.
+- [x] **3.3 Ban per membership.** A revocation from B removes only B.
   Test.
+
+  Done: `membership::spawn_remote_revocation_keeper` trades revocations
+  with one admin of each membership per tick (`admin::post_internal_json_in`:
+  that network's key, addresses and header), merges them into that
+  network's chain only, and a ban naming this node ends that membership
+  (`lifecycle::end_membership`, no departure notice). The "banned" state for
+  the interface comes with 6.1.
 
 - [ ] **3.4 Retire standby.** Delete `webui/standby.rs` once 1.3 reads it;
   keep the reader in the migration. Update the root `AGENTS.md` invariant

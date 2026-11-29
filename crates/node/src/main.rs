@@ -1894,6 +1894,7 @@ fn spawn_gateway_companions(gw_state: &GatewayState, database: &Arc<db::PomDb>, 
     crate::home_statement::spawn_keeper(gw_state.clone());
     crate::webui::spawn_roster_keeper(gw_state.clone());
     crate::webui::spawn_revocation_keeper(gw_state.clone());
+    crate::webui::spawn_remote_revocation_keeper(gw_state.clone());
     crate::webui::spawn_vouch_keeper(gw_state.clone());
     crate::webui::spawn_key_reclaimer(gw_state.clone());
     crate::admin::spawn_trust_chain_keeper(gw_state.clone());

@@ -435,7 +435,7 @@ pub(super) struct LeaveMembershipRequest {
 /// trust chain and this machine's API keys stay.
 pub(super) async fn leave_membership(state: &GatewayState, named: &str) -> Response {
     let own_id = crate::memberships::NetworkId::of_document(&state.admin_trust.document());
-    let mut config = state.auth.write().await;
+    let config = state.auth.write().await;
     let id = if own_id.as_str() == named {
         own_id.clone()
     } else {
@@ -465,6 +465,19 @@ pub(super) async fn leave_membership(state: &GatewayState, named: &str) -> Respo
         )
             .into_response();
     }
+    drop(config);
+    end_membership(state, &id, true).await
+}
+
+/// Ends one remote membership: saved out of `pom.json`, its context out of
+/// the registry. `notify` tells its principal (a leave); a ban does not.
+pub(crate) async fn end_membership(
+    state: &GatewayState,
+    id: &crate::memberships::NetworkId,
+    notify: bool,
+) -> Response {
+    let id = id.clone();
+    let mut config = state.auth.write().await;
     let mut updated = config.clone();
     let Some(membership) = updated.memberships.remove(&id) else {
         return (
@@ -487,9 +500,11 @@ pub(super) async fn leave_membership(state: &GatewayState, named: &str) -> Respo
     }
     // Best effort, as for the own network: the principal forgets this
     // machine and rotates that network's key.
-    let trust_path = crate::memberships::membership_trust_path(&id);
-    if let Ok(trust) = crate::admin_trust::AdminTrust::load(&trust_path) {
-        super::network::notify_departure_over_lobby(&trust.current_primary().pubkey).await;
+    if notify {
+        let trust_path = crate::memberships::membership_trust_path(&id);
+        if let Ok(trust) = crate::admin_trust::AdminTrust::load(&trust_path) {
+            super::network::notify_departure_over_lobby(&trust.current_primary().pubkey).await;
+        }
     }
     info!(network = %membership.display_name, "left a remote membership; the own network is untouched");
     Json(json!({ "left": true, "restart": false, "network_id": id.as_str() })).into_response()

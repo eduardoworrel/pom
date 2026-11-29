@@ -708,6 +708,86 @@ pub(crate) fn spawn_revocation_keeper(state: GatewayState) {
     });
 }
 
+/// Whether any of `added` bans this machine.
+pub(crate) fn bans_node(added: &[crate::membership::Revocation], node_id: &str) -> bool {
+    added.iter().any(|entry| entry.sub == node_id)
+}
+
+/// The revocation exchange of each remote membership (plan task 3.3): one
+/// admin of that network per tick, over its own key and network header,
+/// merged into that network's chain only. A ban naming this machine ends
+/// that membership alone, as a leave without the notice; the own network
+/// and the other memberships do not see it.
+pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(KEEPER_TICK);
+        let mut turn = 0usize;
+        loop {
+            ticker.tick().await;
+            let Some(registry) = crate::registry::get() else {
+                continue;
+            };
+            turn = turn.wrapping_add(1);
+            for id in registry.remote_ids() {
+                let Some(context) = registry.get(&id) else { continue };
+                if context.is_detached() {
+                    continue;
+                }
+                let Some((_, trust)) = context.admission_parts() else { continue };
+                let document = trust.document();
+                let admins: Vec<_> = context
+                    .alive_peers()
+                    .await
+                    .into_iter()
+                    .filter(|peer| {
+                        peer.node_id != context.node_id
+                            && peer.gateway_port.is_some()
+                            && crate::admin_trust::is_admin_key(&document, &peer.node_id, &peer.pubkey)
+                    })
+                    .collect();
+                if admins.is_empty() {
+                    continue;
+                }
+                let peer = &admins[turn % admins.len()];
+                let sent = crate::admin::post_internal_json_in(
+                    &state,
+                    &context,
+                    &id,
+                    peer,
+                    REVOCATIONS_PATH,
+                    &trust.revocations(),
+                    MEMBERSHIP_TIMEOUT,
+                )
+                .await;
+                let entries = match sent {
+                    Ok(response) if response.status().is_success() => {
+                        match response.json::<Vec<crate::membership::Revocation>>().await {
+                            Ok(entries) => entries,
+                            Err(error) => {
+                                debug!("unreadable revocation list: {error:#}");
+                                continue;
+                            }
+                        }
+                    }
+                    Ok(response) => {
+                        debug!("{} answered {} to the revocation exchange", peer.node_id, response.status());
+                        continue;
+                    }
+                    Err(error) => {
+                        debug!("revocation exchange failed: {error:#}");
+                        continue;
+                    }
+                };
+                let added = trust.merge_revocations(entries);
+                if bans_node(&added, &context.node_id) {
+                    warn!(network = %id.short(), "banned by a remote network; leaving that membership");
+                    let _ = super::lifecycle::end_membership(&state, &id, false).await;
+                }
+            }
+        }
+    });
+}
+
 /// Reads the principal's admission list into the mirror. Returns it.
 pub(crate) async fn refresh_roster(state: &GatewayState) -> anyhow::Result<Vec<AdmissionRecord>> {
     let peer = principal_peer(state).await?;

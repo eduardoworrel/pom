@@ -176,7 +176,11 @@ dedicated or member, with iroh's hole punching), are in
   (`membership_config`: the own config with that network's key, settings,
   relays and role; the chain from `networks/<id>/trust.json`, refused when it
   is another network's), starts and registers it: `main.rs` does it for each
-  saved membership at boot, `webui/lobby.rs::join_network` on a join. The own
+  saved membership at boot, `webui/lobby.rs::join_network` on a join.
+  `Network::admission_parts` hands out a context's config and chain:
+  `webui::spawn_remote_revocation_keeper` trades each membership's
+  revocations with that network's admins and ends the membership a ban names
+  (`lifecycle::end_membership`). The own
   network's receive loop and `discovery::handle_announce` (gossip and direct
   announces) hand each message to `registry::context_for_message`: an
   announce goes by the `cluster_id` it claims, a peer request or heartbeat to

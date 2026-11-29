@@ -128,6 +128,48 @@ pub(crate) async fn post_internal_json<T: Serialize>(
     .await
 }
 
+/// [`post_internal_json`] for a remote membership's context: that network's
+/// addresses for the peer, its connection key and the network header, so
+/// the peer checks the call in that network (plan task 3.3).
+pub(crate) async fn post_internal_json_in<T: Serialize>(
+    state: &crate::gateway::GatewayState,
+    context: &crate::network::Network,
+    network_id: &crate::memberships::NetworkId,
+    peer: &crate::network::PeerInfo,
+    path: &str,
+    body: &T,
+    timeout: Duration,
+) -> anyhow::Result<reqwest::Response> {
+    let urls = gateway_urls(context, peer);
+    if urls.is_empty() && crate::peer_client::TunnelPeer::from_peer(peer).is_none() {
+        anyhow::bail!("the peer does not announce a gateway port");
+    }
+    let Some((auth, _)) = context.admission_parts() else {
+        anyhow::bail!("the membership's context has no admission");
+    };
+    let client = state.peer_http.for_peer(&peer.node_id)?;
+    let body_bytes = serde_json::to_vec(body)?;
+    let mut headers = state.signed_control_headers("POST", path, &body_bytes)?;
+    headers.extend(crate::registry::headers_for(Some(network_id)));
+    let connection_key = {
+        let config = auth.read().await;
+        crate::auth::internal_node_token(&config)
+    };
+    crate::peer_client::send_to_gateway_over(peer, &urls, |base| {
+        let mut request = client
+            .post(format!("{base}{path}"))
+            .timeout(timeout)
+            .headers(headers.clone());
+        if let Some(connection_key) = &connection_key {
+            request = request.bearer_auth(connection_key);
+        }
+        request
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body_bytes.clone())
+    })
+    .await
+}
+
 /// Mint a key. The registry keeps the hash and the hint; the secret is
 /// returned to the caller and forgotten. A key belongs to this node only: it
 /// is never sent to another node, and no other node can validate it.
