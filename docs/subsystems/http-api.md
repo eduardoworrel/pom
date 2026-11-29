@@ -914,6 +914,23 @@ own slice it replaces releases while remote memberships' slices are loaded
 (`409 remote_slices_in_the_way`, `slices: [{network_id, model, start_layer,
 end_layer}]`); nothing unloads by itself. `POST /api/ui/memberships/{id}/unload`
 (LocalOnly) unloads that membership's slice; the membership stays.
+
+**The memberships routes** (plan task 6.1, `webui/memberships_ui.rs`), all
+`LocalOnly` whatever the method (rule prefix `/api/ui/memberships`).
+`GET /api/ui/memberships` returns `{own: {network_id, name, role, state,
+peers}, remote: [{network_id, name, label, role, state, peers, delegated,
+quotas, inference_port, joined_at, metered, loaded, credit: {balance_micro,
+spent_micro}, earnings_micro}], delegation_limited}`. `state` is
+`connected`, `connecting` (context up, no peers) or `unreachable` (no
+running context); the own network is `connected` or `alone`. A banned
+membership ends at once, so it never lists. `credit` comes from
+`x402_spend` against that network's principal (last reported balance,
+total charged); `earnings_micro` is `null`, earnings as a worker are not
+tracked locally. `PUT /api/ui/memberships/{id}` takes `{quotas?,
+delegated?}`, saves `pom.json` and copies quotas, delegation and the
+delegation limit into every running membership context at once (`404
+not_a_member`). `DELETE /api/ui/memberships/{id}` leaves it, as
+`POST /api/ui/network/leave`; the own network's id gets `409 own_network`.
 A download a membership's admin starts is tagged with that network
 (`networks/<id>/files.json`, `memberships::tag_file_in`) and refused past its
 `quotas.disk_bytes` (`409 membership_quota_exceeded`; files no longer on disk

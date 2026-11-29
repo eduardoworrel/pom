@@ -451,11 +451,12 @@ const ROUTE_RULES: &[RouteRule] = &[
         method: Some(Method::POST),
         scope: RouteScope::LocalOnly,
     },
-    // Unloading a membership's slice is this machine's operator's call
-    // alone (plan task 5.2): no node of any network reaches it.
+    // The memberships (plan tasks 5.2, 6.1): listing, quotas, delegation,
+    // leaving and unloading are this machine's operator's call alone; no
+    // node of any network reaches them, whatever the method.
     RouteRule {
-        prefix: "/api/ui/memberships/",
-        method: Some(Method::POST),
+        prefix: "/api/ui/memberships",
+        method: None,
         scope: RouteScope::LocalOnly,
     },
     // Joining replaces the network this machine is in; like leaving, it is

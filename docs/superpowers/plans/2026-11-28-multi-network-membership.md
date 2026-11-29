@@ -264,8 +264,8 @@ in `docs/subsystems/build-and-run.md`).
   Done in `webui::node_to_node_scope` (`RemoteManagement.delegation_limited`,
   from the membership runtime's `Config.serving_delegation_limited`): the
   plugin surface stays `LocalOnly`, so the refusal is the scope's usual one,
-  not a `delegation_limited` code. The flag is read when the membership's
-  context starts; changing a membership's delegation (6.5) must restart it.
+  not a `delegation_limited` code. The 6.1 `PUT` copies a change into the
+  running contexts, so no restart is needed.
 
 - [x] **5.5 Privacy** (decision 10). Remote memberships appear in no
   announce, gossip, roster, `/health` or admin-visible route; only the local
@@ -281,9 +281,13 @@ in `docs/subsystems/build-and-run.md`).
 
 ## Phase 6 - interface
 
-- [ ] **6.1 Routes.** `GET /api/ui/memberships` (list with role, state,
+- [x] **6.1 Routes.** `GET /api/ui/memberships` (list with role, state,
   credit, earnings), `DELETE /api/ui/memberships/{id}` (leave), quotas
   `PUT`. Local operator only. `http-api.md`.
+  Done in `webui/memberships_ui.rs`; the `PUT` also takes `delegated` and
+  applies to running contexts. States known to the backend: connected,
+  connecting, unreachable (pending and banned never list; out of credit is
+  not known for remote networks). Earnings are `null`: not tracked locally.
 
 - [ ] **6.2 Top bar network icon** beside `NotificationCenter`
   (`apps/frontend/src/components/pieces/`): a wifi-style icon with a

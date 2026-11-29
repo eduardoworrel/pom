@@ -928,6 +928,9 @@ mod tests {
             "/api/ui/network/node-name",
             "/api/ui/network/relay",
             "/api/ui/network/leave",
+            "/api/ui/memberships",
+            "/api/ui/memberships/abcd1234",
+            "/api/ui/memberships/abcd1234/unload",
             "/api/ui/networks/custom",
             "/api/ui/network-chat/lobby/admission",
             "/api/ui/rejoin",
@@ -958,6 +961,51 @@ mod tests {
                 .unwrap();
             assert_eq!(signed.status(), StatusCode::FORBIDDEN, "{path}");
         }
+    }
+
+    /// The local operator lists the memberships, changes one and cannot
+    /// leave the own network through them (plan task 6.1).
+    #[tokio::test]
+    async fn the_local_operator_lists_and_changes_memberships() {
+        let state = testkit::state_with("connection-secret", vec![]).await;
+        state.auth.write().await.connection_key = "connection-secret".into();
+        let own = crate::memberships::NetworkId::of_document(&state.admin_trust.document());
+        let app = Router::new()
+            .merge(crate::webui::routes())
+            .with_state(state.clone())
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_admin_for_surface,
+            ));
+        let ask = |method: &str, path: String, body: &str| {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("authorization", "Bearer connection-secret")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap();
+            request
+                .extensions_mut()
+                .insert(crate::serve::PeerAddr("127.0.0.1:1234".parse().unwrap()));
+            app.clone().oneshot(request)
+        };
+        let listed = ask("GET", "/api/ui/memberships".into(), "").await.unwrap();
+        assert_eq!(listed.status(), StatusCode::OK);
+        let body = testkit::body_of(listed).await;
+        assert_eq!(body["own"]["network_id"], own.as_str());
+        assert_eq!(body["remote"], json!([]));
+
+        let unknown = ask("PUT", "/api/ui/memberships/ffff0000".into(), r#"{"delegated":true}"#)
+            .await
+            .unwrap();
+        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
+        let own_leave = ask("DELETE", format!("/api/ui/memberships/{}", own.as_str()), "")
+            .await
+            .unwrap();
+        assert_eq!(own_leave.status(), StatusCode::CONFLICT);
+        assert_eq!(testkit::body_of(own_leave).await["reason"], "own_network");
     }
 
     /// A visitor's role travels in the roster and in the **vouch** an admin

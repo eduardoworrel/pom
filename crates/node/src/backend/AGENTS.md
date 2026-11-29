@@ -509,6 +509,9 @@ boundary.
   `node.rs::peer_of` finds the peer. `transfer::servable_path` serves a path outside the
   shard folder only when it is in the node's sidecar inventory, and a finished
   download invalidates the receiver's catalog.
+- `webui/memberships_ui.rs` - the local operator's memberships routes
+  (plan task 6.1): list with link state and credit, `PUT` quotas and
+  delegation (applied to running contexts), `DELETE` to leave.
 - `webui/membership.rs` - membership at run time: the roster vouches
   (`crate::membership`, `src/membership.rs`: an admin's signature of one
   roster approval - the admitted role, `admitted_at` cut by the member's last

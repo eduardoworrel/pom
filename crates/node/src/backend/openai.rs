@@ -1378,7 +1378,7 @@ pub(crate) fn pick_network(
 }
 
 /// A membership's label: its name, or name and short id when two share it.
-fn memberships_label(
+pub(crate) fn memberships_label(
     memberships: &crate::memberships::Memberships,
     m: &crate::memberships::RemoteMembership,
 ) -> String {
