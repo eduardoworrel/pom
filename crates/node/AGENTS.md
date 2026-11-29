@@ -417,7 +417,9 @@ to plugins at `GET /api/plugin-host/plugins`. `PluginManager::send_plugin_messag
 target only, natively and in the queue with that `target`; `plugin_confirm`
 (`POST /api/plugin-host/notify`) queues a `plugin.notice` the interface shows
 in the bell, with optional confirmation buttons (`actions`,
-`expires_in_s`) kept in `PluginManager.confirms` until the first
+`expires_in_s`) kept in `PluginManager.confirms` (`Confirms`, open ids also
+persisted per plugin and flushed as `expired` when the host starts after a
+node restart; operator session only) until the first
 `answer_notice` (`POST /api/ui/notifications/:id/answer`,
 `plugins::answer_plugin_notice`) or the expiry task delivers
 `notification.answer` to the plugin. `POST /api/plugin-host/event` forwards a

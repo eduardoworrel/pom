@@ -1214,6 +1214,7 @@ impl PluginRuntime {
         )
         .await?;
         self.configure_host(&host).await;
+        self.flush_stale_confirms(&host).await;
         Ok(host)
     }
 
@@ -1266,6 +1267,34 @@ impl PluginRuntime {
             .as_ref()
             .filter(|installed| installed.fingerprint == self.fingerprint)
             .and_then(|installed| installed.tools.clone())
+    }
+
+    /// Confirmations that were open when the node last stopped
+    /// (`Confirms::mark_stale_at_boot`) reach the plugin as
+    /// `notification.answer {action: "expired", by: null}` when its host starts.
+    async fn flush_stale_confirms(&self, host: &crate::plugin_host::PluginHost) {
+        let Some(database) = &self.database else {
+            return;
+        };
+        let key = format!("{STALE_CONFIRMS_PREFIX}{}", self.code);
+        let stale: Vec<String> = database
+            .local_setting_json(&key)
+            .ok()
+            .flatten()
+            .and_then(|value| serde_json::from_str(&value).ok())
+            .unwrap_or_default();
+        for notice_id in stale {
+            let envelope = plugin_event_envelope(
+                "notification.answer",
+                &self.code,
+                serde_json::json!({ "notice_id": notice_id, "action": "expired", "by": null }),
+            );
+            let request = serde_json::json!({ "operation": "host.event", "event": envelope });
+            if let Err(error) = host.query(request).await {
+                tracing::debug!(plugin_code = %self.code, %error, "plugin did not accept host.event");
+            }
+        }
+        let _ = database.delete_local_setting(&key);
     }
 
     /// `host.configure`: the local OpenAI endpoint and the API key the plugin
@@ -3335,7 +3364,7 @@ pub(crate) struct PluginManager {
     fingerprint: Fingerprint,
     service: Arc<dyn LicenseService>,
     database: Option<Arc<crate::db::PomDb>>,
-    runtimes: StdRwLock<HashMap<String, Arc<PluginRuntime>>>,
+    runtimes: Arc<StdRwLock<HashMap<String, Arc<PluginRuntime>>>>,
     host_context: HostContext,
     github_client: crate::plugin_github::GithubReleaseClient,
     github_repositories: StdRwLock<HashMap<String, crate::plugin_github::GithubRepository>>,
@@ -3343,7 +3372,125 @@ pub(crate) struct PluginManager {
     events: Arc<PluginEventHub>,
     tools_changed: tokio::sync::broadcast::Sender<()>,
     /// Plugin notices that carry confirmation buttons and await an answer.
-    confirms: Arc<StdMutex<HashMap<String, PendingConfirm>>>,
+    confirms: Arc<Confirms>,
+}
+
+/// The open confirmation notices, and what closing one needs: the event
+/// queue, the runtimes (resolved by code at delivery) and the local store
+/// that keeps the open ids per plugin across a node restart.
+struct Confirms {
+    pending: StdMutex<HashMap<String, PendingConfirm>>,
+    events: Arc<PluginEventHub>,
+    runtimes: Arc<StdRwLock<HashMap<String, Arc<PluginRuntime>>>>,
+    database: Option<Arc<crate::db::PomDb>>,
+}
+
+/// Local setting with the confirmation ids a plugin has open, kept so a node
+/// restart can tell the plugin they expired.
+const OPEN_CONFIRMS_PREFIX: &str = "plugin_open_confirms:";
+/// Ids that were open when the node last stopped; the plugin gets them as
+/// `expired` when its host next starts.
+const STALE_CONFIRMS_PREFIX: &str = "plugin_stale_confirms:";
+/// How long a closed confirmation is kept, so a late answer is `409`; after
+/// it the entry is dropped and a late answer is `404`.
+const CLOSED_CONFIRM_GRACE: std::time::Duration = std::time::Duration::from_secs(600);
+
+impl Confirms {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, PendingConfirm>> {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Writes the plugin's open ids to the local store (none: the key goes).
+    fn persist(&self, plugin: &str) {
+        let Some(database) = &self.database else {
+            return;
+        };
+        let open: Vec<String> = self
+            .lock()
+            .iter()
+            .filter(|(_, pending)| pending.plugin == plugin && !pending.closed)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let key = format!("{OPEN_CONFIRMS_PREFIX}{plugin}");
+        let result = if open.is_empty() {
+            database.delete_local_setting(&key).map(|_| ())
+        } else {
+            database.save_local_setting(&key, &open)
+        };
+        if let Err(error) = result {
+            tracing::warn!(plugin_code = %plugin, %error, "could not save open confirmations");
+        }
+    }
+
+    /// At node start: every id still recorded as open was open when the node
+    /// stopped. They move to the stale list the runtime flushes as `expired`.
+    fn mark_stale_at_boot(database: &crate::db::PomDb) {
+        let keys = database
+            .local_setting_keys_with_prefix(OPEN_CONFIRMS_PREFIX)
+            .unwrap_or_default();
+        for key in keys {
+            let plugin = &key[OPEN_CONFIRMS_PREFIX.len()..];
+            let read = |key: &str| -> Vec<String> {
+                database
+                    .local_setting_json(key)
+                    .ok()
+                    .flatten()
+                    .and_then(|value| serde_json::from_str(&value).ok())
+                    .unwrap_or_default()
+            };
+            let stale_key = format!("{STALE_CONFIRMS_PREFIX}{plugin}");
+            let mut stale = read(&stale_key);
+            stale.extend(read(&key));
+            let _ = database.save_local_setting(&stale_key, &stale);
+            let _ = database.delete_local_setting(&key);
+        }
+    }
+
+    /// Closes a pending confirmation once and delivers `notification.answer`
+    /// to the plugin's native backend (its runtime resolved now) and screens.
+    async fn close(
+        self: &Arc<Self>,
+        notice_id: &str,
+        action: &str,
+        by: serde_json::Value,
+    ) -> Result<(), NoticeAnswerError> {
+        let plugin = {
+            let mut pending = self.lock();
+            let entry = pending
+                .get_mut(notice_id)
+                .ok_or(NoticeAnswerError::NotFound)?;
+            if entry.closed {
+                return Err(NoticeAnswerError::Closed);
+            }
+            entry.closed = true;
+            entry.plugin.clone()
+        };
+        self.persist(&plugin);
+        let confirms = self.clone();
+        let id = notice_id.to_owned();
+        tokio::spawn(async move {
+            tokio::time::sleep(CLOSED_CONFIRM_GRACE).await;
+            confirms.lock().remove(&id);
+        });
+        let envelope = plugin_event_envelope(
+            "notification.answer",
+            &plugin,
+            serde_json::json!({ "notice_id": notice_id, "action": action, "by": by }),
+        );
+        self.events.push(envelope.clone());
+        let runtime = self
+            .runtimes
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&plugin)
+            .cloned();
+        if let Some(runtime) = runtime {
+            runtime.send_host_event(envelope).await;
+        }
+        Ok(())
+    }
 }
 
 /// A button on a plugin notice (`notify.actions`).
@@ -3358,6 +3505,7 @@ pub(crate) struct NoticeAction {
 struct PendingConfirm {
     plugin: String,
     actions: Vec<String>,
+    closed: bool,
 }
 
 /// How long a confirmation waits when the plugin names no expiry.
@@ -3557,31 +3705,22 @@ impl PluginManager {
                 chrono::Utc::now() + chrono::Duration::seconds(expires_in_s as i64);
             payload["actions"] = serde_json::json!(actions);
             payload["expires_at"] = serde_json::json!(expires_at.to_rfc3339());
-            self.confirms
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(
-                    id.clone(),
-                    PendingConfirm {
-                        plugin: from.to_owned(),
-                        actions: actions.iter().map(|action| action.id.clone()).collect(),
-                    },
-                );
+            self.confirms.lock().insert(
+                id.clone(),
+                PendingConfirm {
+                    plugin: from.to_owned(),
+                    actions: actions.iter().map(|action| action.id.clone()).collect(),
+                    closed: false,
+                },
+            );
+            self.confirms.persist(from);
             let confirms = self.confirms.clone();
-            let events = self.events.clone();
-            let runtime = self.runtime_for(from);
             let notice_id = id.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(expires_in_s)).await;
-                let _ = close_confirm(
-                    &confirms,
-                    &events,
-                    runtime,
-                    &notice_id,
-                    "expired",
-                    serde_json::Value::Null,
-                )
-                .await;
+                let _ = confirms
+                    .close(&notice_id, "expired", serde_json::Value::Null)
+                    .await;
             });
         }
         self.events
@@ -3597,29 +3736,19 @@ impl PluginManager {
         action: &str,
         by: &str,
     ) -> Result<(), NoticeAnswerError> {
-        let plugin = {
-            let confirms = self
-                .confirms
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        {
+            let confirms = self.confirms.lock();
             let pending = confirms.get(notice_id).ok_or(NoticeAnswerError::NotFound)?;
-            if pending.actions.is_empty() {
+            if pending.closed {
                 return Err(NoticeAnswerError::Closed);
             }
             if !pending.actions.iter().any(|known| known == action) {
                 return Err(NoticeAnswerError::InvalidAction);
             }
-            pending.plugin.clone()
-        };
-        close_confirm(
-            &self.confirms,
-            &self.events,
-            self.runtime_for(&plugin),
-            notice_id,
-            action,
-            serde_json::json!(by),
-        )
-        .await
+        }
+        self.confirms
+            .close(notice_id, action, serde_json::json!(by))
+            .await
     }
 
     /// Events with a sequence greater than `after`. Without `after`, only the
@@ -3687,18 +3816,29 @@ impl PluginManager {
             })
             .and_then(|value| serde_json::from_str(&value).ok())
             .unwrap_or_default();
+        if let Some(database) = &database {
+            Confirms::mark_stale_at_boot(database);
+        }
+        let runtimes = Arc::new(StdRwLock::new(runtimes));
+        let events: Arc<PluginEventHub> = Arc::default();
+        let confirms = Arc::new(Confirms {
+            pending: StdMutex::default(),
+            events: events.clone(),
+            runtimes: runtimes.clone(),
+            database: database.clone(),
+        });
         let manager = Arc::new(Self {
             fingerprint,
             service,
             database,
-            runtimes: StdRwLock::new(runtimes),
+            runtimes,
             host_context,
             github_client,
             github_repositories: StdRwLock::new(github_repositories),
             github_repositories_lock: Mutex::new(()),
-            events: Arc::default(),
+            events,
             tools_changed: tokio::sync::broadcast::channel(16).0,
-            confirms: Arc::default(),
+            confirms,
         });
         for runtime in manager.runtime_values() {
             let _ = runtime.tools_changed.set(manager.tools_changed.clone());
@@ -4898,11 +5038,18 @@ pub(crate) struct NoticeAnswerBody {
 }
 
 /// `POST /api/ui/notifications/:id/answer {action}`: the operator presses a
-/// button of a plugin notice in the bell. Only the first answer counts (`409`
-/// after it, or once the notice expired); the plugin gets
-/// `notification.answer {notice_id, action, by: "operator"}`.
+/// button of a plugin notice in the bell. Only this machine's operator
+/// answers: the request must have passed the panel's administrative gate
+/// (`AdminAuth` in `gateway::state`, which marks it with
+/// `SessionPrincipal::Operator`); the connection key alone, a peer-signed or
+/// node-to-node request and a person's provider session are refused (`403`).
+/// Only the first answer counts (`409` after it, or once the notice expired;
+/// `404` once the closed entry was dropped); the plugin gets
+/// `notification.answer {notice_id, action, by: "operator"}` (`by` is fixed
+/// for now).
 pub(crate) async fn answer_plugin_notice(
-    _auth: crate::auth::ConnectionAuth,
+    principal: Option<axum::Extension<crate::user_session::SessionPrincipal>>,
+    headers: axum::http::HeaderMap,
     axum::extract::State(state): axum::extract::State<crate::gateway::GatewayState>,
     axum::extract::Path(id): axum::extract::Path<String>,
     axum::Json(body): axum::Json<NoticeAnswerBody>,
@@ -4910,6 +5057,15 @@ pub(crate) async fn answer_plugin_notice(
     let refuse = |status: StatusCode, error: &str| {
         (status, axum::Json(serde_json::json!({ "error": error }))).into_response()
     };
+    let operator = matches!(
+        principal.as_ref().map(|principal| &principal.0),
+        Some(crate::user_session::SessionPrincipal::Operator)
+    );
+    let from_a_node = headers.contains_key(crate::auth::CONTROL_SIGNATURE_HEADER)
+        || headers.contains_key(crate::auth::INTERNAL_NODE_REQUEST_HEADER);
+    if !operator || from_a_node {
+        return refuse(StatusCode::FORBIDDEN, "only this machine's operator answers");
+    }
     match state.plugins.answer_notice(&id, &body.action, "operator").await {
         Ok(()) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
         Err(NoticeAnswerError::NotFound) => refuse(StatusCode::NOT_FOUND, "no such notice"),
@@ -5179,42 +5335,6 @@ fn merge_preferences(
 /// native `host.event` operation. See `docs/subsystems/plugins-ui.md`, section
 /// "Events and notifications".
 pub(crate) const PLUGIN_EVENTS_PROTOCOL: &str = "pom-plugin-events/v1";
-
-/// Closes a pending confirmation once: marks it answered (its action list
-/// emptied, so a later answer is `Closed`) and delivers `notification.answer`
-/// to the plugin's native backend and its screens.
-async fn close_confirm(
-    confirms: &StdMutex<HashMap<String, PendingConfirm>>,
-    events: &PluginEventHub,
-    runtime: Option<Arc<PluginRuntime>>,
-    notice_id: &str,
-    action: &str,
-    by: serde_json::Value,
-) -> Result<(), NoticeAnswerError> {
-    let plugin = {
-        let mut confirms = confirms
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pending = confirms
-            .get_mut(notice_id)
-            .ok_or(NoticeAnswerError::NotFound)?;
-        if pending.actions.is_empty() {
-            return Err(NoticeAnswerError::Closed);
-        }
-        pending.actions.clear();
-        pending.plugin.clone()
-    };
-    let envelope = plugin_event_envelope(
-        "notification.answer",
-        &plugin,
-        serde_json::json!({ "notice_id": notice_id, "action": action, "by": by }),
-    );
-    events.push(envelope.clone());
-    if let Some(runtime) = runtime {
-        runtime.send_host_event(envelope).await;
-    }
-    Ok(())
-}
 
 pub(crate) fn plugin_event_envelope(
     event_type: &str,
@@ -8161,6 +8281,24 @@ pub(crate) mod tests {
         );
         let chat = manager.runtime_for("chat").expect("runtime");
         (manager, chat, environment)
+    }
+
+    /// A new manager over the database of [`plugin_tools_manager`]: what a
+    /// node restart sees. The environment that manager set stays in force.
+    pub(crate) fn plugin_tools_restart(
+        directory: &tempfile::TempDir,
+    ) -> (Arc<PluginManager>, Arc<PluginRuntime>) {
+        let database = Arc::new(
+            crate::db::PomDb::open(directory.path().join("data").join("pom.db"))
+                .expect("reopen POM database"),
+        );
+        let manager = PluginManager::test_manager_with_database(
+            &["chat", "idle"],
+            Arc::new(MockLicenseService::new()),
+            database,
+        );
+        let chat = manager.runtime_for("chat").expect("runtime");
+        (manager, chat)
     }
 
     /// Installs `runtime` with the declared tools, for tests outside this module.

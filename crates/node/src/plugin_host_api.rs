@@ -1382,8 +1382,26 @@ mod tests {
     }
 
     async fn answer(state: &GatewayState, id: &str, action: &str) -> StatusCode {
+        answer_as(
+            state,
+            Some(crate::user_session::SessionPrincipal::Operator),
+            HeaderMap::new(),
+            id,
+            action,
+        )
+        .await
+    }
+
+    async fn answer_as(
+        state: &GatewayState,
+        principal: Option<crate::user_session::SessionPrincipal>,
+        headers: HeaderMap,
+        id: &str,
+        action: &str,
+    ) -> StatusCode {
         crate::plugins::answer_plugin_notice(
-            crate::auth::ConnectionAuth,
+            principal.map(axum::Extension),
+            headers,
             State(state.clone()),
             axum::extract::Path(id.to_owned()),
             Json(crate::plugins::NoticeAnswerBody {
@@ -1392,6 +1410,115 @@ mod tests {
         )
         .await
         .status()
+    }
+
+    /// A confirmation of `ghostly` (no host runs), and its id.
+    async fn open_confirmation(state: &GatewayState, token: &str) -> String {
+        let response = notify(
+            State(state.clone()),
+            headers(token),
+            Json(json!({"title": "Approve?", "actions": [{"id": "approve", "label": "Approve"}]})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        crate::gateway::testkit::body_of(response).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn the_connection_key_cannot_answer_a_confirmation() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let key = state.auth.read().await.connection_key.clone();
+        let mut with_key = HeaderMap::new();
+        with_key.insert("authorization", format!("Bearer {key}").parse().unwrap());
+        assert_eq!(
+            answer_as(&state, None, with_key.clone(), &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        with_key.insert(crate::auth::INTERNAL_NODE_REQUEST_HEADER, "1".parse().unwrap());
+        assert_eq!(
+            answer_as(
+                &state,
+                Some(crate::user_session::SessionPrincipal::Operator),
+                with_key,
+                &id,
+                "approve"
+            )
+            .await,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn a_peer_signed_request_cannot_answer() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let mut signed = HeaderMap::new();
+        signed.insert(crate::auth::CONTROL_SIGNATURE_HEADER, "envelope".parse().unwrap());
+        assert_eq!(
+            answer_as(
+                &state,
+                Some(crate::user_session::SessionPrincipal::Operator),
+                signed.clone(),
+                &id,
+                "approve"
+            )
+            .await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            answer_as(&state, None, signed, &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn the_operator_session_answers() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let (before, _) = state.plugins.events_after(None);
+        assert_eq!(answer(&state, &id, "approve").await, StatusCode::OK);
+        let (_, events) = state.plugins.events_after(Some(before));
+        let [(_, event)] = events.as_slice() else {
+            panic!("one event: {events:?}")
+        };
+        assert_eq!(event["type"], "notification.answer");
+        assert_eq!(event["target"], "ghostly");
+        assert_eq!(
+            event["payload"],
+            json!({"notice_id": id, "action": "approve", "by": "operator"})
+        );
+    }
+
+    #[tokio::test]
+    async fn confirmations_open_at_a_restart_reach_the_plugin_as_expired() {
+        let _serial = crate::plugins::tests::REAL_HOST.lock().await;
+        let fixture = host_fixture().await;
+        let response = notify(
+            State(fixture.state.clone()),
+            headers(&fixture.chat_token),
+            Json(json!({"title": "Approve?", "actions": [{"id": "approve", "label": "Approve"}]})),
+        )
+        .await;
+        let id = crate::gateway::testkit::body_of(response).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
+        // The node restarts: a new manager over the same database.
+        let (manager, chat) = crate::plugins::tests::plugin_tools_restart(&fixture._directory);
+        assert!(fixture.answers().is_empty());
+        crate::plugins::tests::plugin_tools_install(&chat).await;
+        let answers = wait_answers(&fixture, 1).await;
+        assert_eq!(
+            answers,
+            vec![json!({"notice_id": id, "action": "expired", "by": null})]
+        );
+        drop(manager);
+        crate::plugins::tests::plugin_tools_uninstall(&chat).await;
     }
 
     async fn wait_answers(fixture: &HostFixture, count: usize) -> Vec<Value> {

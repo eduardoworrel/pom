@@ -1152,7 +1152,7 @@ running, timeout), is a result with `isError: true` and the reason as text. A
 plugin's events (`POST /api/plugin-host/event`, `plugins-ui.md`) reach the
 sessions that have it open as `notifications/message` with
 `data: {plugin, type, payload}`. `POST /api/ui/notifications/:id/answer
-{action}` (same-origin session) answers a plugin's confirmation notice from
+{action}` (this machine's operator session only, never the connection key or a peer) answers a plugin's confirmation notice from
 the bell. Code: `crates/node/src/mcp.rs`.
 
 ### Token budgets, checked before the pipeline
