@@ -34,6 +34,12 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../components/Markdown";
+import { PluginEventCard } from "../components/PluginEventCard";
+import { PluginChips, PluginMentionList, mentionQuery, withoutMention } from "../components/PluginMention";
+import { Confirm } from "../components/Confirm";
+import { useChatMcp } from "../lib/chatMcp";
+import { CLOSE_TOOL, OPEN_TOOL, openAiTools, type McpTool, type PluginEvent } from "../lib/mcpClient";
+import type { ChatToolRun, ToolRoundResult } from "../lib/chatStore";
 import { AgentChat } from "../components/chat/AgentChat";
 import { AgentPicker } from "../components/chat/AgentPicker";
 import { chatAgentKey } from "../lib/types";
@@ -194,6 +200,22 @@ function EventMark({ message }: { message: ChatMessage }) {
   );
 }
 
+/** The plugin tools the model called for this answer, each foldable to its arguments and result. */
+function ToolRuns({ runs }: { runs: ChatToolRun[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="mt-2 flex flex-col gap-1" data-testid="tool-runs">
+      {runs.map((run, index) => (
+        <details key={index} className={clsx("rounded-md border px-2 py-1 text-[0.7rem]", run.isError ? "border-rose/30 text-rose" : "border-line text-muted")}>
+          <summary className="cursor-pointer font-mono">{t("chatPlugins.toolRun", { tool: run.name })}</summary>
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-faint">{run.arguments}</pre>
+          <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-fg">{run.result}</pre>
+        </details>
+      ))}
+    </div>
+  );
+}
+
 function ModelIntroMark({ model }: { model: string }) {
   const { t } = useI18n();
   return <EventMark message={{ id: "model-at-start", role: "event", content: t("chat.modelAtStart", { model }), at: "" }} />;
@@ -291,7 +313,7 @@ export function Bubble({
   const trace = message.trace ?? telemetryTrace;
   const timings = message.timings ?? telemetryTimings;
   const source = message.source ?? telemetrySource;
-  if (message.role === "event") return <EventMark message={message} />;
+  if (message.role === "event") return message.pluginEvent ? <PluginEventCard event={message.pluginEvent} /> : <EventMark message={message} />;
   const isUser = message.role === "user";
   return (
     <motion.div
@@ -351,6 +373,7 @@ export function Bubble({
               />
             </div>
           )}
+          {message.toolRuns && message.toolRuns.length > 0 && <ToolRuns runs={message.toolRuns} />}
           {message.images && message.images.length > 0 && <ChatImageGrid images={message.images} />}
           {message.imagePrompt && (
             <details className="mt-1.5 text-[0.72rem] text-muted" data-testid="chat-image-prompt">
@@ -915,6 +938,18 @@ function ChatScreen() {
     stopStream,
   } = useChatSessionController();
   const connection = useConnection();
+  // Plugin tools through MCP: the conversation's `@` picks, events as cards.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const pendingEvents = useRef<PluginEvent[]>([]);
+  const [eventTick, setEventTick] = useState(0);
+  const onPluginEvent = useCallback((event: PluginEvent) => {
+    if (!(sessionRef.current.openPlugins ?? []).includes(event.plugin)) return;
+    pendingEvents.current.push(event);
+    setEventTick((tick) => tick + 1);
+  }, []);
+  const mcp = useChatMcp(session.openPlugins ?? [], onPluginEvent);
+  const [toolConfirm, setToolConfirm] = useState<{ tool: string; args: string; resolve: (ok: boolean) => void } | null>(null);
   // Right after the token, the network's models are seconds away: ask often.
   const models = useServableModels(isConnecting(connection.data) || awaitingModels(connection.data));
   const cluster = useCluster();
@@ -1057,6 +1092,98 @@ function ChatScreen() {
     : available[0] ?? node.data?.active_model ?? cluster.data?.active_model ?? "";
   const chatCapabilities = useChatCapabilities(model);
   const streaming = streamingSessionId === session.id;
+  // Plugin events wait for the stream to end: a stream publishes its own copy
+  // of the session and would drop a row added under it.
+  useEffect(() => {
+    if (streamingSessionId || pendingEvents.current.length === 0) return;
+    const events = pendingEvents.current.splice(0);
+    const current = sessionRef.current;
+    const updated: ChatSession = {
+      ...current,
+      messages: [
+        ...current.messages,
+        ...events.map((event) => ({ id: newId(), role: "event" as const, content: `${event.plugin} ${event.type}`, pluginEvent: event, at: new Date().toISOString() })),
+      ],
+    };
+    setSession(updated);
+    upsert(updated);
+  }, [eventTick, streamingSessionId, setSession, upsert]);
+
+  const mention = mentionQuery(draft);
+  function pickPlugin(code: string) {
+    setDraft(withoutMention(draft));
+    const open = session.openPlugins ?? [];
+    if (!open.includes(code)) setOpenPlugins([...open, code]);
+    composer.current?.focus();
+  }
+
+  function askToolConfirm(tool: string, args: string): Promise<boolean> {
+    return new Promise((resolve) => setToolConfirm({ tool, args, resolve }));
+  }
+
+  function setOpenPlugins(codes: string[]) {
+    const updated: ChatSession = { ...session, openPlugins: codes };
+    setSession(updated);
+    if (updated.messages.length > 0) upsert(updated);
+  }
+
+  /** The model called plugin tools: run each through MCP and hand the results back for the next round. */
+  async function runMcpTools(
+    calls: ToolCall[],
+    patch: (change: Partial<ChatMessage>) => void,
+    holder: { byName: Map<string, McpTool> },
+    imageTools: unknown[],
+    runs: ChatToolRun[],
+  ): Promise<ToolRoundResult> {
+    const client = mcp.client;
+    const ids = calls.map((_, index) => `call_${runs.length + index}`);
+    const messages: unknown[] = [{
+      role: "assistant",
+      content: "",
+      tool_calls: calls.map((call, index) => ({ id: ids[index], type: "function", function: { name: call.name, arguments: call.arguments || "{}" } })),
+    }];
+    let changed = false;
+    for (const [index, call] of calls.entries()) {
+      const tool = holder.byName.get(call.name);
+      let result: string;
+      let isError = false;
+      if (!tool || !client) {
+        result = `unknown tool ${call.name}`;
+        isError = true;
+      } else {
+        let args: unknown = {};
+        try {
+          args = JSON.parse(call.arguments || "{}");
+        } catch {
+          /* the tool reports the missing arguments */
+        }
+        const allowed = !tool.destructive || await askToolConfirm(tool.name, call.arguments || "{}");
+        if (!allowed) {
+          result = t("chatPlugins.denied");
+          isError = true;
+        } else {
+          try {
+            const answer = await client.call(tool.name, args);
+            result = answer.text;
+            isError = answer.isError;
+          } catch (error) {
+            result = error instanceof Error ? error.message : String(error);
+            isError = true;
+          }
+        }
+        if (!isError && (tool.name === OPEN_TOOL || tool.name === CLOSE_TOOL)) changed = true;
+      }
+      runs.push({ name: tool?.name ?? call.name, arguments: call.arguments, result, isError });
+      messages.push({ role: "tool", tool_call_id: ids[index], content: result });
+    }
+    patch({ toolRuns: [...runs] });
+    if (changed && client) {
+      const next = openAiTools(await client.listTools());
+      holder.byName = next.byName;
+      return { messages, tools: [...imageTools, ...next.tools] };
+    }
+    return { messages };
+  }
   const headQuery = useInferenceHeads(model, Boolean(model));
   // the machine the person pinned; none (Auto, the default) leaves the gateway to balance the heads
   const selectedInferenceHead = headQuery.data?.candidates.some(
@@ -1572,6 +1699,22 @@ function ChatScreen() {
     setDraft("");
     setAttachments([]);
     setTelemetryCapture(null);
+    const sentAttachments = attachments;
+    // Plugin tools: the built-in `pom.*` ones plus the tools of the plugins
+    // this conversation opened with `@` (the server lists exactly those).
+    let mcpTools: McpTool[] = [];
+    if (mcp.client && mcp.plugins.length > 0) {
+      try {
+        mcpTools = await mcp.currentTools();
+      } catch {
+        mcpTools = [];
+      }
+    }
+    const mcpSet = openAiTools(mcpTools);
+    const holder = { byName: mcpSet.byName };
+    const toolRuns: ChatToolRun[] = [];
+    const imageTools: unknown[] = offerImageTool && imageWorkflow ? [generateImageTool, ...workflowTools(imageWorkflows)] : [];
+    const allTools = [...imageTools, ...mcpSet.tools];
     autoFollow.current = true;
     window.requestAnimationFrame(grow);
 
@@ -1591,8 +1734,14 @@ function ChatScreen() {
       thinkingEnabled,
       ragEnabled: ragAvailable ? ragEnabled : undefined,
       ragCollection: ragAvailable && ragCollection ? ragCollection : undefined,
-      ...(offerImageTool && imageWorkflow
-        ? { tools: [generateImageTool, ...workflowTools(imageWorkflows)], onToolCalls: (calls: ToolCall[], patch: (change: Partial<ChatMessage>) => void) => runImageTool(calls, patch, imageWorkflow, attachments) }
+      ...(allTools.length > 0
+        ? {
+            tools: allTools,
+            onToolCalls: async (calls: ToolCall[], patch: (change: Partial<ChatMessage>) => void) => {
+              if (calls.some((call) => holder.byName.has(call.name))) return runMcpTools(calls, patch, holder, imageTools, toolRuns);
+              if (imageTools.length > 0 && imageWorkflow) await runImageTool(calls, patch, imageWorkflow, sentAttachments);
+            },
+          }
         : {}),
       emptyResponseMessage: t("chat.emptyResponse"),
       interruptedMessage: t("chat.interrupted"),
@@ -1744,6 +1893,25 @@ function ChatScreen() {
                 ))}
               </div>
             )}
+            <PluginChips
+              codes={session.openPlugins ?? []}
+              onRemove={(code) => setOpenPlugins((session.openPlugins ?? []).filter((item) => item !== code))}
+            />
+            <Confirm
+              open={toolConfirm !== null}
+              title={t("chatPlugins.confirmTitle", { tool: toolConfirm?.tool ?? "" })}
+              description={t("chatPlugins.confirmBody", { args: toolConfirm?.args ?? "" })}
+              confirmLabel={t("chatPlugins.confirmRun")}
+              tone="danger"
+              onConfirm={() => {
+                toolConfirm?.resolve(true);
+                setToolConfirm(null);
+              }}
+              onCancel={() => {
+                toolConfirm?.resolve(false);
+                setToolConfirm(null);
+              }}
+            />
             <div
               role="group"
               aria-label={t("chat.messageFieldAria")}
@@ -1758,6 +1926,9 @@ function ChatScreen() {
                 dragActive ? "border-iris bg-iris/[0.08] ring-2 ring-iris/30" : "border-line",
               )}
             >
+              {mention !== null && mcp.plugins.length > 0 && (
+                <PluginMentionList plugins={mcp.plugins} query={mention} onPick={pickPlugin} />
+              )}
               {dragActive && (
                 <div
                   aria-live="polite"
@@ -1799,6 +1970,14 @@ function ChatScreen() {
                   grow();
                 }}
                 onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && mention !== null) {
+                    const first = mcp.plugins.find((plugin) => plugin.code.toLowerCase().startsWith(mention.toLowerCase()));
+                    if (first) {
+                      e.preventDefault();
+                      pickPlugin(first.code);
+                      return;
+                    }
+                  }
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     void send();

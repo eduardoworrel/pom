@@ -597,6 +597,16 @@ chat.aiTab,AI,IA
 chat.ask,Ask the network anything,Pergunte alguma coisa à rede
 chat.askDetail,Messages travel through machines in Dashboard order and return token by token.,As mensagens percorrem as máquinas na ordem do Painel e voltam token a token.
 chat.attach,Attach file,Anexar ficheiro
+chatPlugins.mentionLabel,Plugins with tools,Plugins com ferramentas
+chatPlugins.none,No plugin of this node offers tools.,Nenhum plugin deste nó oferece ferramentas.
+chatPlugins.remove,Remove {code} from this conversation,Remover {code} desta conversa
+chatPlugins.active,Plugin tools in this conversation,Ferramentas de plugins nesta conversa
+chatPlugins.confirmTitle,Run {tool}?,Executar {tool}?
+chatPlugins.confirmBody,This tool can change or delete things. Arguments: {args},Esta ferramenta pode alterar ou apagar coisas. Argumentos: {args}
+chatPlugins.confirmRun,Run,Executar
+chatPlugins.denied,The operator refused to run this tool.,O operador recusou executar esta ferramenta.
+chatPlugins.toolRun,Tool {tool},Ferramenta {tool}
+chatPlugins.event,Event from {plugin},Evento de {plugin}
 chat.attachmentAlt,Sent image: {name},Imagem enviada: {name}
 chat.attachmentFormatAria,Format {format},Formato {format}
 chat.attachmentResized,Resized automatically,Redimensionada automaticamente

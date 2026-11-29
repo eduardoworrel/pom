@@ -34,6 +34,10 @@ When the network serves an image model, a **Generate image** menu appears below 
 
 An administrator who publishes a ComfyUI workflow chooses which of its inputs the Chat fills (a text, a number, a switch, a list of options, an image) and writes what it does. Each such workflow becomes a function: in **Automatic** the model calls it when the conversation asks for it, filling the values itself, and under **Functions** in the same menu **Run...** opens a form with a field per input, already set to the workflow's values. A workflow can make images, video or audio; video and audio play in the answer with **Download**. The same functions work through the API with any key of this node, for programs that call tools themselves.
 
+## Plugin tools
+
+Type **@** in the box to list this machine's plugins that offer tools (the harness, for example) and pick one: it shows as a chip above the box, the conversation remembers it, and the model can use that plugin's tools while it answers. The X on the chip takes it out. Without a pick the model only sees the tools that list and open plugins, so it can still ask for one by itself. A tool that can change or delete something asks you first with **Run**; refusing tells the model you said no. Each tool the model called shows under the answer, folded, with what it sent and what came back. While a plugin is in the conversation, the events it publishes (an agent that finished, for example) show as cards in the conversation. The Chat talks to its own node with your panel session; plugin confirmations with buttons still arrive in the bell.
+
 ## After an answer
 
 Each answer carries a short line with the time to the first token and the speed of the generation. Opening it shows the full telemetry: the machines of the path, the network time between them, how long each hop took and the format of the hidden state that crossed the network. A thought, when the model thinks, stays closed above the answer and opens on a click.

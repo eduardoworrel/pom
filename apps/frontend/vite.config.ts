@@ -108,7 +108,7 @@ const docsDirectory = fileURLToPath(new URL("./src/docs", import.meta.url)).repl
  * same. That is why the node's `/admin` goes in as a regular expression that
  * excludes the `-ui` explicitly.
  */
-const proxied = ["/api", "/v1", "^/admin(?!-ui)", "/peers", "/health", "/generate"];
+const proxied = ["/api", "/v1", "/mcp", "^/admin(?!-ui)", "/peers", "/health", "/generate"];
 
 export default defineConfig({
   base: "/admin-ui/",

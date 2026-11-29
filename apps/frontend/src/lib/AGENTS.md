@@ -57,6 +57,18 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   associate the complete telemetry capture with the specific reply while the
   persisted message patch settles. A 402 sets `errorKind: "payment_required"` on the reply, which the
   Chat shows as out of credit with a link to `/config/credit`.
+- `mcpClient.ts` - `McpClient`, a thin wrapper over `@modelcontextprotocol/sdk`
+  (`Client` + `StreamableHTTPClientTransport`, loaded on `connect` in its own
+  chunk) for the node's `/mcp` with the panel session's cookie: `connect(plugins)`
+  (`/mcp?plugins=a,b`), `listTools` (with `destructive` from
+  `annotations.destructiveHint`), `call`, `plugins` (parses `pom.plugins`),
+  `open`/`close`, `onEvent` (`notifications/message` data `{plugin, type,
+  payload}`), `onToolsChanged`, `dispose`. `openAiTools`/`toOpenAiName` turn
+  `harness.send_message` into the OpenAI-safe `harness__send_message` and back.
+  `chatMcp.ts` `useChatMcp` is the Chat's session: one connection per mount,
+  the server's open plugins synced to `ChatSession.openPlugins`. A
+  `chatStore` `onToolCalls` that returns `{messages, tools?}` continues the
+  request on the same reply (tool rounds).
 - `chatWaiting.ts` - which line the Chat shows before the first token: the
   set (`wake`, `pieces`, `assemble`, `long`) from the `asleep` flag and the
   elapsed time, and the rotation inside it. Texts are `chat.wait.<set>.<n>`;

@@ -34,6 +34,10 @@ Quando a rede serve um modelo de imagem, um menu **Gerar imagem** aparece embaix
 
 Um administrador que publica um fluxo do ComfyUI escolhe quais entradas o Chat preenche (um texto, um número, uma chave, uma lista de opções, uma imagem) e escreve o que ele faz. Cada fluxo assim vira uma função: no **Automático** o modelo a chama quando a conversa pede, preenchendo os valores, e em **Funções**, no mesmo menu, **Executar...** abre um formulário com um campo por entrada, já com os valores do fluxo. Um fluxo pode fazer imagens, vídeo ou áudio; vídeo e áudio tocam na resposta, com **Baixar**. As mesmas funções funcionam pela API com qualquer chave deste nó, para programas que chamam ferramentas por conta própria.
 
+## Ferramentas de plugins
+
+Digite **@** na caixa para listar os plugins desta máquina que oferecem ferramentas (o harness, por exemplo) e escolha um: ele aparece como uma etiqueta acima da caixa, a conversa se lembra dele e o modelo pode usar as ferramentas desse plugin enquanto responde. O X da etiqueta o tira. Sem escolha, o modelo só vê as ferramentas que listam e abrem plugins, então ainda pode pedir um por conta própria. Uma ferramenta que pode alterar ou apagar algo pergunta antes com **Executar**; recusar avisa o modelo que você disse não. Cada ferramenta que o modelo chamou aparece embaixo da resposta, recolhida, com o que enviou e o que voltou. Enquanto um plugin está na conversa, os eventos que ele publica (um agente que terminou, por exemplo) aparecem como cartões na conversa. O Chat fala com o próprio nó usando a sua sessão do painel; confirmações de plugins com botões continuam chegando no sino.
+
 ## Depois de uma resposta
 
 Cada resposta traz uma linha curta com o tempo até o primeiro token e a velocidade da geração. Abrindo, aparece a telemetria completa: as máquinas do caminho, o tempo de rede entre elas, quanto durou cada salto e o formato do estado oculto que atravessou a rede. O pensamento, quando o modelo pensa, fica fechado acima da resposta e abre com um clique.

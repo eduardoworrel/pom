@@ -459,6 +459,27 @@ while the node does not answer.
   carries Approve / Decline for its pending request (`useAdmissions`,
   `admissionsApi.decide`). `?lobby=<node_id>` (the bell's link) opens the lobby
   on that thread and is then dropped from the address.
+### Plugin tools (MCP)
+
+`Chat.tsx` is an MCP client of its own node (`/mcp`, `crates/node/src/mcp.rs`)
+through `lib/chatMcp.ts` `useChatMcp` over `lib/mcpClient.ts`, authenticated by
+the panel session (same-origin cookie, no Authorization header). `@` in the
+composer opens `components/PluginMention.tsx` with the plugins `pom.plugins`
+lists; a pick goes to `ChatSession.openPlugins` (chips above the box) and the
+hook keeps the server's open set equal to it. On send, when the node has a
+plugin with tools, the request carries the listed tools (the `pom.*` built-ins
+plus the open plugins' ones) next to the image tools, renamed for OpenAI
+(`harness.send_message` -> `harness__send_message`, mapped back by
+`openAiTools`). A plugin call runs through MCP (a `destructiveHint` tool asks
+first in a `Confirm`), the results go back as `tool` messages and the model
+writes again on the same reply (`chatStore` tool rounds, at most 8); the reply
+keeps them in `toolRuns`, drawn folded under the answer. Only the reply text is
+sent in later turns. Events (`notifications/message`) of an open plugin become
+`event` rows with `pluginEvent`, drawn by `components/PluginEventCard.tsx`;
+they are appended after a running stream ends. A plugin the model opened by
+itself stays open in the MCP session but is not added to `openPlugins`. Tests:
+`Chat.mcp.test.tsx`.
+
 ## Information screens
 - `Documentation.tsx` - Two audiences, one screen, switched by a tab pair at
   the top of the navigation column (`?tab=guides|reference`).
