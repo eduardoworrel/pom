@@ -283,6 +283,17 @@ An API key never leaves the node that minted it.
   it before the request leaves; the principal admits the message by the
   sender's transport identity and membership.
 
+## Plugin tools at `/mcp`
+
+A plugin tool runs on this machine with this machine's data, so `/mcp` does
+not open to every inference key: a key handed out to use the models runs no
+plugin tool. `auth::PluginToolsAuth` admits only a key minted with
+`plugin_tools` (off by default, set by the operator on the keys screen; keys
+from before the column stay off) and the operator's panel session
+(`plugins::operator_panel_request`, shared with the notice answer route). It
+refuses the connection key, inference-only keys and any request that came from
+another node (`local_only`), whatever credential it carries.
+
 ## Logs, audit and plugins
 
 Admins see every member's logs and request audit; any other node sees only its
@@ -480,6 +491,12 @@ plugin never sees a cookie. Design:
   alive.
 - **Clock skew** beyond 30 s breaks token checks between the affected nodes.
 - **Plugins** enforce roles themselves through `caller.role`.
+- **Local mode without a password**: the gate admits every loopback request as
+  the operator, and the panel check falls back to `Sec-Fetch-Site:
+  same-origin` with a matching `Origin`, headers a local process can forge. On
+  such a machine any local process can open `/mcp` and answer plugin notices as
+  the operator; setting a panel password closes it (a session cookie is then
+  required).
 
 Code: `crates/node/src/membership.rs`, `admin_trust.rs`,
 `backend/webui/membership.rs`, `backend/gateway/state.rs` (`caller_may_ask`),

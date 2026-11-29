@@ -555,7 +555,11 @@ deactivation, update, installation and a failed heartbeat (which may stop the ho
 
 `src/mcp.rs` is the node's MCP server at `/mcp` (`GET`/`POST`/`DELETE`, merged
 in `gateway/http.rs`), built on the official Rust SDK `rmcp` (streamable HTTP,
-`LocalSessionManager`, 30 min idle expiry). `mcp_route` checks `ApiKeyAuth`,
+`LocalSessionManager`, 30 min idle expiry). `mcp_route` checks
+`auth::PluginToolsAuth` (a key minted with `plugin_tools`, or the operator's
+panel session through `plugins::operator_panel_request`; never the connection
+key, an inference-only key or another node, `local_only`; `/mcp` is on the
+gate's pipeline/public list so a harness key reaches it),
 puts the `GatewayState` in the request extensions and hands the request to the
 one `StreamableHttpService` kept in `GatewayState.mcp` (`McpSessions`). Each
 session is a `PomMcp` handler with its own open-plugin set and peer: a new

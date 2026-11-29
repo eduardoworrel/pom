@@ -419,10 +419,12 @@ impl ServerHandler for PomMcp {
     }
 }
 
-/// `POST|GET|DELETE /mcp`: the API key is checked here, then rmcp serves the
-/// request; the node state rides in the request so the session can keep it.
+/// `POST|GET|DELETE /mcp`: only this machine's operator gets here - a key
+/// minted with the plugin-tools permission or the panel session, never an
+/// inference-only key nor another node (`auth::PluginToolsAuth`). rmcp then
+/// serves the request; the node state rides in it so the session can keep it.
 async fn mcp_route(
-    _auth: crate::auth::ApiKeyAuth,
+    _auth: crate::auth::PluginToolsAuth,
     axum::extract::State(state): axum::extract::State<GatewayState>,
     mut request: axum::extract::Request,
 ) -> axum::response::Response {
@@ -454,7 +456,10 @@ mod tests {
     use rmcp::{ClientHandler, RoleClient, ServiceExt};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// Minted with the plugin-tools permission.
     const API_KEY: &str = "pom-mcp-test-key";
+    /// An inference-only key of the same node.
+    const INFERENCE_KEY: &str = "pom-mcp-inference-key";
 
     /// Counts the `tools/list_changed` notifications a client got.
     #[derive(Clone, Default)]
@@ -489,6 +494,7 @@ mod tests {
 
     struct Fixture {
         base: String,
+        state: GatewayState,
         mcp: Arc<McpSessions>,
         chat: Arc<crate::plugins::PluginRuntime>,
         _directory: tempfile::TempDir,
@@ -516,18 +522,29 @@ mod tests {
             active: true,
             created_at: String::new(),
             user_id: String::new(),
+            plugin_tools: true,
         };
         state.database.insert_api_key(&api_key).unwrap();
-        state.auth.write().await.api_keys.push(api_key);
+        let inference_only = crate::config::ApiKey {
+            id: "mcp-inference".into(),
+            key_hash: crate::auth::api_key_hash(INFERENCE_KEY),
+            label: "inference".into(),
+            plugin_tools: false,
+            ..api_key.clone()
+        };
+        state.database.insert_api_key(&inference_only).unwrap();
+        state.auth.write().await.api_keys.extend([api_key, inference_only]);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let mcp = state.mcp.clone();
-        let app = routes().with_state(state);
+        let state_for_tests = state.clone();
+        let app = routes().with_state(state.clone());
         let server = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
         Fixture {
             base: format!("http://{addr}"),
+            state: state_for_tests,
             mcp,
             chat,
             _directory: directory,
@@ -681,6 +698,146 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), 401);
+    }
+
+    /// `POST /mcp initialize` straight through the routes, so a test can put
+    /// on it what only the transport sets (the peer's address, a peer's
+    /// identity).
+    async fn initialize_with(
+        fixture: &Fixture,
+        build: impl FnOnce(axum::http::request::Builder) -> axum::http::request::Builder,
+        extensions: impl FnOnce(&mut axum::http::Extensions),
+    ) -> (axum::http::StatusCode, String) {
+        use tower::ServiceExt;
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "t", "version": "1"}}});
+        let builder = axum::http::Request::post("/mcp")
+            .header("host", "127.0.0.1")
+            .header("accept", "application/json, text/event-stream")
+            .header("content-type", "application/json");
+        let mut request = build(builder)
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        extensions(request.extensions_mut());
+        let response = routes()
+            .with_state(fixture.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap_or_default();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn loopback(extensions: &mut axum::http::Extensions) {
+        extensions.insert(crate::serve::PeerAddr("127.0.0.1:50000".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn an_inference_key_cannot_open_mcp() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| request.header("authorization", format!("Bearer {INFERENCE_KEY}")),
+            |_| {},
+        )
+        .await;
+        assert_eq!(status, 403, "{body}");
+        assert!(body.contains("plugin_tools_not_allowed"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_plugin_tools_key_opens_mcp() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| request.header("x-api-key", API_KEY),
+            |_| {},
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+    }
+
+    #[tokio::test]
+    async fn the_connection_key_cannot_open_mcp() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let connection_key = fixture.state.auth.read().await.connection_key.clone();
+        assert!(!connection_key.is_empty());
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| request.header("authorization", format!("Bearer {connection_key}")),
+            |_| {},
+        )
+        .await;
+        assert_eq!(status, 403, "{body}");
+        assert!(body.contains("plugin_tools_not_allowed"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn the_panel_session_opens_mcp() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let password_hash = fixture
+            .state
+            .auth
+            .read()
+            .await
+            .admin_access_token
+            .clone()
+            .unwrap_or_default();
+        let session = fixture.state.admin_sessions.lock().await.issue(&password_hash);
+        let cookie_name =
+            crate::auth::admin_session_cookie_name(&axum::http::HeaderMap::new(), false);
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| request.header("cookie", format!("{cookie_name}={session}")),
+            loopback,
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+
+        // The same machine, but not the panel: no session cookie and no
+        // same-origin browser fetch.
+        let (status, body) = initialize_with(&fixture, |request| request, loopback).await;
+        assert_eq!(status, 401, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_request_from_another_node_is_local_only() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let other = crate::identity::Identity::generate();
+        let endpoint_id = crate::p2p::secret_key(&other.signing_key).public().to_string();
+        let caller = crate::serve::TransportPeer::from_endpoint_id(&endpoint_id)
+            .expect("another node's transport identity");
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| request.header("x-api-key", API_KEY),
+            |extensions| {
+                extensions.insert(caller);
+            },
+        )
+        .await;
+        assert_eq!(status, 403, "{body}");
+        assert!(body.contains("local_only"), "{body}");
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| {
+                request
+                    .header("x-api-key", API_KEY)
+                    .header(crate::auth::INTERNAL_NODE_REQUEST_HEADER, "1")
+            },
+            |_| {},
+        )
+        .await;
+        assert_eq!(status, 403, "{body}");
+        assert!(body.contains("local_only"), "{body}");
     }
 
     #[tokio::test]

@@ -5113,6 +5113,29 @@ async fn panel_request(state: &crate::gateway::GatewayState, headers: &axum::htt
         && crate::plugin_proxy::same_origin(headers)
 }
 
+/// Whether a request is this machine's operator acting from the panel, the
+/// check every operator-only route shares (a notice answer, `/mcp` through
+/// `auth::PluginToolsAuth`): `principal` is what the administrative gate
+/// (`auth::AdminAuth`) made of the request and must be
+/// `SessionPrincipal::Operator`; a request carrying a control signature, the
+/// node-to-node marker or a plugin host token is refused whatever else it
+/// carries; and the request must come from the panel itself
+/// ([`panel_request`]).
+pub(crate) async fn operator_panel_request(
+    state: &crate::gateway::GatewayState,
+    principal: Option<&crate::user_session::SessionPrincipal>,
+    headers: &axum::http::HeaderMap,
+) -> bool {
+    let operator = matches!(
+        principal,
+        Some(crate::user_session::SessionPrincipal::Operator)
+    );
+    let from_a_node = headers.contains_key(crate::auth::CONTROL_SIGNATURE_HEADER)
+        || headers.contains_key(crate::auth::INTERNAL_NODE_REQUEST_HEADER);
+    let from_a_plugin = headers.contains_key(crate::plugin_host_api::HOST_API_TOKEN_HEADER);
+    operator && !from_a_node && !from_a_plugin && panel_request(state, headers).await
+}
+
 /// `POST /api/ui/notifications/:id/answer {action}`: the operator presses a
 /// button of a plugin notice in the bell. Only this machine's operator
 /// answers: the request must have passed the panel's administrative gate
@@ -5120,7 +5143,7 @@ async fn panel_request(state: &crate::gateway::GatewayState, headers: &axum::htt
 /// `SessionPrincipal::Operator`) and come from the panel itself
 /// ([`panel_request`]); the connection key alone, a peer-signed or
 /// node-to-node request, a request carrying a plugin host token and a
-/// person's provider session are refused (`403`).
+/// person's provider session are refused (`403`, [`operator_panel_request`]).
 /// Only the first answer counts (`409` after it, or once the notice expired;
 /// `404` once the closed entry was dropped); the plugin gets
 /// `notification.answer {notice_id, action, by: "operator"}` (`by` is fixed
@@ -5135,15 +5158,9 @@ pub(crate) async fn answer_plugin_notice(
     let refuse = |status: StatusCode, error: &str| {
         (status, axum::Json(serde_json::json!({ "error": error }))).into_response()
     };
-    let operator = matches!(
-        principal.as_ref().map(|principal| &principal.0),
-        Some(crate::user_session::SessionPrincipal::Operator)
-    );
-    let from_a_node = headers.contains_key(crate::auth::CONTROL_SIGNATURE_HEADER)
-        || headers.contains_key(crate::auth::INTERNAL_NODE_REQUEST_HEADER);
-    let from_a_plugin =
-        headers.contains_key(crate::plugin_host_api::HOST_API_TOKEN_HEADER);
-    if !operator || from_a_node || from_a_plugin || !panel_request(&state, &headers).await {
+    if !operator_panel_request(&state, principal.as_ref().map(|principal| &principal.0), &headers)
+        .await
+    {
         return refuse(StatusCode::FORBIDDEN, "only this machine's operator answers");
     }
     match state.plugins.answer_notice(&id, &body.action, "operator").await {

@@ -865,6 +865,7 @@ mod tests {
                 active: true,
                 created_at: "2026-11-14T00:00:00Z".into(),
                 user_id: String::new(),
+                plugin_tools: false,
             })
             .unwrap();
 
@@ -931,6 +932,7 @@ mod tests {
                 active: true,
                 created_at: "2026-11-14T00:00:00Z".into(),
                 user_id: String::new(),
+                plugin_tools: false,
             })
             .unwrap();
         let app = axum::Router::new()

@@ -26,6 +26,7 @@ mod tests {
                 active: true,
                 created_at: "2026-09-07T00:00:00Z".into(),
                 user_id: String::new(),
+                plugin_tools: false,
             })
             .unwrap();
         let app = Router::new()

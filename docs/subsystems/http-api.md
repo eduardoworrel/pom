@@ -1139,8 +1139,19 @@ tool-call loop against POM; the gateway never runs a tool inside
 
 `GET`/`POST`/`DELETE /mcp` is an MCP server (streamable HTTP, protocol
 versions 2024-11-05 to 2025-11-25) that serves the tools active plugins
-declare in their release manifest. It needs a key this node minted
-(`ApiKeyAuth`, like `/v1`): without one it is 401, with an invalid one 403; an
+declare in their release manifest. Only this machine's operator opens it
+(`PluginToolsAuth`): an active key this node minted with the plugin-tools
+permission (`POST /admin/api-keys {plugin_tools: true}`; the list returns
+`plugin_tools` on every key, off for keys from before the flag), or the
+operator's panel session (the gate's verdict must be the operator and the
+request must come from the panel: a live session cookie, or
+`Sec-Fetch-Site: same-origin` with a matching `Origin`). The connection key,
+an inference-only key and the chat token get `403
+{"error":"plugin_tools_not_allowed"}`; a request that reached this node from
+another one (a peer's mutual TLS identity, the tunnel, a delegated request, a
+control signature or the node-to-node marker) gets `403
+{"error":"local_only"}`, even with a plugin-tools key; no credential is 401.
+`/mcp` sits outside the UI gate, like `/v1`, and judges its callers itself. An
 unknown or expired `Mcp-Session-Id` is 404. Sessions expire after 30 minutes
 idle. A new session lists only `pom.plugins` (one line per plugin with tools:
 code, summary, tool count), `pom.open_plugin {code}` and

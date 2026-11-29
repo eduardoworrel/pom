@@ -22,6 +22,10 @@ The secret appears only once, in the window right after creation. The list keeps
 Point the app at `http://<node>:8080/v1` and give it the token, as Bearer or as `x-api-key`.
 :::
 
+:::note Plugin tools are a separate permission
+A new token only calls the models. Tick **Can call this machine's plugin tools** when creating it to let a harness run the tools of this machine's plugins at `/mcp`, with this machine's data; such tokens carry a *plugin tools* badge. Leave it off for a token you hand to someone only to use the models. The panel's own Chat reaches the tools with your panel session, and no other machine can call them.
+:::
+
 :::note A key never leaves its node
 A token is valid only on the node that minted it, and it survives a change of network. The other machines accept the work because the gateway is a member, not because of the client's key.
 :::

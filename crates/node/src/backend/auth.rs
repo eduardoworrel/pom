@@ -1172,6 +1172,112 @@ where
     }
 }
 
+/// A caller allowed to run this machine's plugin tools at `/mcp`.
+///
+/// A plugin tool runs here, with this machine's data, so `/mcp` does not open
+/// to everyone who holds an inference key: such a key may have been handed out
+/// to use the models. Two credentials open it, and nothing else:
+///
+/// - an active key this node minted with `plugin_tools` set
+///   (`POST /admin/api-keys {plugin_tools: true}`);
+/// - the operator's own panel session: the administrative gate's verdict
+///   (`AdminAuth`, or the `SessionPrincipal` the gate already left on the
+///   request) must be the operator, and the request must come from the panel
+///   (`plugins::operator_panel_request`: a live session cookie, or
+///   `Sec-Fetch-Site: same-origin` with a matching `Origin`).
+///
+/// The connection key, an inference-only key and the chat token are refused
+/// (`403 plugin_tools_not_allowed`), and so is any request that reached this
+/// node from another one, whatever it carries: a transport identity (peer
+/// mutual TLS or the tunnel, `serve::TransportPeer`), a visitor request an
+/// entry node runs (`delegation::Delegated`), a control signature or the
+/// node-to-node marker (`403 local_only`).
+pub struct PluginToolsAuth;
+
+pub enum PluginToolsRejection {
+    Missing,
+    NotAllowed,
+    LocalOnly,
+}
+
+impl IntoResponse for PluginToolsRejection {
+    fn into_response(self) -> axum::response::Response {
+        let (status, error) = match self {
+            PluginToolsRejection::Missing => (StatusCode::UNAUTHORIZED, "missing Authorization header"),
+            PluginToolsRejection::NotAllowed => (StatusCode::FORBIDDEN, "plugin_tools_not_allowed"),
+            PluginToolsRejection::LocalOnly => (StatusCode::FORBIDDEN, "local_only"),
+        };
+        (status, Json(json!({ "error": error }))).into_response()
+    }
+}
+
+#[async_trait]
+impl<S> FromRequestParts<S> for PluginToolsAuth
+where
+    S: Send + Sync,
+    crate::gateway::GatewayState: axum::extract::FromRef<S>,
+{
+    type Rejection = PluginToolsRejection;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let State(gateway): State<crate::gateway::GatewayState> =
+            State::from_request_parts(parts, state)
+                .await
+                .map_err(|_| PluginToolsRejection::Missing)?;
+        let from_another_node = parts
+            .extensions
+            .get::<crate::serve::TransportPeer>()
+            .is_some()
+            || parts
+                .extensions
+                .get::<crate::delegation::Delegated>()
+                .is_some()
+            || parts.headers.contains_key(CONTROL_SIGNATURE_HEADER)
+            || parts.headers.contains_key(INTERNAL_NODE_REQUEST_HEADER);
+        if from_another_node {
+            return Err(PluginToolsRejection::LocalOnly);
+        }
+        let candidates: Vec<String> = credential_candidates(&parts.headers)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        for token in &candidates {
+            // SQLite, not the startup snapshot, as for `ApiKeyAuth`: a
+            // revocation takes effect at once.
+            if gateway
+                .database
+                .api_key_for_token(token)
+                .ok()
+                .flatten()
+                .is_some_and(|key| key.plugin_tools)
+            {
+                return Ok(PluginToolsAuth);
+            }
+        }
+        // The panel: the gate already ran on an administrative path and left
+        // its verdict; `/mcp` sits outside the gate, so ask it here.
+        let principal = match parts
+            .extensions
+            .get::<crate::user_session::SessionPrincipal>()
+            .cloned()
+        {
+            Some(principal) => Some(principal),
+            None => AdminAuth::from_request_parts(parts, &gateway)
+                .await
+                .ok()
+                .map(|auth| auth.principal),
+        };
+        if crate::plugins::operator_panel_request(&gateway, principal.as_ref(), &parts.headers).await {
+            return Ok(PluginToolsAuth);
+        }
+        if candidates.is_empty() {
+            Err(PluginToolsRejection::Missing)
+        } else {
+            Err(PluginToolsRejection::NotAllowed)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1550,6 +1656,7 @@ mod tests {
             active: true,
             created_at: String::new(),
             user_id: String::new(),
+            plugin_tools: false,
         };
         assert_eq!(api_key_identity(&key), "finance-id");
         assert_ne!(api_key_identity(&key), "sk-secret");
@@ -1620,6 +1727,7 @@ mod tests {
                     active: true,
                     created_at: String::new(),
                     user_id: String::new(),
+                    plugin_tools: false,
                 },
                 crate::config::ApiKey {
                     id: "revoked-id".into(),
@@ -1631,6 +1739,7 @@ mod tests {
                     active: false,
                     created_at: String::new(),
                     user_id: String::new(),
+                    plugin_tools: false,
                 },
             ],
             blocked_nodes: vec![],
@@ -1698,6 +1807,7 @@ mod tests {
                 active: true,
                 created_at: String::new(),
                 user_id: String::new(),
+                plugin_tools: false,
             }],
             blocked_nodes: vec![],
             quic_enabled: false,
@@ -1744,6 +1854,7 @@ mod tests {
             active: true,
             created_at: String::new(),
             user_id: String::new(),
+            plugin_tools: false,
         };
         state.database.insert_api_key(&key).unwrap();
         state.auth.write().await.api_keys.push(key);

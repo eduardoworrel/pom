@@ -1220,6 +1220,7 @@ mod tests {
             active: true,
             created_at: String::new(),
             user_id: String::new(),
+            plugin_tools: true,
         };
         state.database.insert_api_key(&api_key).unwrap();
         state.auth.write().await.api_keys.push(api_key);

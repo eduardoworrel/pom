@@ -146,6 +146,19 @@ pub(crate) async fn create_key_for(
     node_id: String,
     user_id: String,
 ) -> anyhow::Result<IssuedApiKey> {
+    mint_key(state, label, node_id, user_id, false).await
+}
+
+/// The one place a key is minted. `plugin_tools` lets the key open this
+/// machine's plugin tools at `/mcp` as well (`auth::PluginToolsAuth`); only
+/// the operator's `POST /admin/api-keys` sets it.
+async fn mint_key(
+    state: &crate::gateway::GatewayState,
+    label: String,
+    node_id: String,
+    user_id: String,
+    plugin_tools: bool,
+) -> anyhow::Result<IssuedApiKey> {
     let secret = crate::auth::generate_api_key_secret();
     let key = ApiKey {
         id: Uuid::new_v4().simple().to_string(),
@@ -157,6 +170,7 @@ pub(crate) async fn create_key_for(
         active: true,
         created_at: chrono::Utc::now().to_rfc3339(),
         user_id,
+        plugin_tools,
     };
     state.database.insert_api_key(&key)?;
     refresh_api_key_snapshot(state).await?;
@@ -1501,6 +1515,9 @@ async fn list_api_keys(
 #[derive(Debug, Deserialize)]
 struct GenerateKeyRequest {
     label: Option<String>,
+    /// Whether the key may also call this machine's plugin tools at `/mcp`.
+    #[serde(default)]
+    plugin_tools: bool,
 }
 
 /// Mint a token.
@@ -1517,10 +1534,12 @@ async fn generate_api_key(
     State(state): State<crate::gateway::GatewayState>,
     Json(req): Json<GenerateKeyRequest>,
 ) -> impl IntoResponse {
-    let key = match create_key(
+    let key = match mint_key(
         &state,
         req.label.unwrap_or_else(|| "default".into()),
         state.network.node_id.clone(),
+        String::new(),
+        req.plugin_tools,
     )
     .await
     {
@@ -1670,6 +1689,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn creating_a_key_with_plugin_tools_keeps_the_flag() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        state.auth.write().await.profile = NodeProfile::Admin;
+        let mint = |body: &'static str| {
+            admin_routes().with_state(state.clone()).oneshot(
+                Request::post("/admin/api-keys")
+                    .header("authorization", "Bearer chave")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+        };
+        let response = mint(r#"{"label":"harness","plugin_tools":true}"#).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let tools = crate::gateway::testkit::body_of(response).await;
+        assert_eq!(tools["plugin_tools"], true);
+        let response = mint(r#"{"label":"models"}"#).await.unwrap();
+        let plain = crate::gateway::testkit::body_of(response).await;
+        assert_eq!(plain["plugin_tools"], false);
+        let stored = state
+            .database
+            .api_key_for_token(tools["key"].as_str().unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(stored.plugin_tools);
+
+        let response = admin_routes()
+            .with_state(state.clone())
+            .oneshot(
+                Request::get("/admin/api-keys")
+                    .header("authorization", "Bearer chave")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let listed = crate::gateway::testkit::body_of(response).await;
+        let flag = |label: &str| {
+            listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|key| key["label"] == label)
+                .unwrap()["plugin_tools"]
+                .clone()
+        };
+        assert_eq!(flag("harness"), true);
+        assert_eq!(flag("models"), false);
+    }
+
+    #[tokio::test]
     async fn generated_key_is_stored_and_revocation_is_persistent() {
         let state = crate::gateway::testkit::state_with("eu", vec![]).await;
         state.auth.write().await.profile = NodeProfile::Admin;
@@ -1749,6 +1819,7 @@ mod tests {
             active: true,
             created_at: "2026-01-01T00:00:00Z".into(),
             user_id: String::new(),
+            plugin_tools: false,
         };
         state.database.insert_api_key(&orphan).unwrap();
 

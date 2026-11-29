@@ -437,6 +437,11 @@ pub struct ApiKey {
     /// keys. Requests with the key carry it as `Caller::user_id`.
     #[serde(default)]
     pub user_id: String,
+    /// Whether the key also opens this machine's plugin tools at `/mcp`
+    /// (`auth::PluginToolsAuth`). Off by default: a key handed out to use the
+    /// models runs no plugin tool with this machine's data.
+    #[serde(default)]
+    pub plugin_tools: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2293,6 +2298,7 @@ mod tests {
                     active: false,
                     created_at: "2026-01-01T00:00:00Z".into(),
                     user_id: String::new(),
+                    plugin_tools: false,
                 },
                 ApiKey {
                     id: "active-id".into(),
@@ -2304,6 +2310,7 @@ mod tests {
                     active: true,
                     created_at: "2026-02-01T00:00:00Z".into(),
                     user_id: String::new(),
+                    plugin_tools: false,
                 },
             ],
             blocked_nodes: vec![],

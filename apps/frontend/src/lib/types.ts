@@ -2053,6 +2053,8 @@ export interface ApiKey {
   origin_node_id?: string;
   active: boolean;
   created_at: string;
+  /** Whether the key also opens this machine's plugin tools at `/mcp`. */
+  plugin_tools?: boolean;
 }
 
 /** The response that mints a key: the only one that carries the secret. */

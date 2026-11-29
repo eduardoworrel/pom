@@ -916,6 +916,10 @@ pub(super) fn is_pipeline_or_public_path(path: &str) -> bool {
         || path.starts_with("/api/internal/")
         || path.starts_with("/api/plugin-host/")
         || path.starts_with("/v1/")
+        // `/mcp` judges its own callers (`auth::PluginToolsAuth`): an
+        // operator-minted plugin-tools key from a harness, or the panel
+        // session, which the extractor asks the gate about itself.
+        || path == crate::mcp::MCP_PATH
         || path.starts_with(crate::user_session::AUTH_PREFIX)
 }
 

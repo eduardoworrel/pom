@@ -22,6 +22,10 @@ O segredo aparece uma única vez, na janela logo depois de criar. A lista guarda
 Aponte o app para `http://<nó>:8080/v1` e dê o token, como Bearer ou como `x-api-key`.
 :::
 
+:::note Ferramentas de plugins são uma permissão à parte
+Um token novo só chama os modelos. Marque **Pode chamar as ferramentas de plugins desta máquina** ao criar para deixar um harness rodar as ferramentas dos plugins desta máquina em `/mcp`, com os dados desta máquina; esses tokens levam o selo *ferramentas de plugins*. Deixe desmarcado num token que você entrega a alguém só para usar os modelos. O Chat do próprio painel chega às ferramentas com a sua sessão do painel, e nenhuma outra máquina consegue chamá-las.
+:::
+
 :::note Uma chave nunca sai do nó dela
 Um token só vale no nó que o criou, e sobrevive a uma troca de rede. As outras máquinas aceitam o trabalho porque o gateway é membro, não por causa da chave do cliente.
 :::

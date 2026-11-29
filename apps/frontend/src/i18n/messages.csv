@@ -1903,6 +1903,9 @@ keys.networkNode,Network node,Nó da rede
 keys.newToken,New token,Novo token
 keys.nodeHint,"The token works on this node only and never leaves it. It keeps working when this node joins another network, so clients need no change.","O token funciona só neste nó e nunca sai dele. Ele continua valendo quando este nó entra em outra rede, então os clientes não precisam mudar nada."
 keys.openaiAccess,"OpenAI-compatible routes (/v1), so chat works without creating a token.","As rotas compatíveis com OpenAI (/v1), para que o chat funcione sem criar token."
+keys.pluginToolsBadge,plugin tools,ferramentas de plugins
+keys.pluginToolsHint,"Lets a harness run the tools of this machine's plugins at /mcp, with this machine's data. Leave it off for a key handed out only to use the models.","Permite que um harness rode as ferramentas dos plugins desta máquina em /mcp, com os dados desta máquina. Deixe desligado numa chave entregue só para usar os modelos."
+keys.pluginToolsOption,Can call this machine's plugin tools,Pode chamar as ferramentas de plugins desta máquina
 keys.purpose,Purpose,Para que serve
 keys.purposeHint,Appears on the Logs screen for every request.,Aparece na tela de Logs em todas as requisições.
 keys.purposePlaceholder,"opencode, dashboard, CI...","opencode, painel, CI..."
