@@ -481,6 +481,11 @@ pub struct Config {
     /// this struct and is always on.
     #[serde(default, skip_serializing_if = "crate::memberships::Memberships::is_empty")]
     pub memberships: crate::memberships::Memberships,
+    /// Set only on a remote membership's runtime config (never saved): the
+    /// network an inference call with no network header belongs to there,
+    /// since that network's other nodes send none (plan task 5.0).
+    #[serde(skip)]
+    pub serving_network: Option<crate::memberships::NetworkId>,
     /// This file is a local preference shell waiting for first access. It is
     /// set when leaving a network so setup can preserve machine preferences
     /// without booting the old network.
@@ -1689,6 +1694,7 @@ mod tests {
             validator: false,
             admin_delegated: false,
             memberships: Default::default(),
+            serving_network: None,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -1804,6 +1810,7 @@ mod tests {
             validator: false,
             admin_delegated: false,
             memberships: Default::default(),
+            serving_network: None,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -2070,6 +2077,7 @@ mod tests {
             validator: false,
             admin_delegated: false,
             memberships: Default::default(),
+            serving_network: None,
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,
@@ -2282,6 +2290,7 @@ mod tests {
             validator: false,
             admin_delegated: false,
             memberships: Default::default(),
+            serving_network: None,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,

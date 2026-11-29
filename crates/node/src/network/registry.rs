@@ -24,6 +24,8 @@ pub(crate) struct CallNetwork(pub NetworkId);
 pub(crate) struct NetworkRegistry {
     own: Arc<Network>,
     remote: RwLock<HashMap<NetworkId, Arc<Network>>>,
+    /// Each membership's runtime: its slice, its inference server (plan 5.0).
+    runtimes: RwLock<HashMap<NetworkId, Arc<crate::runtime::NodeRuntime>>>,
 }
 
 impl NetworkRegistry {
@@ -31,6 +33,7 @@ impl NetworkRegistry {
         Self {
             own,
             remote: RwLock::new(HashMap::new()),
+            runtimes: RwLock::new(HashMap::new()),
         }
     }
 
@@ -45,6 +48,18 @@ impl NetworkRegistry {
 
     /// Removes a remote membership's context; returns it so the caller can
     /// stop it.
+    pub(crate) fn insert_runtime(&self, id: NetworkId, runtime: Arc<crate::runtime::NodeRuntime>) {
+        self.runtimes.write().unwrap_or_else(|e| e.into_inner()).insert(id, runtime);
+    }
+
+    pub(crate) fn runtime(&self, id: &NetworkId) -> Option<Arc<crate::runtime::NodeRuntime>> {
+        self.runtimes.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+
+    pub(crate) fn remove_runtime(&self, id: &NetworkId) -> Option<Arc<crate::runtime::NodeRuntime>> {
+        self.runtimes.write().unwrap_or_else(|e| e.into_inner()).remove(id)
+    }
+
     pub(crate) fn remove(&self, id: &NetworkId) -> Option<Arc<Network>> {
         self.remote.write().expect("registry lock").remove(id)
     }
@@ -124,6 +139,34 @@ impl NetworkRegistry {
         self.own.clone()
     }
 
+    /// The network a call with no network header belongs to, by its caller
+    /// (plan task 5.0): another network's nodes run builds that send none.
+    /// A caller the own network knows stays there; one exactly one remote
+    /// membership knows is that membership's; anything else is the own
+    /// network's, whose checks decide.
+    pub(crate) async fn network_of_caller(&self, node_id: &str) -> Option<NetworkId> {
+        if self.own.peers.read().await.contains_key(node_id) {
+            return None;
+        }
+        let remote: Vec<(NetworkId, Arc<Network>)> = self
+            .remote
+            .read()
+            .expect("registry lock")
+            .iter()
+            .map(|(id, network)| (id.clone(), network.clone()))
+            .collect();
+        let mut found = None;
+        for (id, network) in remote {
+            if network.peers.read().await.contains_key(node_id) {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(id);
+            }
+        }
+        found
+    }
+
     /// The same, read from a request's extensions.
     pub(crate) fn for_extensions(&self, extensions: &axum::http::Extensions) -> Option<Arc<Network>> {
         self.for_call(extensions.get::<CallNetwork>())
@@ -169,6 +212,28 @@ pub(crate) fn headers_for(network: Option<&NetworkId>) -> reqwest::header::Heade
 }
 
 static REGISTRY: OnceLock<Arc<NetworkRegistry>> = OnceLock::new();
+static RUNTIME_TLS: OnceLock<Option<crate::serve::TlsServer>> = OnceLock::new();
+
+/// The certificate the memberships' inference servers present: this
+/// machine's, the same identity in every network. Set once by the binary
+/// before memberships start.
+pub(crate) fn install_runtime_tls(tls: Option<crate::serve::TlsServer>) {
+    let _ = RUNTIME_TLS.set(tls);
+}
+
+fn runtime_tls() -> Option<crate::serve::TlsServer> {
+    RUNTIME_TLS.get().cloned().flatten()
+}
+
+/// Brings back each membership's recorded slice, after start.
+pub(crate) async fn restore_membership_slices() {
+    let Some(registry) = get() else { return };
+    for id in registry.remote_ids() {
+        if let Some(runtime) = registry.runtime(&id) {
+            runtime.restore_recorded_slice().await;
+        }
+    }
+}
 
 /// Set once by the binary, with the own network. A test bench that never
 /// sets it keeps the connection key alone (`auth::caller_is_member`).
@@ -193,6 +258,11 @@ pub(crate) fn membership_config(
     config.profile = membership.role.profile();
     config.admin_delegated = membership.delegated;
     config.memberships = Default::default();
+    config.serving_network = Some(membership.network_id.clone());
+    // Its inference server is its own (plan task 5.0).
+    if membership.inference_port.is_some() {
+        config.inference_port = membership.inference_port;
+    }
     config
 }
 
@@ -225,7 +295,8 @@ fn attach_with_trust(
     }
     let config = membership_config(own_config, membership);
     let auth: crate::auth::AuthState = Arc::new(tokio::sync::RwLock::new(config));
-    let attached = own.attach().with_admission(auth, trust.clone());
+    let port = membership.inference_port.or(own.inference_port);
+    let attached = own.attach_with_inference_port(port).with_admission(auth, trust.clone());
     attached.set_profile(membership.role.profile());
     attached.set_policy_principal_pubkey(trust.current_primary().pubkey);
     attached.set_trust_version(trust.chain_version());
@@ -243,11 +314,24 @@ pub(crate) async fn start_membership(
         return Ok(existing);
     }
     let context = attach_membership(registry.own(), own_config, membership)?;
-    context
-        .clone()
-        .start_attached(Arc::new(tokio::sync::RwLock::new(None)))
-        .await?;
+    // The assignment this context announces is its runtime's (plan task 5.0).
+    let assignment = Arc::new(tokio::sync::RwLock::new(None));
+    context.clone().start_attached(assignment.clone()).await?;
     registry.insert(membership.network_id.clone(), context.clone());
+    if let Some((auth, _)) = context.admission_parts() {
+        let journal = crate::lastslice::path_for_membership(
+            &crate::config::Config::config_path(),
+            Some(&membership.network_id),
+        );
+        let runtime = crate::runtime::NodeRuntime::for_membership(
+            context.clone(),
+            assignment,
+            runtime_tls(),
+            auth,
+            journal,
+        );
+        registry.insert_runtime(membership.network_id.clone(), runtime);
+    }
     if let Some((auth, _)) = context.admission_parts() {
         if let Err(error) = crate::network_chat::start_membership_chat(&membership.network_id, auth) {
             tracing::warn!(network = %membership.display_name, "membership Chat not opened: {error:#}");
@@ -432,6 +516,7 @@ mod tests {
             delegated: true,
             quotas: Default::default(),
             joined_at: 1,
+            inference_port: None,
         }
     }
 
@@ -474,5 +559,44 @@ mod tests {
         assert!(b.is_stopped());
         assert!(b.is_detached());
         assert!(!own.is_stopped());
+    }
+
+    #[tokio::test]
+    async fn a_headerless_call_belongs_to_the_one_network_that_knows_its_caller() {
+        let own = network("own").await;
+        let registry = NetworkRegistry::new(own.clone());
+        let b = Arc::new(own.attach());
+        let c = Arc::new(own.attach());
+        registry.insert(NetworkId::new("b"), b.clone());
+        registry.insert(NetworkId::new("c"), c.clone());
+        let seed = |net: &Arc<Network>, node: &str| {
+            let net = net.clone();
+            let peer = crate::gateway::testkit::peer(node, node, 1);
+            async move {
+                net.peers.write().await.insert(peer.node_id.clone(), peer);
+            }
+        };
+        seed(&b, "only-in-b").await;
+        seed(&own, "in-own-and-b").await;
+        seed(&b, "in-own-and-b").await;
+        seed(&b, "in-b-and-c").await;
+        seed(&c, "in-b-and-c").await;
+        assert_eq!(registry.network_of_caller("only-in-b").await, Some(NetworkId::new("b")));
+        assert_eq!(registry.network_of_caller("in-own-and-b").await, None);
+        assert_eq!(registry.network_of_caller("in-b-and-c").await, None);
+        assert_eq!(registry.network_of_caller("stranger").await, None);
+    }
+
+    #[test]
+    fn a_membership_runtime_serves_on_its_own_port_for_its_network() {
+        let own: crate::config::Config =
+            serde_json::from_value(serde_json::json!({"profile": "admin", "inference_port": 8181})).unwrap();
+        let mut membership = membership_of(&trust("b-net", 2));
+        membership.inference_port = Some(8182);
+        let config = membership_config(&own, &membership);
+        assert_eq!(config.inference_port, Some(8182));
+        assert_eq!(config.serving_network, Some(membership.network_id.clone()));
+        assert_eq!(own.inference_port, Some(8181));
+        assert!(own.serving_network.is_none());
     }
 }

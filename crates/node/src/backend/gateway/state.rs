@@ -536,6 +536,31 @@ pub struct GatewayState {
 }
 
 impl GatewayState {
+    /// The state a remote membership's calls are served with (plan task
+    /// 5.0): that network's context, runtime, config, trust chain and Chat;
+    /// this machine's identity, store, plugins and clients. `None` when this
+    /// node has no running context for it.
+    pub(crate) fn for_membership(&self, id: &crate::memberships::NetworkId) -> Option<GatewayState> {
+        let registry = crate::registry::get()?;
+        let network = registry.get(id)?;
+        let runtime = registry.runtime(id)?;
+        let (auth, trust) = network.admission_parts()?;
+        let mut state = self.clone();
+        state.local_assignment = runtime.assignment();
+        state.loads = runtime.load_tracker();
+        state.network = network;
+        state.runtime = runtime;
+        state.auth = auth;
+        state.admin_trust = trust;
+        if let Some(chat) = crate::network_chat::remote_chat(id) {
+            state.network_chat = chat;
+        }
+        state.admission_health = Arc::new(AdmissionHealth::default());
+        state.cluster_cache = Arc::new(Mutex::new(ClusterSnapshotCache::default()));
+        state.session_pins = Default::default();
+        Some(state)
+    }
+
     pub(crate) fn signed_control_headers_for(
         signing_key: &ed25519_dalek::SigningKey,
         principal: crate::admin_trust::AuthorityPrincipal,

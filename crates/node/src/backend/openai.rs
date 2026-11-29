@@ -3812,6 +3812,7 @@ mod network_pick_tests {
             delegated: false,
             quotas: Default::default(),
             joined_at: 0,
+            inference_port: None,
         }
     }
 

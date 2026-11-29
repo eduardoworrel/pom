@@ -1767,7 +1767,12 @@ own receive loop hands it the messages of its network
 (`registry::context_for_message`). `leave_network_and_reset` ends one
 membership (`lifecycle::end_membership`: out of `pom.json`, out of the
 registry, its loops stopped) and refuses (`409 own_network`) the own network.
-Each membership has its own Chat (`network_chat::start_membership_chat`,
+A worker membership serves its own slice: the membership has its own
+`NodeRuntime` and inference server on its own port
+(`RemoteMembership.inference_port`), announced by that network's context,
+so the machine may serve layers for its own network and for several others
+at once. Calls from that network's admins reach that runtime through the
+gateway's per-membership router (`http-api.md`). Each membership has its own Chat (`network_chat::start_membership_chat`,
 opened with its context): an action queued there reaches the endpoint
 tagged with its network and goes to that network's principal; a relayed
 message whose sender no own-network peer names as principal goes to the

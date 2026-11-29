@@ -2070,6 +2070,12 @@ impl Network {
     /// it runs the rest of the loops with [`Network::start_attached`]. The
     /// caller sets its admission (`with_admission`) and identity.
     pub(crate) fn attach(&self) -> Self {
+        self.attach_with_inference_port(self.inference_port)
+    }
+
+    /// [`Network::attach`] announcing another inference port: a worker
+    /// membership's own inference server (plan task 5.0).
+    pub(crate) fn attach_with_inference_port(&self, inference_port: Option<u16>) -> Self {
         let mut attached = Self::from_shared_socket(
             self.node_id.clone(),
             self.pubkey.clone(),
@@ -2078,8 +2084,9 @@ impl Network {
             self.socket.clone(),
             NetworkInit {
                 bootstrap_nodes: Vec::new(),
-                inference_port: self.inference_port,
-                inference_quic_port: self.inference_quic_port,
+                inference_port,
+                // The membership's inference server speaks TCP only.
+                inference_quic_port: None,
                 gateway_port: self.gateway_port,
                 gateway_quic_port: self.gateway_quic_port,
             },
@@ -6562,6 +6569,7 @@ mod tests {
             validator: false,
             admin_delegated: false,
             memberships: Default::default(),
+            serving_network: None,
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,

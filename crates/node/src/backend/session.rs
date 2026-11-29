@@ -233,6 +233,7 @@ mod tests {
             validator: false,
             admin_delegated: false,
             memberships: Default::default(),
+            serving_network: None,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,

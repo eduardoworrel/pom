@@ -897,6 +897,15 @@ target at the handler is refused `403 not_transitive`
 also in B cannot use B through it.
 A node with no membership resolves exactly as before.
 
+**Calls from a membership's nodes** (plan task 5.0). The gateway serves a
+call that carries the network header of a remote membership, or that comes
+without one from a caller (as mTLS or the tunnel proved it) only that
+membership knows, through a router built over that membership's state
+(`gateway::membership_dispatch`, `GatewayState::for_membership`): its
+runtime, context, config, trust chain and Chat. Every route - deploy,
+apply, unload, status, `/api/ui/node` - answers as a single-network member
+of that network would, with that network's role checks.
+
 **A membership's Chat** (plan task 4.5). `GET /api/ui/network-chat`,
 `POST /api/ui/network-chat` and `GET /api/ui/network-chat/file/:id` take an
 optional `?network_id=`: that remote membership's Chat instead of the own

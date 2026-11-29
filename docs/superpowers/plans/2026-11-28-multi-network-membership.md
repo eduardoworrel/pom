@@ -213,6 +213,25 @@ in `docs/subsystems/build-and-run.md`).
 
 ## Phase 5 - worker in several networks
 
+- [x] **5.0 A runtime per membership** (decided 2026-11-29: the runtime held
+  one slice, so phase 5 needed a multi-slice runtime). Each membership has
+  its own `NodeRuntime` (`NodeRuntime::for_membership`, in the registry):
+  its own inference server on `RemoteMembership.inference_port` (allocated
+  at join, assigned at start to older entries), announced by that network's
+  context (`Network::attach_with_inference_port`, its runtime's assignment),
+  its own journal (`lastslice::path_for_membership`, restored at start by
+  `restore_membership_slices`), checked with that network's config
+  (`registry::membership_config`, `Config.serving_network` so a header-less
+  inference call on that server is that network's). The gateway serves a
+  call that names a membership - or comes, without a header, from a caller
+  only that membership knows (`registry::network_of_caller`) - through a
+  router built over `GatewayState::for_membership` (`gateway::build_app`,
+  `membership_dispatch`), so every deploy, unload and status route acts on
+  that network's runtime with that network's role checks. Leave and ban
+  stop the runtime and drop the router. Not done: a test through the
+  dispatch with a live registry (the registry is a process global); the
+  memberships share `pom.db` (deployment records) and the model cache.
+
 - [ ] **5.1 Quotas.** `MembershipQuotas` enforced on deploy and download for
   remote worker memberships: `membership_quota_exceeded`. `gpu_arbiter`,
   idle unload and KV budget account per membership. Tests.

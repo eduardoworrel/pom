@@ -831,6 +831,12 @@ boundary.
   use the same `send_to_gateway_over`: direct addresses and, last, the
   tunnel. Only weight transfer stays outside
   the tunnel.
+- `gateway/http.rs` builds the router with `build_app(state)`; the own router
+  carries `membership_dispatch`, which sends a call naming a remote membership
+  (or coming from a caller only it knows) to a router built over
+  `GatewayState::for_membership` - that network's runtime, context, config,
+  trust chain and Chat - so a membership's deploys run with its own role
+  checks on its own runtime (plan 5.0).
 - `serve.rs` - the accept loop: it spies on the first byte, keeps the `PeerAddr` in the
   request (`request_origin`: a request from the loopback carrying the p2p tunnel's mark becomes
   `TUNNELED_ORIGIN`, non-loopback, and that mark header leaves every request - see

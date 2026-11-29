@@ -241,7 +241,7 @@ pub fn inspect() -> LastSlice {
     inspect_at(&path())
 }
 
-fn inspect_at(p: &Path) -> LastSlice {
+pub(crate) fn inspect_at(p: &Path) -> LastSlice {
     let Some(annotation) = read_annotation(p) else {
         return LastSlice::Nothing;
     };

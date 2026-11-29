@@ -419,10 +419,18 @@ pub(crate) async fn end_membership(
     }
     *config = updated;
     drop(config);
-    if let Some(context) = crate::registry::get().and_then(|registry| registry.remove(&id)) {
-        context.stop().await;
+    if let Some(registry) = crate::registry::get() {
+        // Its slice goes first: the inference server it runs for that
+        // network stops, and the journal of that network is cleared.
+        if let Some(runtime) = registry.remove_runtime(&id) {
+            runtime.stop().await;
+        }
+        if let Some(context) = registry.remove(&id) {
+            context.stop().await;
+        }
     }
     crate::network_chat::stop_membership_chat(&id);
+    crate::gateway::forget_membership_app(&id);
     // Best effort, as for the own network: the principal forgets this
     // machine and rotates that network's key.
     if notify {

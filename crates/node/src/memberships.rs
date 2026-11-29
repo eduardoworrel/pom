@@ -106,6 +106,11 @@ pub struct RemoteMembership {
     pub quotas: MembershipQuotas,
     #[serde(default)]
     pub joined_at: i64,
+    /// The port this machine's inference server for that network listens on
+    /// and announces there (plan task 5.0). Allocated at join; `None` on a
+    /// membership saved before, which gets one at start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inference_port: Option<u16>,
 }
 
 /// The networks this node joined besides its own.
@@ -181,6 +186,30 @@ impl Memberships {
         self.check_join(own, &membership.network_id)?;
         self.remote.push(membership);
         Ok(())
+    }
+
+    /// A port for a new membership's inference server: the first above the
+    /// own one that no membership holds.
+    pub fn next_inference_port(&self, own_port: u16) -> u16 {
+        let mut port = own_port.saturating_add(1);
+        while self.remote.iter().any(|m| m.inference_port == Some(port)) {
+            port = port.saturating_add(1);
+        }
+        port
+    }
+
+    /// Gives every membership without a port one (memberships saved before
+    /// 5.0). Returns whether any changed.
+    pub fn assign_inference_ports(&mut self, own_port: u16) -> bool {
+        let mut changed = false;
+        for index in 0..self.remote.len() {
+            if self.remote[index].inference_port.is_none() {
+                let port = self.next_inference_port(own_port);
+                self.remote[index].inference_port = Some(port);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Removes a membership; returns it when there was one.
@@ -265,6 +294,31 @@ pub fn membership_trust_path(id: &NetworkId) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_membership_gets_its_own_inference_port() {
+        let mut memberships = Memberships::default();
+        for (index, id) in ["a", "b", "c"].iter().enumerate() {
+            memberships.remote.push(RemoteMembership {
+                network_id: NetworkId::new(*id),
+                display_name: id.to_string(),
+                role: RemoteRole::Worker,
+                connection_key: String::new(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: (index == 1).then_some(8182),
+            });
+        }
+        assert!(memberships.assign_inference_ports(8181));
+        let ports: Vec<_> = memberships.remote.iter().map(|m| m.inference_port.unwrap()).collect();
+        assert_eq!(ports, vec![8183, 8182, 8184]);
+        assert!(!memberships.assign_inference_ports(8181));
+        assert_eq!(memberships.next_inference_port(8181), 8185);
+    }
+
     use super::*;
 
     fn membership(id: &str, name: &str, role: RemoteRole) -> RemoteMembership {
@@ -279,6 +333,7 @@ mod tests {
             delegated: false,
             quotas: Default::default(),
             joined_at: 0,
+            inference_port: None,
         }
     }
 

@@ -954,6 +954,82 @@ impl NodeRuntime {
         Self::build(net, assignment, None, None, None, last_slice_path)
     }
 
+    /// A remote worker membership's runtime (spec 2026-11-28, plan task
+    /// 5.0): its own inference server on that network's context, checked
+    /// with that network's config, journaled at `last_slice_path`.
+    pub(crate) fn for_membership(
+        net: Arc<Network>,
+        assignment: Arc<RwLock<Option<LayerAssignment>>>,
+        tls: Option<crate::serve::TlsServer>,
+        auth: crate::auth::AuthState,
+        last_slice_path: std::path::PathBuf,
+    ) -> Arc<Self> {
+        Self::build(net, assignment, tls, None, Some(auth), last_slice_path)
+    }
+
+    /// The assignment this runtime publishes.
+    pub(crate) fn assignment(&self) -> Arc<RwLock<Option<LayerAssignment>>> {
+        self.assignment.clone()
+    }
+
+    /// The journal this runtime keeps its slice in.
+    pub(crate) fn last_slice_path(&self) -> &std::path::Path {
+        &self.last_slice_path
+    }
+
+    /// Brings back the slice its journal recorded, as a start after a
+    /// restart: serving, idle or a pending attempt within its budget.
+    pub(crate) async fn restore_recorded_slice(&self) {
+        let path = self.last_slice_path.clone();
+        if crate::lastslice::auto_resume_disabled_at(&path) {
+            warn!("automatic resume blocked by the undeploy command");
+            return;
+        }
+        match crate::lastslice::inspect_at(&path) {
+            crate::lastslice::LastSlice::Serving(cfg) => {
+                let label = cfg.model_label.clone();
+                let (a, b) = (cfg.start_layer, cfg.end_layer);
+                match crate::lastslice::resume_attempt_at(&path, &cfg) {
+                    Ok(attempt) if crate::lastslice::should_resume(attempt) => {
+                        match self.apply_after_restart(cfg).await {
+                            Ok(()) => info!(
+                                "↩️  slice restored after restart: {label} {a}-{b} (attempt {attempt})"
+                            ),
+                            Err(e) => warn!("could not restore the recorded slice: {e}"),
+                        }
+                    }
+                    Ok(attempt) => self.note_unloadable_slice(&cfg, attempt).await,
+                    Err(e) => warn!("could not restore the recorded slice: {e}"),
+                }
+            }
+            crate::lastslice::LastSlice::Idle(cfg) => {
+                let label = cfg.model_label.clone();
+                let (a, b) = (cfg.start_layer, cfg.end_layer);
+                self.restore_idle(cfg).await;
+                info!("↩️  idle slice restored after restart: {label} {a}-{b}");
+            }
+            crate::lastslice::LastSlice::Pending { cfg, attempts } => {
+                if attempts >= crate::lastslice::MAX_PROCESS_RESUMES {
+                    self.note_unloadable_slice(&cfg, attempts).await;
+                } else {
+                    match crate::lastslice::resume_attempt_at(&path, &cfg) {
+                        Ok(attempt) if crate::lastslice::should_resume(attempt) => {
+                            match self.apply_after_restart(cfg).await {
+                                Ok(()) => {
+                                    info!("↩️  resuming the pending deployment on attempt {attempt}")
+                                }
+                                Err(e) => warn!("could not resume the pending deployment: {e}"),
+                            }
+                        }
+                        Ok(attempt) => self.note_unloadable_slice(&cfg, attempt).await,
+                        Err(e) => warn!("could not persist the deployment resume: {e}"),
+                    }
+                }
+            }
+            crate::lastslice::LastSlice::Nothing => {}
+        }
+    }
+
     fn build(
         net: Arc<Network>,
         assignment: Arc<RwLock<Option<LayerAssignment>>>,

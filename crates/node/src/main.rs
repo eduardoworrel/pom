@@ -998,6 +998,11 @@ async fn async_main(
             crate::webui::standby::discard();
             info!("the own network is back from standby; the other network is now a membership");
         }
+        // Memberships saved before each had its own inference port get one.
+        let own_port = config.inference_port_or_default();
+        if config.memberships.assign_inference_ports(own_port) {
+            config.save()?;
+        }
     }
     if let Some(config) = existing_config.as_mut() {
         apply_env_overrides(config, &args);
@@ -1227,6 +1232,7 @@ fn blank_config(gateway_port: u16, p2p_port: u16) -> config::Config {
         validator: false,
         admin_delegated: false,
         memberships: Default::default(),
+        serving_network: None,
         // A new machine starts with iroh on: the hub line hides workers, but a
         // fresh network still reaches NAT-hidden visitors through relays
         // (spec 2026-11-15).
@@ -2094,19 +2100,6 @@ async fn start_node(
         }));
     }
     crate::auth::set_member_oracle(net.clone());
-    // Every remote membership comes up beside the own network (plan 3.1).
-    if let Some(registry) = crate::registry::get() {
-        for membership in &app_config.memberships.remote {
-            if let Err(error) =
-                crate::registry::start_membership(registry, &app_config, membership).await
-            {
-                warn!(
-                    network = %membership.display_name,
-                    "remote membership not started: {error:#}"
-                );
-            }
-        }
-    }
     cluster_logs.set_admin_receiver(local_is_admin);
     audit.set_admin_receiver(local_is_admin);
 
@@ -2152,6 +2145,22 @@ async fn start_node(
         Some(auth_state.clone()),
     );
     node_runtime.start_thermal_monitor(auth_state.clone()).await;
+
+    // Every remote membership comes up beside the own network (plan 3.1),
+    // a worker membership with its own runtime and inference server (5.0).
+    crate::registry::install_runtime_tls(tls_server.clone());
+    if let Some(registry) = crate::registry::get() {
+        for membership in &app_config.memberships.remote {
+            if let Err(error) =
+                crate::registry::start_membership(registry, &app_config, membership).await
+            {
+                warn!(
+                    network = %membership.display_name,
+                    "remote membership not started: {error:#}"
+                );
+            }
+        }
+    }
 
     // Bind the gateway before restoring a persisted slice. Applying it may
     // schedule a model load, but that load must never hide the control plane.
@@ -2241,55 +2250,8 @@ async fn start_node(
     // intent: the node comes back serving what it served. The journal is not
     // consumed before the attempt is persisted again, because a native crash can
     // happen between the read and the start of the load.
-    if lastslice::auto_resume_disabled() {
-        warn!("automatic resume blocked by the undeploy command");
-    } else {
-        match lastslice::inspect() {
-            lastslice::LastSlice::Serving(cfg) => {
-                let label = cfg.model_label.clone();
-                let (a, b) = (cfg.start_layer, cfg.end_layer);
-                match lastslice::resume_attempt(&cfg) {
-                    Ok(attempt) if lastslice::should_resume(attempt) => {
-                        match node_runtime.apply_after_restart(cfg).await {
-                            Ok(()) => info!(
-                                "↩️  slice restored after restart: {label} {a}-{b} (attempt {attempt})"
-                            ),
-                            Err(e) => warn!("could not restore the recorded slice: {e}"),
-                        }
-                    }
-                    Ok(attempt) => node_runtime.note_unloadable_slice(&cfg, attempt).await,
-                    Err(e) => warn!("could not restore the recorded slice: {e}"),
-                }
-            }
-            lastslice::LastSlice::Idle(cfg) => {
-                let label = cfg.model_label.clone();
-                let (a, b) = (cfg.start_layer, cfg.end_layer);
-                node_runtime.restore_idle(cfg).await;
-                info!("↩️  idle slice restored after restart: {label} {a}-{b}");
-            }
-            lastslice::LastSlice::Pending { cfg, attempts } => {
-                if attempts >= lastslice::MAX_PROCESS_RESUMES {
-                    node_runtime.note_unloadable_slice(&cfg, attempts).await;
-                } else {
-                    match lastslice::resume_attempt(&cfg) {
-                        Ok(attempt) if lastslice::should_resume(attempt) => {
-                            match node_runtime.apply_after_restart(cfg).await {
-                                Ok(()) => {
-                                    info!(
-                                        "↩️  resuming the pending deployment on attempt {attempt}"
-                                    )
-                                }
-                                Err(e) => warn!("could not resume the pending deployment: {e}"),
-                            }
-                        }
-                        Ok(attempt) => node_runtime.note_unloadable_slice(&cfg, attempt).await,
-                        Err(e) => warn!("could not persist the deployment resume: {e}"),
-                    }
-                }
-            }
-            lastslice::LastSlice::Nothing => {}
-        }
-    }
+    node_runtime.restore_recorded_slice().await;
+    crate::registry::restore_membership_slices().await;
 
     gateway_task.await??;
     Ok(())

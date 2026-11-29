@@ -557,6 +557,7 @@ pub(super) async fn join_network(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0),
+        inference_port: None,
     };
     let mut config = state.auth.write().await;
     if let Err(refusal) = config.memberships.check_join(&own_id, &target_id) {
@@ -581,6 +582,9 @@ pub(super) async fn join_network(
         );
     }
     let mut updated = config.clone();
+    let mut membership = membership;
+    membership.inference_port =
+        Some(updated.memberships.next_inference_port(updated.inference_port_or_default()));
     if let Err(refusal) = updated.memberships.insert(&own_id, membership.clone()) {
         return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
     }

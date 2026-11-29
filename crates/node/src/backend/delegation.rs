@@ -1102,6 +1102,7 @@ mod tests {
             delegated: false,
             quotas: Default::default(),
             joined_at: 0,
+            inference_port: None,
         });
         state
             .database
@@ -1160,6 +1161,7 @@ mod tests {
             delegated: false,
             quotas: Default::default(),
             joined_at: 0,
+            inference_port: None,
         });
         // An own visitor's request, run here by delegation: `m@B` is refused.
         let refusal = crate::openai::resolve_model_and_head(&state, "m@B".into(), None)
@@ -1191,6 +1193,7 @@ mod tests {
             delegated: false,
             quotas: Default::default(),
             joined_at: 0,
+            inference_port: None,
         });
         let app = axum::Router::new()
             .route(

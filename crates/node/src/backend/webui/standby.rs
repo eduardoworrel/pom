@@ -169,6 +169,7 @@ fn migrate_into_memberships_at(
         delegated: config.admin_delegated,
         quotas: Default::default(),
         joined_at: chrono::Utc::now().timestamp(),
+        inference_port: None,
     };
     if config.memberships.get(&foreign_id).is_none() {
         config
