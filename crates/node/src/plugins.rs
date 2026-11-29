@@ -6604,6 +6604,25 @@ mod tests {
         assert_eq!(again.shell_asset("ui/icon.png"), None);
     }
 
+    #[test]
+    fn install_refuses_an_invalid_tools_section_with_its_reason() {
+        let mut response = activation("logs", "ent-1");
+        response.plugin_manifest.tools = Some(enterprise_protocol::PluginTools {
+            summary: "s".into(),
+            list: vec![enterprise_protocol::PluginTool {
+                name: "Bad-Name".into(),
+                description: "d".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                destructive: false,
+            }],
+        });
+        let error = validate_manifest_for_runtime("logs", &response.plugin_manifest)
+            .expect_err("refused");
+        assert!(format!("{error:?}").contains("invalid tool name: Bad-Name"), "{error:?}");
+        response.plugin_manifest.tools = None;
+        validate_manifest_for_runtime("logs", &response.plugin_manifest).expect("no section is fine");
+    }
+
     #[tokio::test]
     async fn the_tools_section_is_kept_with_the_installed_state() {
         let directory = tempfile::tempdir().expect("tempdir");

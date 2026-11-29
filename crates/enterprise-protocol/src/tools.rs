@@ -12,7 +12,7 @@ pub const MAX_PLUGIN_TOOLS: usize = 16;
 /// At most this many characters in the section's summary.
 pub const MAX_TOOLS_SUMMARY_CHARS: usize = 200;
 /// At most this many bytes in a tool name.
-pub const MAX_TOOL_NAME_BYTES: usize = 64;
+pub const MAX_TOOL_NAME_BYTES: usize = 48;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginTools {
@@ -23,7 +23,7 @@ pub struct PluginTools {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginTool {
-    /// `[a-z][a-z0-9_]*`, unique within the plugin.
+    /// `[a-z][a-z0-9_]{0,47}`, unique within the plugin.
     pub name: String,
     pub description: String,
     /// A JSON Schema whose root is an object.
@@ -111,6 +111,16 @@ mod tests {
             parse(value).validate(),
             Err("invalid tool name: Bad-Name".to_owned())
         );
+    }
+
+    #[test]
+    fn a_name_is_at_most_48_characters() {
+        let mut value = section();
+        value["list"][0]["name"] = json!("a".repeat(48));
+        parse(value).validate().expect("48 is the limit");
+        let mut value = section();
+        value["list"][0]["name"] = json!("a".repeat(49));
+        assert!(parse(value).validate().is_err());
     }
 
     #[test]

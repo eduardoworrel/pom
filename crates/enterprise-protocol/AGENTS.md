@@ -21,7 +21,7 @@ older node. `sandbox_widens` decides whether an update asks for more.
 `PluginManifest.tools` (`src/tools.rs`) is optional too: the MCP tools the
 release offers (`summary`, and `list` of name, description, object
 `input_schema`, `destructive`). `PluginTools::validate` refuses a bad name
-(`[a-z][a-z0-9_]*`), a duplicate, a summary over 200 characters, a non-object
+(`[a-z][a-z0-9_]{0,47}`, at most 48 characters), a duplicate, a summary over 200 characters, a non-object
 schema or more than 16 tools; the node refuses to install a release that
 fails it.
 
