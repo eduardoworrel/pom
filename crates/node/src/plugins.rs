@@ -7932,6 +7932,12 @@ mod tests {
                     destructive: false,
                 },
                 enterprise_protocol::PluginTool {
+                    name: "failing".into(),
+                    description: "Always fails".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                    destructive: false,
+                },
+                enterprise_protocol::PluginTool {
                     name: "big_reply".into(),
                     description: "Too much".into(),
                     input_schema: serde_json::json!({"type": "object"}),
@@ -8012,7 +8018,8 @@ mod tests {
         .await
         .expect("call");
         // A plain JSON reply is one text block: the fake host echoes the query.
-        let [block] = blocks.as_slice() else { panic!("one block: {blocks:?}") };
+        assert!(!blocks.is_error);
+        let [block] = blocks.content.as_slice() else { panic!("one block: {blocks:?}") };
         let echoed: serde_json::Value =
             serde_json::from_str(block["text"].as_str().expect("text")).expect("json");
         assert_eq!(echoed["operation"], "rpc.tools.call");
@@ -8030,7 +8037,7 @@ mod tests {
         )
         .await
         .expect("call");
-        assert!(plain[0]["text"].as_str().unwrap().contains("\"caller_plugin\":null"));
+        assert!(plain.content[0]["text"].as_str().unwrap().contains("\"caller_plugin\":null"));
         chat.deactivate().await.expect("uninstall");
     }
 
@@ -8060,6 +8067,40 @@ mod tests {
             .await;
             assert_eq!(result, Err(crate::plugin_tools::ToolError::NotFound), "{name}");
         }
+        chat.deactivate().await.expect("uninstall");
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_an_is_error_reply_keeps_its_blocks_and_a_stopped_host_is_not_running() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let output = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.failing",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await
+        .expect("a tool error is an output, not a node error");
+        assert!(output.is_error);
+        assert_eq!(
+            output.content,
+            vec![serde_json::json!({"type": "text", "text": "no such chat"})]
+        );
+        // A resident plugin whose process stopped cannot be started for a call.
+        chat.stop_host_for_test().await;
+        let stopped = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.send_message",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await;
+        assert_eq!(stopped, Err(crate::plugin_tools::ToolError::NotRunning));
         chat.deactivate().await.expect("uninstall");
     }
 

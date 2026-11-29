@@ -116,6 +116,9 @@ fn main() {
                         let text = "x".repeat(1024 * 1024 + 16);
                         json!({"id": id, "ok": true, "result": {"content": [{"type": "text", "text": text}]}, "error": null})
                     }
+                    ("rpc.tools.call", _) if payload["params"]["name"] == "failing" => {
+                        json!({"id": id, "ok": true, "result": {"content": [{"type": "text", "text": "no such chat"}], "is_error": true}, "error": null})
+                    }
                     // Plugin RPC: echo what the node forwarded.
                     (op, _) if op.starts_with("rpc.") => {
                         json!({"id": id, "ok": true, "result": {

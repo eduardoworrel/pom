@@ -24,6 +24,15 @@ pub(crate) struct Caller {
     pub plugin: Option<String>,
 }
 
+/// What a tool returned: the plugin's content blocks, verbatim, and whether
+/// the plugin flagged them as an error of the tool itself.
+#[derive(Debug, PartialEq)]
+pub(crate) struct ToolOutput {
+    pub content: Vec<Value>,
+    pub is_error: bool,
+}
+
+/// A failure of the node's side of the call, not of the tool.
 #[derive(Debug, PartialEq)]
 pub(crate) enum ToolError {
     NotFound,
@@ -57,7 +66,7 @@ pub(crate) async fn call(
     full_name: &str,
     arguments: Value,
     caller: Caller,
-) -> Result<Vec<Value>, ToolError> {
+) -> Result<ToolOutput, ToolError> {
     call_plugins(&state.plugins, full_name, arguments, caller).await
 }
 
@@ -66,23 +75,16 @@ pub(crate) async fn call_plugins(
     full_name: &str,
     arguments: Value,
     caller: Caller,
-) -> Result<Vec<Value>, ToolError> {
+) -> Result<ToolOutput, ToolError> {
     // Plugin codes contain no '.', so the first one ends the code.
     let (code, name) = full_name.split_once('.').ok_or(ToolError::NotFound)?;
-    let declared = groups(plugins)
+    groups(plugins)
         .await
         .into_iter()
         .find(|group| group.code == code)
         .filter(|group| group.tools.iter().any(|tool| tool.name == name))
         .ok_or(ToolError::NotFound)?;
-    drop(declared);
     let status = plugins.status(code).await.ok_or(ToolError::NotFound)?;
-    if !status.running {
-        // An on-demand plugin starts for the call.
-        if plugins.open_on_demand(code).await.is_err() {
-            return Err(ToolError::NotRunning);
-        }
-    }
     let mut query = json!({
         "params": { "name": name, "arguments": arguments },
         "profile": caller.profile,
@@ -90,18 +92,25 @@ pub(crate) async fn call_plugins(
     if let Some(plugin) = caller.plugin {
         query["caller_plugin"] = json!(plugin);
     }
-    let reply = tokio::time::timeout(
-        CALL_TIMEOUT,
-        plugins.query_audit(code, "rpc.tools.call", query),
-    )
+    let reply = tokio::time::timeout(CALL_TIMEOUT, async {
+        if !status.running {
+            // An on-demand plugin starts for the call.
+            if plugins.open_on_demand(code).await.is_err() {
+                return Err(ToolError::NotRunning);
+            }
+        }
+        plugins
+            .query_audit(code, "rpc.tools.call", query)
+            .await
+            .ok_or_else(|| ToolError::Failed("the plugin did not answer the call".into()))
+    })
     .await
-    .map_err(|_| ToolError::Timeout)?
-    .ok_or_else(|| ToolError::Failed("the plugin did not answer the call".into()))?;
+    .map_err(|_| ToolError::Timeout)??;
     content_of(reply)
 }
 
 /// `{content: [..], is_error?}` passes through; any other reply is one text block.
-fn content_of(reply: Value) -> Result<Vec<Value>, ToolError> {
+fn content_of(reply: Value) -> Result<ToolOutput, ToolError> {
     let (content, is_error) = match &reply {
         Value::Object(object) if object.get("content").is_some_and(Value::is_array) => (
             object["content"].as_array().cloned().unwrap_or_default(),
@@ -124,15 +133,7 @@ fn content_of(reply: Value) -> Result<Vec<Value>, ToolError> {
             "the tool result is larger than {MAX_RESULT_BYTES} bytes"
         )));
     }
-    if is_error {
-        let text = content
-            .iter()
-            .filter_map(|block| block.get("text").and_then(Value::as_str))
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(ToolError::Failed(text));
-    }
-    Ok(content)
+    Ok(ToolOutput { content, is_error })
 }
 
 #[cfg(test)]
@@ -141,21 +142,19 @@ mod tests {
 
     #[test]
     fn a_plain_json_reply_becomes_one_text_block() {
-        let content = content_of(json!({"sent": true})).expect("content");
+        let content = content_of(json!({"sent": true})).expect("content").content;
         assert_eq!(content, vec![json!({"type": "text", "text": "{\"sent\":true}"})]);
     }
 
     #[test]
     fn a_content_reply_passes_through_and_is_error_fails() {
         let blocks = json!([{"type": "text", "text": "hi"}]);
-        assert_eq!(
-            content_of(json!({"content": blocks})).expect("content"),
-            blocks.as_array().cloned().unwrap()
-        );
-        assert_eq!(
-            content_of(json!({"content": blocks, "is_error": true})),
-            Err(ToolError::Failed("hi".into()))
-        );
+        let ok = content_of(json!({"content": blocks})).expect("content");
+        assert_eq!(ok.content, blocks.as_array().cloned().unwrap());
+        assert!(!ok.is_error);
+        let failed = content_of(json!({"content": blocks, "is_error": true})).expect("content");
+        assert_eq!(failed.content, blocks.as_array().cloned().unwrap());
+        assert!(failed.is_error);
     }
 
     #[test]

@@ -537,8 +537,10 @@ active plugins' tools by code, and `call` resolves `<code>.<name>` (split on the
 first `.`), starts an on-demand plugin if needed and forwards the call as
 `rpc.tools.call` with `params {name, arguments}`, `profile` and, for a plugin
 caller, `caller_plugin` (120 s timeout, 1 MiB limit on the serialized content; a
-reply that is not `{content}` becomes one text block, `is_error` becomes
-`ToolError::Failed`). `PluginManager::tools_changed()` fires on activation,
+reply that is not `{content}` becomes one text block). `call` returns a
+`ToolOutput {content, is_error}` (the plugin's blocks verbatim and its own
+`is_error` flag); `ToolError` is only the node's side: not found, not running,
+timeout, failed. `PluginManager::tools_changed()` fires on activation,
 deactivation, update, installation and a failed heartbeat (which may stop the host).
 
 `src/plugin_ui.rs` is the interface provided by plugins: it validates the
