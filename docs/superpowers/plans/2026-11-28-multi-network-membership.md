@@ -83,10 +83,13 @@ in `docs/subsystems/build-and-run.md`).
   global, so a route test cannot install two of them); the senders start
   using `headers_for` with the remote contexts (3.1).
 
-- [ ] **2.3 Inference session context.** Optional `network_id` in the
+- [x] **2.3 Inference session context.** Optional `network_id` in the
   session setup of `/v1/prefill` (not in `frame/v1-batch` steps); the infer
   server checks the hop's caller against that network. Test: a B member
   cannot step a session opened for A.
+  Done without touching the frames: the network comes from the call's
+  network header, and `infer_server/session_networks.rs` binds each session
+  to it at prefill.
 
 - [ ] **2.4 Many `Network` instances on one endpoint.** `Network::new`
   (`main.rs:1634`) builds the own network; a new

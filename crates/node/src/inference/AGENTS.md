@@ -759,6 +759,16 @@ inference service runs a whole model instead through `plugin_engine.rs`.
   embeddings output on while metering is on, `meter_tail_rows` reads the row
   of the output token (`step_blocking.rs`, `step_batch_blocking`). See
   `docs/subsystems/inference.md` 10.1.
+- `infer_server/session_networks.rs` - which network each session belongs to
+  (multi-network membership, plan task 2.3). The inference auth layer
+  (`prefix.rs::run_in_session_network`) and the persistent link
+  (`step.rs::handle_link`) read the session ids a call names (batch frame
+  item headers or a JSON `session_id`, never the tensor) and check them
+  against the network the call named (`registry::CallNetwork`): a prefill
+  binds unknown sessions, every other session call must name the same
+  network, a release forgets. A mismatch is `403 session_of_another_network`.
+  Unbound sessions pass, so nothing older is refused. Bounded at 16384
+  bindings, oldest out. `frame/v1-batch` is unchanged.
 - `infer_server/ram_cache.rs` - the host-memory KV cache (`--cache-ram`):
   `KvRamCache` parks the serialized `prompt_seq` of a retained session that
   loses its sequence and `InferState::park_session`/`unpark_session`
