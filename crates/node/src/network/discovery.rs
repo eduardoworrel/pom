@@ -821,6 +821,10 @@ impl Discovery {
         let mut policy_tick = tokio::time::interval(POLICY_INTERVAL);
         policy_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let network = ctx.network.clone();
+        // The remote memberships' Chats (spec 2026-11-28, plan task 4.5):
+        // each queued action goes to that network's principal.
+        let (remote_chat_tx, mut remote_chat_rx) = tokio::sync::mpsc::channel(32);
+        network_chat::install_remote_outbound(remote_chat_tx);
         loop {
             tokio::select! {
                 event = gossip_events.next() => {
@@ -1048,6 +1052,38 @@ impl Discovery {
                         if response.accepted {
                             if let Err(error) = chat.accept(action) {
                                 debug!("network-chat: could not keep the sent action: {error}");
+                            }
+                        }
+                        let _ = reply.send(response);
+                    });
+                }
+                out = remote_chat_rx.recv() => {
+                    let Some((network_id, ChatOutbound { request, reply })) = out else { continue };
+                    let Some(context) = crate::registry::get().and_then(|registry| registry.get(&network_id)) else {
+                        let _ = reply.send(ChatResponse::rejected("network_unreachable"));
+                        continue;
+                    };
+                    let Some((peer_id, addr_candidates)) = context.principal_peer().await else {
+                        let _ = reply.send(ChatResponse::rejected("principal_unavailable"));
+                        continue;
+                    };
+                    let transport = ctx.p2p.clone();
+                    tokio::spawn(async move {
+                        let action = request.action.clone();
+                        let response = match transport
+                            .call(NetworkChatCodec, peer_id, &addr_candidates, request)
+                            .await
+                        {
+                            Ok(response) => response,
+                            Err(error) => ChatResponse::rejected(error.to_string()),
+                        };
+                        // As for the own network: the principal relays to
+                        // everyone but the sender, which keeps its own copy.
+                        if response.accepted {
+                            if let Some(chat) = network_chat::remote_chat(&network_id) {
+                                if let Err(error) = chat.accept(action) {
+                                    debug!("network-chat: could not keep the sent action: {error}");
+                                }
                             }
                         }
                         let _ = reply.send(response);
@@ -1780,6 +1816,11 @@ async fn answer_chat_request(ctx: &Ctx, peer: EndpointId, request: ChatRequest) 
         let source_is_principal = sender
             .as_ref()
             .is_some_and(|candidate| network.peer_is_principal(candidate));
+        if !source_is_principal {
+            if let Some(response) = accept_membership_relay(&peer_text, &request).await {
+                return response;
+            }
+        }
         if !source_is_principal || !chat.enabled() {
             return ChatResponse::rejected("relay_not_authorized");
         }
@@ -1810,6 +1851,33 @@ async fn answer_chat_request(ctx: &Ctx, peer: EndpointId, request: ChatRequest) 
         Some(_) => ChatResponse::rejected("sender_not_member"),
         None => ChatResponse::rejected("sender_unknown"),
     }
+}
+
+/// A message a remote membership's principal relays to its members (plan
+/// task 4.5): kept in that membership's Chat, never the own one, and never
+/// relayed on - this node is no principal there. `None` when no membership
+/// knows the sender as its principal.
+async fn accept_membership_relay(peer: &str, request: &ChatRequest) -> Option<ChatResponse> {
+    let registry = crate::registry::get()?;
+    for (id, chat) in network_chat::remote_chats() {
+        let Some(context) = registry.get(&id) else { continue };
+        let from_principal = context
+            .alive_peers()
+            .await
+            .into_iter()
+            .any(|candidate| {
+                candidate.endpoint_id.as_deref() == Some(peer) && context.peer_is_principal(&candidate)
+            });
+        if !from_principal {
+            continue;
+        }
+        return Some(match chat.accept(request.action.clone()) {
+            Ok(true) => ChatResponse::accepted(),
+            Ok(false) => ChatResponse::rejected("network_chat_disabled"),
+            Err(error) => ChatResponse::rejected(error.to_string()),
+        });
+    }
+    None
 }
 
 async fn accept_original_chat(

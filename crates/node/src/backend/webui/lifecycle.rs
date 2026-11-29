@@ -422,6 +422,7 @@ pub(crate) async fn end_membership(
     if let Some(context) = crate::registry::get().and_then(|registry| registry.remove(&id)) {
         context.stop().await;
     }
+    crate::network_chat::stop_membership_chat(&id);
     // Best effort, as for the own network: the principal forgets this
     // machine and rotates that network's key.
     if notify {

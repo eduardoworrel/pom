@@ -1767,7 +1767,12 @@ own receive loop hands it the messages of its network
 (`registry::context_for_message`). `leave_network_and_reset` ends one
 membership (`lifecycle::end_membership`: out of `pom.json`, out of the
 registry, its loops stopped) and refuses (`409 own_network`) the own network.
-A ban signed by a membership's admin, learned by
+Each membership has its own Chat (`network_chat::start_membership_chat`,
+opened with its context): an action queued there reaches the endpoint
+tagged with its network and goes to that network's principal; a relayed
+message whose sender no own-network peer names as principal goes to the
+membership whose principal sent it (`discovery::accept_membership_relay`),
+and is never relayed on. A ban signed by a membership's admin, learned by
 `spawn_remote_revocation_keeper`, ends that membership only. Earlier releases
 put the own network in a standby file (`.<slug>-primary-network.json`) while
 the node was a member elsewhere; `standby::migrate_into_memberships` reads one

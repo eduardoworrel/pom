@@ -196,14 +196,17 @@ in `docs/subsystems/build-and-run.md`).
   Done at `resolve_model_and_head` (the only place a remote target can reach
   a handler from), tests in `delegation.rs`.
 
-- [ ] **4.5 Data separation.** Logs/audit replication, metering receipts,
+- [x] **4.5 Data separation.** Logs/audit replication, metering receipts,
   x402 ledger and Chat go to the serving network only. Tests per channel
   with two memberships.
   Part 1 done: metering receipts per session network (`metering::context_for`,
   the infer server's `MeterTable`), spend recorded against the network that
   charged (`delegation::Spend`). Logs/audit need nothing here: a request
   delegated to a membership is not audited on this node, and process logs
-  of remote slices are 5.5. Still open: Chat per membership; the plugin
+  of remote slices are 5.5. Part 2 done: a Chat per membership
+  (`network_chat::start_membership_chat`, its own `chat.db`, the endpoint's
+  remote outbound and `accept_membership_relay`, `?network_id=` on the UI
+  routes). Still open: the plugin
   engine's metering path (`plugin_metering.rs`) still reads the own context;
   a membership's metering settings are those saved at join, not yet synced
   from that network.

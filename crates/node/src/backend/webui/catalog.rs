@@ -3529,13 +3529,24 @@ pub(super) struct NetworkChatQuery {
     /// `network` (default) or `lobby`. Any other value reads the main room.
     #[serde(default)]
     room: Option<String>,
+    /// A remote membership's Chat instead of the own network's (plan task
+    /// 4.5). That Chat has no lobby: this node is no admin there.
+    #[serde(default)]
+    network_id: Option<String>,
 }
 
 /// A visitor has no network Chat unless the network opens it
 /// (`NetworkSettings::chat_visitors`): it names the network's members, other
 /// visitors among them.
 async fn visitor_has_no_chat(state: &GatewayState) -> Option<Response> {
-    let refused = state.network.is_visitor() && !state.network_chat.visitors_allowed().await;
+    chat_refused_to_visitor(&state.network, &state.network_chat).await
+}
+
+async fn chat_refused_to_visitor(
+    network: &crate::network::Network,
+    chat: &crate::network_chat::NetworkChat,
+) -> Option<Response> {
+    let refused = network.is_visitor() && !chat.visitors_allowed().await;
     refused.then(|| {
         (
             StatusCode::FORBIDDEN,
@@ -3545,11 +3556,99 @@ async fn visitor_has_no_chat(state: &GatewayState) -> Option<Response> {
     })
 }
 
+/// The Chat a request names: the own network's, or a remote membership's
+/// with its context. `Err` is the refusal for an id this node is not a
+/// member of.
+fn chat_of(
+    state: &GatewayState,
+    network_id: Option<&str>,
+) -> Result<
+    Option<(Arc<crate::network_chat::NetworkChat>, Arc<crate::network::Network>)>,
+    Response,
+> {
+    let Some(id) = network_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Ok(None);
+    };
+    let id = crate::memberships::NetworkId::new(id);
+    let chat = crate::network_chat::remote_chat(&id);
+    let context = crate::registry::get().and_then(|registry| registry.get(&id));
+    match (chat, context) {
+        (Some(chat), Some(context)) => Ok(Some((chat, context))),
+        _ => Err((
+            StatusCode::NOT_FOUND,
+            Json(json!({ "reason": "not_a_member", "error": "no Chat of that network on this node" })),
+        )
+            .into_response()),
+    }
+}
+
+/// A remote membership's Chat, read like the own network's main room.
+async fn membership_chat_snapshot(
+    chat: &crate::network_chat::NetworkChat,
+    network: &crate::network::Network,
+) -> Response {
+    if let Some(refused) = chat_refused_to_visitor(network, chat).await {
+        return refused;
+    }
+    let mut messages = match chat.history(crate::network_chat::NETWORK_CHAT_ROOM, 100) {
+        Ok(messages) => messages,
+        Err(error) => {
+            tracing::error!("could not read a membership's Chat: {error:#}");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "could not read the network Chat" })),
+            )
+                .into_response();
+        }
+    };
+    for message in &mut messages {
+        message.file_data.clear();
+    }
+    let mut participants = vec![json!({
+        "nodeId": network.node_id,
+        "hostname": network.hostname(),
+        "online": true,
+        "profile": format!("{:?}", network.profile()),
+    })];
+    participants.extend(
+        network
+            .alive_peers()
+            .await
+            .into_iter()
+            .filter(|peer| peer.node_id != network.node_id)
+            .map(|peer| {
+                json!({
+                    "nodeId": peer.node_id,
+                    "hostname": peer.hostname,
+                    "online": true,
+                    "profile": format!("{:?}", peer.profile),
+                })
+            }),
+    );
+    Json(json!({
+        "enabled": chat.enabled(),
+        "messages": messages,
+        "participants": participants,
+        "typing": chat.typing_snapshot(),
+        "notices": chat.notice_snapshot(),
+        "dropped": chat.dropped(),
+        "room": crate::network_chat::NETWORK_CHAT_ROOM,
+        "lobbyEnabled": false,
+        "lobbyGuests": [],
+    }))
+    .into_response()
+}
+
 pub(super) async fn network_chat_snapshot(
     _auth: ConnectionAuth,
     State(state): State<GatewayState>,
     Query(query): Query<NetworkChatQuery>,
 ) -> Response {
+    match chat_of(&state, query.network_id.as_deref()) {
+        Ok(Some((chat, network))) => return membership_chat_snapshot(&chat, &network).await,
+        Ok(None) => {}
+        Err(refused) => return refused,
+    }
     if let Some(refused) = visitor_has_no_chat(&state).await {
         return refused;
     }
@@ -3646,9 +3745,15 @@ pub(super) async fn network_chat_snapshot(
 pub(super) async fn network_chat_action(
     _auth: ConnectionAuth,
     State(state): State<GatewayState>,
+    Query(query): Query<NetworkChatQuery>,
     Json(mut request): Json<crate::network_chat::ChatRequest>,
 ) -> Response {
-    if let Some(refused) = visitor_has_no_chat(&state).await {
+    let (chat, network) = match chat_of(&state, query.network_id.as_deref()) {
+        Ok(Some(pair)) => pair,
+        Ok(None) => (state.network_chat.clone(), state.network.clone()),
+        Err(refused) => return refused,
+    };
+    if let Some(refused) = chat_refused_to_visitor(&network, &chat).await {
         return refused;
     }
     if request.api_key.is_empty() {
@@ -3666,7 +3771,7 @@ pub(super) async fn network_chat_action(
         .ok()
         .flatten()
         .is_some();
-    if !key_holds || request.action.sender_node_id() != state.network.node_id {
+    if !key_holds || request.action.sender_node_id() != network.node_id {
         return (
             StatusCode::FORBIDDEN,
             Json(crate::network_chat::ChatResponse::rejected(
@@ -3676,7 +3781,7 @@ pub(super) async fn network_chat_action(
             .into_response();
     }
     request.api_key.clear();
-    match state.network_chat.submit(request).await {
+    match chat.submit(request).await {
         Ok(response) if response.accepted => Json(response).into_response(),
         Ok(response) => (StatusCode::FORBIDDEN, Json(response)).into_response(),
         Err(error) => (
@@ -3691,11 +3796,17 @@ pub(super) async fn network_chat_file(
     _auth: ConnectionAuth,
     Path(message_id): Path<String>,
     State(state): State<GatewayState>,
+    Query(query): Query<NetworkChatQuery>,
 ) -> Response {
-    if let Some(refused) = visitor_has_no_chat(&state).await {
+    let (chat, network) = match chat_of(&state, query.network_id.as_deref()) {
+        Ok(Some(pair)) => pair,
+        Ok(None) => (state.network_chat.clone(), state.network.clone()),
+        Err(refused) => return refused,
+    };
+    if let Some(refused) = chat_refused_to_visitor(&network, &chat).await {
         return refused;
     }
-    let file = match state.database.network_chat_file(&message_id) {
+    let file = match chat.store().network_chat_file(&message_id) {
         Ok(Some(file)) => file,
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => {

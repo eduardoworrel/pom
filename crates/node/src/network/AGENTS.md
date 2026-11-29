@@ -180,7 +180,11 @@ dedicated or member, with iroh's hole punching), are in
   `Network::admission_parts` hands out a context's config and chain:
   `webui::spawn_remote_revocation_keeper` trades each membership's
   revocations with that network's admins and ends the membership a ban names
-  (`lifecycle::end_membership`). The own
+  (`lifecycle::end_membership`). Each membership also gets a Chat of its own
+  (`network_chat.rs`, "Remote memberships": `start_membership_chat` /
+  `stop_membership_chat`, store `networks/<id>/chat.db`); `discovery.rs`
+  sends its actions to that network's principal and files that principal's
+  relays there (`accept_membership_relay`). The own
   network's receive loop and `discovery::handle_announce` (gossip and direct
   announces) hand each message to `registry::context_for_message`: an
   announce goes by the `cluster_id` it claims, a peer request or heartbeat to

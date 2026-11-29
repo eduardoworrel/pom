@@ -897,6 +897,14 @@ target at the handler is refused `403 not_transitive`
 also in B cannot use B through it.
 A node with no membership resolves exactly as before.
 
+**A membership's Chat** (plan task 4.5). `GET /api/ui/network-chat`,
+`POST /api/ui/network-chat` and `GET /api/ui/network-chat/file/:id` take an
+optional `?network_id=`: that remote membership's Chat instead of the own
+network's (`404 not_a_member` otherwise). It has the main room only
+(`lobbyEnabled: false`: this node is no admin there), its participants are
+that network's peers, and its messages live in `networks/<id>/chat.db`. The
+same API key check applies; the action goes to that network's principal.
+
 `GET /v1/models` lists the own models as before, then each remote
 membership's as `<model>@<network>` (`openai::remote_listings`) with
 `x_pom: {network, network_id, status}`. `status` is `available` while that

@@ -248,6 +248,11 @@ pub(crate) async fn start_membership(
         .start_attached(Arc::new(tokio::sync::RwLock::new(None)))
         .await?;
     registry.insert(membership.network_id.clone(), context.clone());
+    if let Some((auth, _)) = context.admission_parts() {
+        if let Err(error) = crate::network_chat::start_membership_chat(&membership.network_id, auth) {
+            tracing::warn!(network = %membership.display_name, "membership Chat not opened: {error:#}");
+        }
+    }
     Ok(context)
 }
 
