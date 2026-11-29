@@ -3868,3 +3868,16 @@ appearance.category.abstract,Abstract,Abstrato
 appearance.category.forest,Forest,Floresta
 appearance.category.minimal,Minimal,Minimalista
 appearance.saveFailed,Could not save the appearance,Não foi possível salvar o visual
+memberships.title,Networks,Redes
+memberships.ownNetwork,My network,Minha rede
+memberships.role.admin,Admin,Admin
+memberships.role.worker,Worker,Worker
+memberships.role.visitor,Visitor,Visitante
+memberships.state.connected,connected,conectada
+memberships.state.alone,alone,sozinha
+memberships.state.connecting,connecting,conectando
+memberships.state.unreachable,unreachable,inacessível
+memberships.peers,"{count, plural, one {# machine} other {# machines}}","{count, plural, one {# máquina} other {# máquinas}}"
+memberships.leave,Leave,Sair
+memberships.leaveTitle,Leave {name}?,Sair de {name}?
+memberships.leaveDetail,This machine stops serving that network and its slice there is unloaded. Your own network and the other networks keep running. Joining again needs a new approval.,Esta máquina deixa de servir essa rede e a fatia dela é descarregada. A sua rede e as outras redes continuam. Entrar de novo exige uma nova aprovação.

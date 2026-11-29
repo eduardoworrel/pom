@@ -21,6 +21,7 @@ import { UsageButton } from "./UsageButton";
 import { useWindows } from "./pieces/windows";
 import { SystemAppIcon, useSettingsApp } from "./pieces/systemApps";
 import { NotificationCenter } from "./pieces/NotificationCenter";
+import { NetworksMenu } from "./pieces/NetworksMenu";
 import { DemoClock } from "./DemoMode";
 import { SidebarContent } from "./Sidebar";
 import { Badge, Dot, Skeleton } from "./ui";
@@ -254,6 +255,7 @@ export function Topbar() {
             <UsageButton />
             <Notifications />
           </span>
+          <NetworksMenu />
           <span className="hidden lg:contents">
             <NotificationCenter />
           </span>

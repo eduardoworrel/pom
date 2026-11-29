@@ -253,6 +253,11 @@ Per-file list:
   `data-dragging` makes every iframe yield the pointer. A minimized window
   stays mounted. Without the provider (tests) the dock navigates instead) and
   `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
+- `pieces/NetworksMenu.tsx` - the top bar's networks icon (plan task 6.2),
+  drawn only with at least one membership: the own network and each joined
+  network with role, link state and peers (`useMemberships`), and Leave with
+  a confirmation. Chat and Credit per membership are not in it yet. Tests in
+  `pieces/NetworksMenu.test.tsx`.
 - `pieces/WallpaperView.tsx` - the chosen wallpaper drawn to fill its parent
   (Pieces' desk, with the Unsplash credit) and `ShellWallpaper`, the shell's
   copy behind every other screen in full screen mode, where `App.tsx` tints

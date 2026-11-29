@@ -289,11 +289,16 @@ in `docs/subsystems/build-and-run.md`).
   connecting, unreachable (pending and banned never list; out of credit is
   not known for remote networks). Earnings are `null`: not tracked locally.
 
-- [ ] **6.2 Top bar network icon** beside `NotificationCenter`
+- [x] **6.2 Top bar network icon** beside `NotificationCenter`
   (`apps/frontend/src/components/pieces/`): a wifi-style icon with a
   popover listing the own network and each membership - state (connecting,
   connected, pending, unreachable, banned, out of credit), role, leave, Chat,
   Credit. Component tests.
+  Done in `components/pieces/NetworksMenu.tsx`, before the Notification
+  Center, drawn only with a membership: role, state, peers and Leave. Not
+  yet: Chat and Credit per membership (the network Chat screen does not take
+  `network_id` yet), and the pending, banned and out-of-credit states the
+  backend does not report.
 
 - [ ] **6.3 Model picker** (`routes/Chat.tsx`): entries from the combined
   `/v1/models`, label `<network> - <model>`, greyed when unavailable, sends

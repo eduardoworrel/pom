@@ -208,7 +208,13 @@ screen itself. The operator drags the icons into any order within each group
 `localStorage` (`<slug>.dock.order`). On a desktop the top bar ends with the date and time, which open the
 Notification Center (`components/pieces/NotificationCenter.tsx`): translucent
 widgets for the language and theme, this node's usage, the bell's activity and the apps running in the
-background; a phone keeps the usage popover and the bell. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+background; a phone keeps the usage popover and the bell. Before them, on
+every width, a machine in at least one network besides its own gets a networks
+icon (`components/pieces/NetworksMenu.tsx`, plan task 6.2): a wifi icon, crossed
+with an amber dot while a membership is not connected, whose popover lists the
+own network and each membership (`GET /api/ui/memberships`) with its role, link
+state (connected, connecting, unreachable) and peers, and Leave behind a
+confirmation (`DELETE /api/ui/memberships/{id}`). Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash
 Access Key, credited on the desktop), a random photo of a category

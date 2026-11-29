@@ -114,6 +114,7 @@ export const keys = {
   publicPluginCatalog: ["public-plugin-catalog"] as const,
   pomCoreUpdate: ["pom-core-update"] as const,
   myQuota: ["quota", "mine"] as const,
+  memberships: ["memberships"] as const,
   peerRuntime: (nodeId: string) => ["peer-runtime", nodeId] as const,
   chatTelemetry: (executionId: string | undefined, nodeIds: string[]) => ["chat-telemetry", executionId ?? "idle", ...nodeIds] as const,
   networkRtt: (nodeIds: string[]) => ["network-rtt", ...nodeIds] as const,
@@ -921,5 +922,39 @@ export function useChatAgents(waking = false) {
     queryFn: () => optional(api.get<{ agents: import("./types").ChatAgent[] }>("/api/ui/chat/agents"), { agents: [] }),
     retry: false,
     refetchInterval: waking ? 2_000 : 15_000,
+  });
+}
+
+/** A network this machine joined besides its own (`GET /api/ui/memberships`). */
+export interface RemoteMembershipView {
+  network_id: string;
+  name: string;
+  label: string;
+  role: string;
+  state: "connected" | "connecting" | "unreachable";
+  peers: number;
+  delegated: boolean;
+  quotas: { vram_bytes?: number; disk_bytes?: number };
+  inference_port: number | null;
+  joined_at: number;
+  metered: boolean;
+  loaded: string | null;
+  credit: { balance_micro: number | null; spent_micro: number };
+  earnings_micro: number | null;
+}
+
+export interface MembershipsView {
+  own: { network_id: string; name: string; role: string; state: "connected" | "alone"; peers: number };
+  remote: RemoteMembershipView[];
+  delegation_limited: boolean;
+}
+
+/** The own network and the memberships; the operator's own view only. */
+export function useMemberships(enabled = true) {
+  return useQuery<MembershipsView>({
+    queryKey: keys.memberships,
+    queryFn: () => api.get<MembershipsView>("/api/ui/memberships"),
+    enabled,
+    refetchInterval: 15_000,
   });
 }
