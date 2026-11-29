@@ -6571,6 +6571,7 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
+            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,

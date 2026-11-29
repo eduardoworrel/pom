@@ -1270,9 +1270,9 @@ pub(crate) async fn require_admin_for_surface(
     };
     let internal_node_request = internal_node.is_some();
     let request = Request::from_parts(parts, body);
-    let (profile, validator, admin_delegated) = {
+    let (profile, validator, admin_delegated, delegation_limited) = {
         let cfg = state.auth.read().await;
-        (cfg.profile, cfg.validator, cfg.admin_delegated)
+        (cfg.profile, cfg.validator, cfg.admin_delegated, cfg.serving_delegation_limited)
     };
     let scope = crate::webui::route_scope(&method, &path);
     // A validator re-runs samples from its own copy of the model and serves
@@ -1343,6 +1343,7 @@ pub(crate) async fn require_admin_for_surface(
                         crate::webui::RemoteManagement {
                             profile,
                             admin_delegated,
+                            delegation_limited,
                         },
                     ),
                     issuer,

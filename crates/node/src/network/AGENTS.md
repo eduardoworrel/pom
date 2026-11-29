@@ -188,7 +188,9 @@ dedicated or member, with iroh's hole punching), are in
   `NodeRuntime` in the registry (`insert_runtime`/`runtime`): its context is
   attached with that membership's inference port and announces that
   runtime's assignment; `network_of_caller` names the membership a
-  header-less call comes from. The own
+  header-less call comes from. `cluster_logs.rs` keeps the memberships
+  private: the capture skips `MEMBERSHIP_TARGET` and the `MEMBERSHIP_SPAN`
+  the per-membership router runs in. The own
   network's receive loop and `discovery::handle_announce` (gossip and direct
   announces) hand each message to `registry::context_for_message`: an
   announce goes by the `cluster_id` it claims, a peer request or heartbeat to

@@ -260,6 +260,7 @@ pub(crate) fn membership_config(
     config.memberships = Default::default();
     config.serving_network = Some(membership.network_id.clone());
     config.serving_quotas = membership.quotas;
+    config.serving_delegation_limited = own.memberships.delegation_limited();
     // Its inference server is its own (plan task 5.0).
     if membership.inference_port.is_some() {
         config.inference_port = membership.inference_port;
@@ -335,7 +336,7 @@ pub(crate) async fn start_membership(
     }
     if let Some((auth, _)) = context.admission_parts() {
         if let Err(error) = crate::network_chat::start_membership_chat(&membership.network_id, auth) {
-            tracing::warn!(network = %membership.display_name, "membership Chat not opened: {error:#}");
+            tracing::warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "membership Chat not opened: {error:#}");
         }
     }
     Ok(context)

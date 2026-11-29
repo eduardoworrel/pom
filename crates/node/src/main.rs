@@ -1234,6 +1234,7 @@ fn blank_config(gateway_port: u16, p2p_port: u16) -> config::Config {
         memberships: Default::default(),
         serving_network: None,
         serving_quotas: Default::default(),
+        serving_delegation_limited: false,
         // A new machine starts with iroh on: the hub line hides workers, but a
         // fresh network still reaches NAT-hidden visitors through relays
         // (spec 2026-11-15).
@@ -2155,8 +2156,7 @@ async fn start_node(
             if let Err(error) =
                 crate::registry::start_membership(registry, &app_config, membership).await
             {
-                warn!(
-                    network = %membership.display_name,
+                warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name,
                     "remote membership not started: {error:#}"
                 );
             }

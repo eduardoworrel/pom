@@ -258,14 +258,26 @@ in `docs/subsystems/build-and-run.md`).
   it starts (a cancelled one leaves a tag that counts nothing once the file
   is gone). There is no automatic eviction to respect.
 
-- [ ] **5.4 Delegation limits** (decision 5). `delegated` per membership;
+- [x] **5.4 Delegation limits** (decision 5). `delegated` per membership;
   with two or more delegated memberships, remote admins get model downloads
   only, plugin routes refused `delegation_limited`. Tests.
+  Done in `webui::node_to_node_scope` (`RemoteManagement.delegation_limited`,
+  from the membership runtime's `Config.serving_delegation_limited`): the
+  plugin surface stays `LocalOnly`, so the refusal is the scope's usual one,
+  not a `delegation_limited` code. The flag is read when the membership's
+  context starts; changing a membership's delegation (6.5) must restart it.
 
-- [ ] **5.5 Privacy** (decision 10). Remote memberships appear in no
+- [x] **5.5 Privacy** (decision 10). Remote memberships appear in no
   announce, gossip, roster, `/health` or admin-visible route; only the local
   operator's routes list them. Test that the own admin's peer view of this
   node has no membership data.
+  Done: nothing about memberships is in announces, gossip, the roster,
+  `/health` or `/api/ui/node` (no field was ever added there; the list comes
+  with the LocalOnly 6.1 route). The process logs replicated to the own
+  admins skip the `pom::membership` target and everything logged inside the
+  per-membership router's `membership` span (`cluster_logs::CaptureLayer`).
+  Still captured: lines a membership runtime's own background tasks log
+  (supervisor, its inference server), which run outside that span.
 
 ## Phase 6 - interface
 

@@ -218,7 +218,11 @@ async fn membership_dispatch(
         },
     };
     use tower::ServiceExt;
-    match app.oneshot(request).await {
+    use tracing::Instrument;
+    // Nothing logged while serving another network reaches the own
+    // network's admins (`cluster_logs::MEMBERSHIP_SPAN`, plan task 5.5).
+    let span = tracing::info_span!("membership");
+    match app.oneshot(request).instrument(span).await {
         Ok(response) => response,
         Err(never) => match never {},
     }

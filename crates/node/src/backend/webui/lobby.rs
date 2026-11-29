@@ -599,7 +599,7 @@ pub(super) async fn join_network(
     drop(config);
     if let Some(registry) = crate::registry::get() {
         if let Err(error) = crate::registry::start_membership(registry, &updated, &membership).await {
-            warn!(network = %membership.display_name, "joined, but the context did not start: {error:#}");
+            warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "joined, but the context did not start: {error:#}");
             return (
                 StatusCode::ACCEPTED,
                 Json(json!({
@@ -620,7 +620,7 @@ pub(super) async fn join_network(
         .requests
         .remove(&key);
     sync_requests(&state.database, true);
-    info!(network = %membership.display_name, "admitted: joined the network beside the own one");
+    info!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "admitted: joined the network beside the own one");
     Json(json!({ "joined": true, "restart": false, "network_id": target_id.as_str() })).into_response()
 }
 

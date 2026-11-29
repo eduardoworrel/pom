@@ -4251,6 +4251,7 @@ pub(crate) mod testkit {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
+            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: Some(bench_dir.join("pom.json")),
             gpus: None,

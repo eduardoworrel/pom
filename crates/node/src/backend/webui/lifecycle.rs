@@ -477,7 +477,7 @@ pub(crate) async fn end_membership(
             super::network::notify_departure_over_lobby(&trust.current_primary().pubkey).await;
         }
     }
-    info!(network = %membership.display_name, "left a remote membership; the own network is untouched");
+    info!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "left a remote membership; the own network is untouched");
     Json(json!({ "left": true, "restart": false, "network_id": id.as_str() })).into_response()
 }
 

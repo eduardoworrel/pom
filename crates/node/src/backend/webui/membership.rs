@@ -780,7 +780,7 @@ pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
                 };
                 let added = trust.merge_revocations(entries);
                 if bans_node(&added, &context.node_id) {
-                    warn!(network = %id.short(), "banned by a remote network; leaving that membership");
+                    warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %id.short(), "banned by a remote network; leaving that membership");
                     let _ = super::lifecycle::end_membership(&state, &id, false).await;
                 }
             }
