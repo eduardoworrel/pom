@@ -11,7 +11,7 @@ in `docs/subsystems/build-and-run.md`).
 
 ## Phase 1 - memberships data model and migration (no behavior change)
 
-- [ ] **1.1 Types.** New `crates/node/src/memberships.rs`:
+- [x] **1.1 Types.** New `crates/node/src/memberships.rs`:
 
   ```rust
   #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -43,12 +43,12 @@ in `docs/subsystems/build-and-run.md`).
   `<project_root>/networks/<network_id>/` (`trust.json`, `roster.json`).
   Tests: serde round trip; an old `pom.json` without the field loads.
 
-- [ ] **1.2 Join rules** (spec section 3) as pure functions in
+- [x] **1.2 Join rules** (spec section 3) as pure functions in
   `memberships.rs`: `check_join(own: &NetworkId, m: &Memberships, target:
   &NetworkId) -> Result<(), JoinRefusal>` with `OwnNetwork`,
   `AlreadyMember { role }`. Tests per rule.
 
-- [ ] **1.3 Migration on load** in `Config::load`
+- [x] **1.3 Migration on load** in `Config::load`
   (`crates/node/src/utils/config.rs:998`): `profile = visitor|worker` plus a
   standby file (`webui/standby.rs`) -> restore the standby into the own
   fields, move the current network into `memberships.remote[0]` with its
@@ -58,14 +58,14 @@ in `docs/subsystems/build-and-run.md`).
   `admin`. Tests: the three cases on temp dirs, including a crash between
   writes (the standby file survives and the next load finishes the job).
 
-- [ ] **1.4 Per-membership slice journal.** `models/lastslice.rs`:
+- [x] **1.4 Per-membership slice journal.** `models/lastslice.rs`:
   `path_for_membership(config_path, Option<&NetworkId>)`; `None` is today's
   `<config>.last-slice.json`. The `/health` watcher stays the only writer of
   `serving`. Test: two journals do not overwrite each other.
 
 ## Phase 2 - network context registry (replaces the single oracle)
 
-- [ ] **2.1 `NetworkRegistry`** in `crates/node/src/network/registry.rs`:
+- [x] **2.1 `NetworkRegistry`** in `crates/node/src/network/registry.rs` (module `crate::registry`):
   `own: Arc<Network>`, `remote: RwLock<HashMap<NetworkId, Arc<Network>>>`,
   `get(&NetworkId)`, `for_call(Option<&NetworkId>)` (absent -> own, or the
   single network the caller shares with us). Replace `MEMBER_ORACLE`

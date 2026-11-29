@@ -168,6 +168,8 @@ mod model_provider;
 mod model_provider_backend;
 #[path = "network/network.rs"]
 mod network;
+#[path = "network/registry.rs"]
+mod registry;
 #[path = "network/network_chat.rs"]
 mod network_chat;
 #[path = "network/network_chat_policy.rs"]

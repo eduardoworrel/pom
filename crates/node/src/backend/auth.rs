@@ -553,22 +553,35 @@ where
     }
 }
 
-/// The node whose view of the network decides who is a member
-/// (`Network::is_member_key`). Set once by the binary; one node per process.
-/// A test bench that never sets it keeps the connection key alone.
-static MEMBER_ORACLE: std::sync::OnceLock<std::sync::Arc<crate::network::Network>> =
-    std::sync::OnceLock::new();
-
+/// The own network's view of who is a member, installed once by the binary.
+/// Kept as the entry point the binary calls; the membership checks below ask
+/// the network registry, which also holds the remote memberships
+/// (`crate::registry`). A test bench that never sets it keeps the
+/// connection key alone.
 pub(crate) fn set_member_oracle(network: std::sync::Arc<crate::network::Network>) {
-    let _ = MEMBER_ORACLE.set(network);
+    crate::registry::install(std::sync::Arc::new(
+        crate::registry::NetworkRegistry::new(network),
+    ));
+}
+
+/// The network context a call belongs to. `Ok(None)` when no registry was
+/// installed (test benches); `Err(())` when the call names a network this
+/// node is not a member of.
+fn call_network(
+    extensions: &axum::http::Extensions,
+) -> Result<Option<std::sync::Arc<crate::network::Network>>, ()> {
+    match crate::registry::get() {
+        None => Ok(None),
+        Some(registry) => registry.for_extensions(extensions).map(Some).ok_or(()),
+    }
 }
 
 /// Whether the caller of an inference call is a visitor, which must go
 /// through an admin entry node instead (`crate::delegation`). Since phase A
 /// of the admin-hub routing this holds in every access mode.
 pub(crate) async fn visitor_must_delegate(extensions: &axum::http::Extensions) -> bool {
-    let (Some(network), Some(caller)) = (
-        MEMBER_ORACLE.get(),
+    let (Ok(Some(network)), Some(caller)) = (
+        call_network(extensions),
         extensions.get::<crate::serve::TransportPeer>(),
     ) else {
         return false;
@@ -598,8 +611,18 @@ fn from_local_plain(extensions: &axum::http::Extensions) -> bool {
 /// holds the key, and one that was banned keeps it; its node key and
 /// membership are what it cannot keep.
 pub(crate) async fn caller_is_member(extensions: &axum::http::Extensions) -> bool {
-    let Some(network) = MEMBER_ORACLE.get() else {
-        return true;
+    caller_is_member_in(crate::registry::get().map(|r| r.as_ref()), extensions).await
+}
+
+async fn caller_is_member_in(
+    registry: Option<&crate::registry::NetworkRegistry>,
+    extensions: &axum::http::Extensions,
+) -> bool {
+    let network = match registry.map(|r| r.for_extensions(extensions)) {
+        Some(Some(network)) => network,
+        None => return true,
+        // A network this node is not a member of: nobody is a member there.
+        Some(None) => return false,
     };
     if from_local_plain(extensions) {
         return true;
@@ -1310,6 +1333,63 @@ where
         } else {
             Err(PluginToolsRejection::NotAllowed)
         }
+    }
+}
+
+#[cfg(test)]
+mod registry_membership_tests {
+    use super::*;
+
+    fn trust_of(seed: u8, dir: &std::path::Path) -> (std::sync::Arc<crate::admin_trust::AdminTrust>, String, String) {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+        let node_id = crate::identity::NodeId::from_pubkey(&key.verifying_key()).0;
+        let principal = crate::admin_trust::AuthorityPrincipal::from_signing_key(
+            node_id.clone(),
+            crate::p2p::secret_key(&key).public().to_string(),
+            &key,
+        );
+        let pubkey = principal.pubkey.clone();
+        let trust = crate::admin_trust::AdminTrust::bootstrap_primary(
+            dir.join(format!("trust-{seed}.json")),
+            format!("net-{seed}"),
+            principal,
+            &key,
+        )
+        .unwrap();
+        (std::sync::Arc::new(trust), node_id, pubkey)
+    }
+
+    async fn network(node: &str, trust: std::sync::Arc<crate::admin_trust::AdminTrust>) -> std::sync::Arc<crate::network::Network> {
+        let auth: AuthState = std::sync::Arc::new(tokio::sync::RwLock::new(
+            serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap(),
+        ));
+        std::sync::Arc::new(
+            crate::network::Network::testkit(node.into(), format!("{node}-pk"), vec![], None, None)
+                .await
+                .unwrap()
+                .with_admission(auth, trust),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_member_of_b_is_not_a_member_for_a_call_in_the_own_network() {
+        let dir = std::env::temp_dir().join(format!("pom-registry-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (own_trust, _, _) = trust_of(1, &dir);
+        let (b_trust, b_admin, b_admin_pk) = trust_of(2, &dir);
+        let registry = crate::registry::NetworkRegistry::new(network("me", own_trust).await);
+        let b_id = crate::memberships::NetworkId::new("b");
+        registry.insert(b_id.clone(), network("me", b_trust).await);
+
+        let mut extensions = axum::http::Extensions::new();
+        extensions.insert(crate::serve::TransportPeer { node_id: b_admin, pubkey: b_admin_pk });
+        assert!(!caller_is_member_in(Some(&registry), &extensions).await);
+        extensions.insert(crate::registry::CallNetwork(b_id));
+        assert!(caller_is_member_in(Some(&registry), &extensions).await);
+        // A network this node never joined has no members at all.
+        extensions.insert(crate::registry::CallNetwork(crate::memberships::NetworkId::new("c")));
+        assert!(!caller_is_member_in(Some(&registry), &extensions).await);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

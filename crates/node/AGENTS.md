@@ -366,6 +366,18 @@ undeploying to the `admin` profile; removing one's own machine stays a local
 action of the other profiles. The profile does not replace `Role`, which keeps
 describing authentication and topology.
 
+`memberships.rs` holds the networks a node joined besides its own (spec
+`docs/superpowers/specs/2026-11-28-multi-network-membership-design.md`):
+`RemoteMembership` (network id = the trust anchor's fingerprint, role
+`visitor`/`worker`, that network's connection key and settings, delegation,
+quotas), the join rules (`check_join`: never the own network, one membership
+per network), the delegation limit and the labels that disambiguate
+colliding names. `Config.memberships` persists them; each one's trust chain
+lives under `<root>/networks/<id>/`. At startup `webui::standby::migrate_into_memberships`
+moves a node saved by an earlier release (own network in standby) onto them.
+Work in progress on `feat/multi-network-membership`: nothing runs a remote
+membership yet (plan phases 2-3).
+
 `frame/v1-batch` is the official inference contract, and released nodes speak it:
 change it only in ways they still read (an optional field, a new capability
 announced beside it), never by breaking it (root `AGENTS.md`, compatibility

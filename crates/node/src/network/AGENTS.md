@@ -155,6 +155,14 @@ dedicated or member, with iroh's hole punching), are in
   connected nor an active neighbor is asked to join again, at most once per
   30 s (`PolicyState::forget_failed_join`), so a first join that failed while
   that peer was starting does not leave the node out until a restart.
+- `registry.rs` (module `crate::registry`) - the live network contexts of the
+  process: the own network plus one per remote membership. `CallNetwork` in a
+  request's extensions names the network a call belongs to; absent means the
+  own network, which is what an older single-network peer means.
+  `auth::caller_is_member` and `auth::visitor_must_delegate` ask
+  `for_extensions` instead of a single process-wide network, so a member of B
+  is no member for a call in A, and a call naming a network the node is not in
+  has no members. `auth::set_member_oracle` installs it with the own network.
 - `identity.rs` - the node's **only** Ed25519 key and the `node_id` (SHA256 of
   the pubkey). It lives in `<project_root>/.pom-node.key` (or `$POM_NODE_KEY`).
   The endpoint id (`secret_key`, the hex of the pubkey), the trust chain's
