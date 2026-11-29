@@ -1,17 +1,21 @@
 ---
 id: screen-networks
-label: Networks
-summary: Find other networks, share yours and ask to join
-title: The Networks screen
+label: POM Cloud
+summary: Find other networks, share yours, join several and leave them
+title: POM Cloud
 route: /public-networks
 order: 20
 ---
 
 :::lead
-Networks is the directory: your own network sits at the top, and below it the public networks this machine has found, with where they are, how many machines they have, which models they serve and how far they are from you.
+POM Cloud (Networks, in earlier releases) is the directory: your own network sits at the top, and below it the public networks this machine has found, with where they are, how many machines they have, which models they serve and how far they are from you.
 :::
 
 ![The Networks screen with this machine's own network pinned at the top of the list.](../images/en/networks.webp)
+
+## Several networks at once
+
+Your own network is always on. Joining another network adds it beside yours: nothing restarts, and this machine keeps serving its own network while it serves the new one. It can be in several networks at the same time, as a worker in some and a visitor in others. The networks icon in the top bar lists them and leaves any of them; My Machine sets what each one may use here.
 
 ## Reading a row
 

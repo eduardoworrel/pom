@@ -30,6 +30,16 @@ How this machine reaches the network. With iroh on, it uses discovery, relays an
 On a worker: whether the network's admins may download models and manage plugins on this machine from their own dashboard. It was chosen when joining; **Delegate to admins** and **Withdraw delegation** change it at once. Without delegation, this machine refuses those requests from any other node, an admin's included.
 :::
 
+## Other networks
+
+When this machine is in networks besides its own, **Other networks** lists them. For a network where it is a worker, set the most VRAM and disk that network may take here (empty is no limit) and whether that network's admins may manage this machine; **Save** applies it at once. Every network shows the credit left there and what was spent, with a total below. What this machine earned as a worker is not recorded on it yet.
+
+![Other networks on My machine: limits and delegation for a worker network, credit for a visitor one.](../images/en/my-machine-networks.webp)
+
+:::note Two networks managing this machine
+When two or more networks manage this machine, their admins can only download models here; plugins and files stay with you.
+:::
+
 :::warn Leave network
 **Leave network** disconnects this machine from the network it joined. Its own local network comes back exactly as it was.
 :::

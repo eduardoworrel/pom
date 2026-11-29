@@ -30,6 +30,16 @@ Como esta máquina alcança a rede. Com o iroh ligado, ela usa descoberta, relé
 Num worker: se os admins da rede podem baixar modelos e gerenciar plugins nesta máquina a partir do próprio painel. Foi escolhida ao entrar; **Delegar aos admins** e **Retirar delegação** mudam isso na hora. Sem delegação, esta máquina recusa esses pedidos de qualquer outro nó, inclusive de um admin.
 :::
 
+## Outras redes
+
+Quando esta máquina está em redes além da sua, **Outras redes** as lista. Numa rede em que ela é worker, defina o máximo de VRAM e de disco que aquela rede pode ocupar aqui (vazio é sem limite) e se os admins dela podem gerenciar esta máquina; **Salvar** aplica na hora. Toda rede mostra o crédito restante lá e o que foi gasto, com um total abaixo. O que esta máquina ganhou como worker ainda não é registrado nela.
+
+![Outras redes em Minha máquina: limites e delegação de uma rede em que é worker, crédito de uma em que é visitante.](../images/pt-BR/my-machine-networks.webp)
+
+:::note Duas redes gerenciando esta máquina
+Quando duas ou mais redes gerenciam esta máquina, os admins delas só podem baixar modelos aqui; plugins e arquivos ficam com você.
+:::
+
 :::warn Sair da rede
 **Sair da rede** desconecta esta máquina da rede em que ela entrou. A rede local própria dela volta exatamente como estava.
 :::

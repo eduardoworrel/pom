@@ -1,17 +1,21 @@
 ---
 id: screen-networks
-label: Redes
-summary: Ache outras redes, compartilhe a sua e peça para entrar
-title: A tela Redes
+label: POM Cloud
+summary: Ache outras redes, compartilhe a sua, entre em várias e saia delas
+title: POM Cloud
 route: /public-networks
 order: 20
 ---
 
 :::lead
-Redes é o diretório: a sua própria rede fica no topo e, abaixo dela, as redes públicas que esta máquina encontrou, com onde ficam, quantas máquinas têm, que modelos servem e a que distância estão de você.
+POM Cloud (Redes, nas versões anteriores) é o diretório: a sua própria rede fica no topo e, abaixo dela, as redes públicas que esta máquina encontrou, com onde ficam, quantas máquinas têm, que modelos servem e a que distância estão de você.
 :::
 
 ![A tela Redes com a rede desta máquina fixada no topo da lista.](../images/pt-BR/networks.webp)
+
+## Várias redes ao mesmo tempo
+
+A sua própria rede está sempre ligada. Entrar em outra rede a acrescenta ao lado da sua: nada reinicia, e esta máquina continua servindo a sua rede enquanto serve a nova. Ela pode estar em várias redes ao mesmo tempo, como worker em algumas e visitante em outras. O ícone de redes na barra superior lista essas redes e sai de qualquer uma; Minha Máquina define o que cada uma pode usar aqui.
 
 ## Lendo uma linha
 

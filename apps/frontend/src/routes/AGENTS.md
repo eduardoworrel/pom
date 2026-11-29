@@ -442,7 +442,9 @@ while the node does not answer.
   Chat's model picker lists the models other networks serve after the own
   ones (`lib/chatModels.ts` `remoteModels`, from `x_pom.network` in
   `/v1/models`), labelled `<network> - <model>`, an unreachable one disabled;
-  the id sent is `model@network`. With memberships, the network Chat draws a
+  the id sent is `model@network`, and for such a model the Chat skips this
+  network's head picker and coverage badges (they describe only this
+  network). With memberships, the network Chat draws a
   network choice (`?network_id=`, `useMemberships`); a membership's Chat has
   the main room only and does not touch the menu's unread counter.
 - `NetworkChat.tsx` - drawn as the "Network Chat" tab of `PublicNetworks.tsx`

@@ -323,8 +323,15 @@ in `docs/subsystems/build-and-run.md`).
   `x402_spend` (one unit, not per credit unit yet); earnings as a worker are
   not recorded on the node and show "not recorded here".
 
-- [ ] **6.6 Guides.** `docs/guides/screens/` for the top bar icon, the
+- [x] **6.6 Guides.** `docs/guides/screens/` for the top bar icon, the
   Cloud screen and the picker, in both languages, with screenshots.
+  Done: `screens/networks-menu.md` (new), and sections in `networks.md`
+  (POM Cloud, several networks), `chat.md` (picker) and `my-machine.md`
+  (other networks), both languages. The screenshots were taken from one real
+  node in a sealed container with a proxy adding fixture memberships and
+  remote models: no two-network run yet (phase 7). Taking them found that
+  the Chat checked this network's heads and coverage for another network's
+  model and warned "no node announces the head"; fixed (`routes/Chat.tsx`).
 
 ## Phase 7 - compatibility and live verification
 
