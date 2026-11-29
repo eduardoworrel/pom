@@ -63,6 +63,9 @@ vi.mock("../lib/mcpClient", async (importOriginal) => {
     }
     async call(name: string, args: unknown) {
       fake.calls.push({ name, args });
+      const code = (args as { code?: string }).code;
+      if (name === "pom.open_plugin" && code) fake.open.add(code);
+      if (name === "pom.close_plugin" && code) fake.open.delete(code);
       return { text: "done", isError: false, content: [] };
     }
     onEvent(fn: (event: PluginEvent) => void) {
@@ -251,5 +254,30 @@ describe("Chat with plugin tools", () => {
     const cards = await screen.findAllByTestId("plugin-event-card");
     expect(cards).toHaveLength(1);
     expect(cards[0].textContent).toContain("agent.finished");
+  });
+
+  it("a plugin the model opens gets its chip and its events render", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await waitFor(() => expect(fake.eventListener).not.toBeNull());
+    stream.toolCalls.push({ name: "pom__open_plugin", arguments: "{\"code\":\"harness\"}" });
+    await sendText("abre o harness");
+    await screen.findByText("pronto");
+    expect(screen.getByRole("button", { name: "Remover harness desta conversa" })).toBeTruthy();
+    expect(toolNames(stream.bodies[1])).toContain("harness__send_message");
+    act(() => fake.eventListener!({ plugin: "harness", type: "agent.finished", payload: {} }));
+    expect(await screen.findByTestId("plugin-event-card")).toBeTruthy();
+  });
+
+  it("a plugin the model closes loses its chip", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    expect(screen.getByRole("button", { name: "Remover harness desta conversa" })).toBeTruthy();
+    stream.toolCalls.push({ name: "pom__close_plugin", arguments: "{\"code\":\"harness\"}" });
+    await sendText("fecha o harness");
+    await screen.findByText("pronto");
+    expect(screen.queryByRole("button", { name: "Remover harness desta conversa" })).toBeNull();
+    expect(fake.open.has("harness")).toBe(false);
   });
 });

@@ -1143,6 +1143,7 @@ function ChatScreen() {
       tool_calls: calls.map((call, index) => ({ id: ids[index], type: "function", function: { name: call.name, arguments: call.arguments || "{}" } })),
     }];
     let changed = false;
+    let openPlugins = sessionRef.current.openPlugins ?? [];
     for (const [index, call] of calls.entries()) {
       const tool = holder.byName.get(call.name);
       let result: string;
@@ -1171,7 +1172,19 @@ function ChatScreen() {
             isError = true;
           }
         }
-        if (!isError && (tool.name === OPEN_TOOL || tool.name === CLOSE_TOOL)) changed = true;
+        if (!isError && (tool.name === OPEN_TOOL || tool.name === CLOSE_TOOL)) {
+          changed = true;
+          const code = (args as { code?: unknown })?.code;
+          if (typeof code === "string" && code) {
+            if (tool.name === OPEN_TOOL) {
+              mcp.markOpened(code);
+              if (!openPlugins.includes(code)) openPlugins = [...openPlugins, code];
+            } else {
+              mcp.markClosed(code);
+              openPlugins = openPlugins.filter((item) => item !== code);
+            }
+          }
+        }
       }
       runs.push({ name: tool?.name ?? call.name, arguments: call.arguments, result, isError });
       messages.push({ role: "tool", tool_call_id: ids[index], content: result });
@@ -1180,7 +1193,9 @@ function ChatScreen() {
     if (changed && client) {
       const next = openAiTools(await client.listTools());
       holder.byName = next.byName;
-      return { messages, tools: [...imageTools, ...next.tools] };
+      // sessionRef follows at once, so the plugin's events are taken during the stream.
+      sessionRef.current = { ...sessionRef.current, openPlugins };
+      return { messages, tools: [...imageTools, ...next.tools], sessionPatch: { openPlugins } };
     }
     return { messages };
   }
@@ -1738,8 +1753,11 @@ function ChatScreen() {
         ? {
             tools: allTools,
             onToolCalls: async (calls: ToolCall[], patch: (change: Partial<ChatMessage>) => void) => {
-              if (calls.some((call) => holder.byName.has(call.name))) return runMcpTools(calls, patch, holder, imageTools, toolRuns);
-              if (imageTools.length > 0 && imageWorkflow) await runImageTool(calls, patch, imageWorkflow, sentAttachments);
+              // Each call to its own runner: plugin calls through MCP, the rest to Generate image.
+              const pluginCalls = calls.filter((call) => holder.byName.has(call.name));
+              const otherCalls = calls.filter((call) => !holder.byName.has(call.name));
+              if (otherCalls.length > 0 && imageTools.length > 0 && imageWorkflow) await runImageTool(otherCalls, patch, imageWorkflow, sentAttachments);
+              if (pluginCalls.length > 0) return runMcpTools(pluginCalls, patch, holder, imageTools, toolRuns);
             },
           }
         : {}),

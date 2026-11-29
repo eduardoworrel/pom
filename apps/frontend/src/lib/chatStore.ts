@@ -111,6 +111,8 @@ export interface ToolRoundResult {
   messages: unknown[];
   /** The tools of the next round, when a call changed them (a plugin was opened). */
   tools?: unknown[];
+  /** Session fields the round changed (`openPlugins` after the model opened a plugin). */
+  sessionPatch?: Partial<ChatSession>;
 }
 
 export type ChatRequestContent = string | ChatRequestPart[];
@@ -549,6 +551,12 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           if (next && next.messages.length > 0 && !controller.signal.aborted) {
             extraMessages = [...extraMessages, ...next.messages];
             if (next.tools) roundTools = next.tools;
+            // The stream owns the session copy: a change made under it goes through here.
+            if (next.sessionPatch) {
+              live = { ...live, ...next.sessionPatch };
+              scheduler.schedule();
+              scheduler.flush();
+            }
             if (streamed.content) prefix = `${prefix}${streamed.content}\n\n`;
             continue;
           }

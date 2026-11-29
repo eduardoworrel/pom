@@ -19,6 +19,12 @@ const pluginUi = vi.hoisted(() => ({ plugins: [] as unknown[] }));
  * That is why it mounts the real `App`, with the screens swapped for markers:
  * what is under test is the guard, not the content of each screen.
  */
+// No node behind the tests: the Chat's MCP session fails at once instead of dialing.
+vi.mock("./lib/mcpClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./lib/mcpClient")>()),
+  McpClient: { connect: () => Promise.reject(new Error("no /mcp in tests")) },
+}));
+
 vi.mock("./lib/queries", () => ({
   useAdminSurface: () => ({ data: adminSurface.value, isLoading: false, isError: false }),
   useAdminAccess: () => ({ data: { default_password: false } }),

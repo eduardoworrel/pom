@@ -9,6 +9,9 @@ export interface ChatMcp {
   plugins: McpPluginInfo[];
   /** Resolves once the server's open set matches `openPlugins`, then lists the tools. */
   currentTools: () => Promise<McpTool[]>;
+  /** The model opened or closed a plugin itself: keep the synced set in step. */
+  markOpened: (code: string) => void;
+  markClosed: (code: string) => void;
 }
 
 export function useChatMcp(openPlugins: string[], onEvent: (event: PluginEvent) => void): ChatMcp {
@@ -55,8 +58,12 @@ export function useChatMcp(openPlugins: string[], onEvent: (event: PluginEvent) 
     sync.current = sync.current.then(async () => {
       for (const code of want) {
         if (opened.current.has(code)) continue;
-        await client.open(code).catch(() => undefined);
-        opened.current.add(code);
+        try {
+          await client.open(code);
+          opened.current.add(code);
+        } catch {
+          /* not a plugin with tools any more: left out */
+        }
       }
       for (const code of [...opened.current]) {
         if (want.has(code)) continue;
@@ -72,5 +79,8 @@ export function useChatMcp(openPlugins: string[], onEvent: (event: PluginEvent) 
     return client.listTools();
   }, [client]);
 
-  return { client, plugins, currentTools };
+  const markOpened = useCallback((code: string) => void opened.current.add(code), []);
+  const markClosed = useCallback((code: string) => void opened.current.delete(code), []);
+
+  return { client, plugins, currentTools, markOpened, markClosed };
 }

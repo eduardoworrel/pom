@@ -196,7 +196,10 @@ export function openAiTools(tools: McpTool[]): OpenAiToolSet {
   const out: OpenAiToolSet["tools"] = [];
   for (const tool of tools) {
     const name = toOpenAiName(tool.name);
-    if (byName.has(name)) continue;
+    if (byName.has(name)) {
+      console.warn(`MCP tool ${tool.name} maps to ${name}, already taken by ${byName.get(name)!.name}; left out`);
+      continue;
+    }
     byName.set(name, tool);
     out.push({
       type: "function",

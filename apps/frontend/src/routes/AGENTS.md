@@ -473,12 +473,19 @@ plus the open plugins' ones) next to the image tools, renamed for OpenAI
 `openAiTools`). A plugin call runs through MCP (a `destructiveHint` tool asks
 first in a `Confirm`), the results go back as `tool` messages and the model
 writes again on the same reply (`chatStore` tool rounds, at most 8); the reply
-keeps them in `toolRuns`, drawn folded under the answer. Only the reply text is
-sent in later turns. Events (`notifications/message`) of an open plugin become
+keeps them in `toolRuns`, drawn folded under the answer. In a mixed round each
+call goes to its own runner (image or MCP); two tools that map to the same
+OpenAI name keep the first and warn in the console. Earlier turns' tool calls
+and results are not replayed: only the reply text is sent in later turns. A
+plugin's result is untrusted text fed straight to the model; what bounds it is
+the 8-round cap and the confirmation before a destructive tool. When the model
+opens or closes a plugin itself (`pom.open_plugin`/`pom.close_plugin`), the
+round's `sessionPatch` updates `openPlugins` (chips, event cards and a reload
+agree with the server) and `useChatMcp`'s `markOpened`/`markClosed` keep the
+synced set in step. Events (`notifications/message`) of an open plugin become
 `event` rows with `pluginEvent`, drawn by `components/PluginEventCard.tsx`;
-they are appended after a running stream ends. A plugin the model opened by
-itself stays open in the MCP session but is not added to `openPlugins`. Tests:
-`Chat.mcp.test.tsx`.
+they are appended after a running stream ends. Tests: `Chat.mcp.test.tsx`; the
+other Chat test files mock `McpClient.connect` to fail at once.
 
 ## Information screens
 - `Documentation.tsx` - Two audiences, one screen, switched by a tab pair at
