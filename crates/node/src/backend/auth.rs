@@ -1180,9 +1180,9 @@ where
 ///
 /// - an active key this node minted with `plugin_tools` set
 ///   (`POST /admin/api-keys {plugin_tools: true}`);
-/// - the operator's own panel session: the administrative gate's verdict
-///   (`AdminAuth`, or the `SessionPrincipal` the gate already left on the
-///   request) must be the operator, and the request must come from the panel
+/// - the operator's own panel session: a live session cookie naming the
+///   operator, or, in local mode, a loopback request (`panel_principal`; the
+///   password header is never read here), and the request must come from the panel
 ///   (`plugins::operator_panel_request`: a live session cookie, or
 ///   `Sec-Fetch-Site: same-origin` with a matching `Origin`).
 ///
@@ -1203,12 +1203,49 @@ pub enum PluginToolsRejection {
 impl IntoResponse for PluginToolsRejection {
     fn into_response(self) -> axum::response::Response {
         let (status, error) = match self {
-            PluginToolsRejection::Missing => (StatusCode::UNAUTHORIZED, "missing Authorization header"),
+            PluginToolsRejection::Missing => (
+                StatusCode::UNAUTHORIZED,
+                "missing Authorization header or panel session cookie",
+            ),
             PluginToolsRejection::NotAllowed => (StatusCode::FORBIDDEN, "plugin_tools_not_allowed"),
             PluginToolsRejection::LocalOnly => (StatusCode::FORBIDDEN, "local_only"),
         };
         (status, Json(json!({ "error": error }))).into_response()
     }
+}
+
+/// Who the panel's request is, without minting anything: in local mode (no
+/// password) a loopback request is the operator, as at the gate; otherwise
+/// only a live session cookie names someone. Unlike `AdminAuth`, the password
+/// header is never read, so it alone opens nothing and no session is issued.
+async fn panel_principal(
+    gateway: &crate::gateway::GatewayState,
+    parts: &Parts,
+) -> Option<crate::user_session::SessionPrincipal> {
+    let (requires_password, password_hash) = {
+        let cfg = gateway.auth.read().await;
+        (
+            cfg.admin_exposure.requires_password(),
+            cfg.admin_access_token.clone().unwrap_or_default(),
+        )
+    };
+    if !requires_password {
+        return parts
+            .extensions
+            .get::<crate::serve::PeerAddr>()
+            .is_some_and(|peer| is_loopback_addr(peer.0))
+            .then_some(crate::user_session::SessionPrincipal::Operator);
+    }
+    let secure = parts
+        .extensions
+        .get::<crate::serve::TransportSecurity>()
+        .is_some_and(|transport| transport.0);
+    let session_id = session_id_from_cookie(&parts.headers, secure)?;
+    gateway
+        .admin_sessions
+        .lock()
+        .await
+        .principal(session_id, &password_hash)
 }
 
 #[async_trait]
@@ -1262,10 +1299,7 @@ where
             .cloned()
         {
             Some(principal) => Some(principal),
-            None => AdminAuth::from_request_parts(parts, &gateway)
-                .await
-                .ok()
-                .map(|auth| auth.principal),
+            None => panel_principal(&gateway, parts).await,
         };
         if crate::plugins::operator_panel_request(&gateway, principal.as_ref(), &parts.headers).await {
             return Ok(PluginToolsAuth);

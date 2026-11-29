@@ -290,7 +290,9 @@ not open to every inference key: a key handed out to use the models runs no
 plugin tool. `auth::PluginToolsAuth` admits only a key minted with
 `plugin_tools` (off by default, set by the operator on the keys screen; keys
 from before the column stay off) and the operator's panel session
-(`plugins::operator_panel_request`, shared with the notice answer route). It
+(a live session cookie naming the operator, or a loopback request in local
+mode, then `plugins::operator_panel_request`, shared with the notice answer
+route); the password header alone opens nothing there and mints no session. It
 refuses the connection key, inference-only keys and any request that came from
 another node (`local_only`), whatever credential it carries.
 

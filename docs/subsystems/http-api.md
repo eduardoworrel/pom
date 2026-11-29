@@ -1143,8 +1143,9 @@ declare in their release manifest. Only this machine's operator opens it
 (`PluginToolsAuth`): an active key this node minted with the plugin-tools
 permission (`POST /admin/api-keys {plugin_tools: true}`; the list returns
 `plugin_tools` on every key, off for keys from before the flag), or the
-operator's panel session (the gate's verdict must be the operator and the
-request must come from the panel: a live session cookie, or
+operator's panel session (a live session cookie naming the operator, or a
+loopback request in local mode - the password header alone is refused - and
+the request must come from the panel: a live session cookie, or
 `Sec-Fetch-Site: same-origin` with a matching `Origin`). The connection key,
 an inference-only key and the chat token get `403
 {"error":"plugin_tools_not_allowed"}`; a request that reached this node from

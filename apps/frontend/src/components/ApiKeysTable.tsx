@@ -70,7 +70,7 @@ export function ApiKeysTable() {
   async function create() {
     setCreating(true);
     try {
-      const created = await api.post<IssuedApiKey>("/admin/api-keys", { label: label.trim() || (inference ? t("keys.inferenceLabel") : t("keys.unnamed")), plugin_tools: pluginTools });
+      const created = await api.post<IssuedApiKey>("/admin/api-keys", { label: label.trim() || (inference ? t("keys.inferenceLabel") : t("keys.unnamed")), ...(pluginTools ? { plugin_tools: true } : {}) });
       if (inference && previousKeys.length > 0) {
         try {
           await Promise.all(previousKeys.map((key) => api.del(`/admin/api-keys/${encodeURIComponent(key.id)}`)));

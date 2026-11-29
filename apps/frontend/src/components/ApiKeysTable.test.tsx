@@ -71,7 +71,7 @@ describe("ApiKeysTable", () => {
     expect(option.checked).toBe(false);
     submit();
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
-    expect(mocks.post.mock.calls[0][1]).toMatchObject({ plugin_tools: false });
+    expect(mocks.post.mock.calls[0][1]).not.toHaveProperty("plugin_tools");
 
     mocks.post.mockResolvedValue(issued(true));
     openCreate();

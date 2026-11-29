@@ -809,6 +809,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_password_header_alone_cannot_open_mcp() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let password = "panel-password";
+        let hash = crate::auth::hash_admin_password(password).unwrap();
+        {
+            let mut cfg = fixture.state.auth.write().await;
+            cfg.admin_exposure = crate::config::AdminExposure::Network;
+            cfg.admin_access_token = Some(hash.clone());
+        }
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| {
+                request
+                    .header(crate::auth::ADMIN_ACCESS_TOKEN_HEADER, password)
+                    .header("sec-fetch-site", "same-origin")
+            },
+            loopback,
+        )
+        .await;
+        assert_eq!(status, 401, "{body}");
+        assert!(body.contains("session cookie"), "{body}");
+
+        let session = fixture.state.admin_sessions.lock().await.issue(&hash);
+        let cookie_name =
+            crate::auth::admin_session_cookie_name(&axum::http::HeaderMap::new(), false);
+        let (status, body) = initialize_with(
+            &fixture,
+            |request| request.header("cookie", format!("{cookie_name}={session}")),
+            loopback,
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+    }
+
+    #[tokio::test]
     async fn a_request_from_another_node_is_local_only() {
         let _serial = REAL_HOST.lock().await;
         let fixture = fixture(false).await;
