@@ -127,7 +127,7 @@ function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: str
   const arrow = "absolute top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
   return (
     <>
-      <div className="relative" role="group" aria-label={t("plugins.screenshots")}>
+      <div className="relative w-40 max-w-full" role="group" aria-label={t("plugins.screenshots")}>
         {screenshots.slice(0, 1).map((url, index) => (
           <button
             key={`${url}:${index}`}
@@ -145,7 +145,7 @@ function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: str
               alt={t("plugins.screenshotAlt", { name, number: index + 1 })}
               loading="lazy"
               referrerPolicy="no-referrer"
-              className="aspect-[21/9] w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transition-none"
+              className="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transition-none"
             />
           </button>
         ))}
