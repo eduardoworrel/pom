@@ -1846,9 +1846,10 @@ cards. `SetupWizard.tsx` is still only the visual prototype and takes no part in
 these calls.
 
 The panel also exposes `Forget network`, with a destructive confirmation. That
-action calls `POST /api/ui/network/leave`, which revokes the local trust,
-empties `pom.json` of the network and restarts this node, which comes back in
-its own network (restored from standby, or a fresh local one). It is deliberately different from `Leave network`, in the
+action calls `POST /api/ui/network/leave`, which ends this node's remote
+membership without a restart (the own network keeps serving; with several
+memberships the route needs a `network_id`, which the screen does not send
+until the memberships interface lands). It is deliberately different from `Leave network`, in the
 `This machine` panel, which calls `POST /api/ui/leave` and only takes the
 machine out of the cluster without erasing its local configuration. That action
 is also available to a node profile without administrative authority and does

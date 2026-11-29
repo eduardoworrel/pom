@@ -1,14 +1,12 @@
-//! The node's own network, kept aside while it is a member of someone else's.
+//! The standby file of earlier releases, read once to migrate (spec
+//! 2026-11-28, plan tasks 1.3 and 3.4).
 //!
-//! Every node has a network of its own, created at first launch
-//! (`setup::bootstrap_local_network`). It is inherent to the machine and is
-//! never dropped: joining another network puts it in **standby** - its trust
-//! root and its network block of the config are written to one file - and
-//! leaving that network brings it back exactly as it was, name, settings,
-//! connection key and all.
-//!
-//! The file holds the primary network's connection key, so it is written
-//! owner-only, next to the node key.
+//! Before multi-network membership, joining another network put the own
+//! network in **standby**: its trust root and its network block of the
+//! config in one owner-only file, restored on leave. The own network is now
+//! always on and a joined network is a membership, so nothing writes that
+//! file any more; [`migrate_into_memberships`] reads one left by an earlier
+//! release and [`discard`] removes it once the migrated config is saved.
 
 use super::*;
 
@@ -40,34 +38,9 @@ pub(crate) fn standby_path() -> std::path::PathBuf {
     crate::config::project_root().join(format!(".{}-primary-network.json", crate::brand::slug()))
 }
 
-/// Whether this node's own network is in standby, i.e. the node is currently
-/// a member of another network.
-pub(crate) fn in_standby() -> bool {
-    standby_path().exists()
-}
-
-/// The name of the network in standby, for the interface.
-pub(crate) fn standby_name() -> Option<String> {
-    let text = std::fs::read_to_string(standby_path()).ok()?;
-    let snapshot: PrimarySnapshot = serde_json::from_str(&text).ok()?;
-    Some(snapshot.network.public_name)
-}
-
-/// Puts the node's own network in standby, when the network it is in now is
-/// its own and none is in standby yet. Returns whether one was saved.
-///
-/// "Its own" is the network this node is the principal of. A node that is
-/// only a member somewhere has nothing of its own to keep here, and when a
-/// standby already exists the node is moving between two foreign networks:
-/// the standby is left untouched.
-pub(crate) fn save_primary(
-    config: &crate::config::Config,
-    document: &crate::admin_trust::AdminTrustDocument,
-    own_pubkey: &str,
-) -> anyhow::Result<bool> {
-    save_primary_at(&standby_path(), config, document, own_pubkey)
-}
-
+/// Writes a standby file as an earlier release did: the migration tests'
+/// fixture.
+#[cfg(test)]
 fn save_primary_at(
     path: &std::path::Path,
     config: &crate::config::Config,
@@ -98,15 +71,6 @@ fn save_primary_at(
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
     Ok(true)
-}
-
-/// Brings the network in standby back into `config` and installs its trust
-/// root, which must not be on disk (the caller removed the foreign one).
-/// Returns `false` when nothing is in standby. The standby file is removed
-/// only by [`discard`], after the caller saved the config: a failure in
-/// between leaves the snapshot in place to try again.
-pub(crate) fn restore_primary(config: &mut crate::config::Config) -> anyhow::Result<bool> {
-    restore_primary_at(&standby_path(), &crate::config::admin_trust_path(), config)
 }
 
 fn restore_primary_at(
@@ -161,8 +125,14 @@ fn migrate_into_memberships_at(
     }
     let Some(role) = crate::memberships::RemoteRole::from_profile(config.profile) else {
         // An admin with a standby file is not a member anywhere: an earlier
-        // leave stopped before discarding it. Bring the own network back.
-        return Ok(false);
+        // leave stopped before discarding it. With no chain on disk the own
+        // network comes back from the file; with one, the own network is
+        // already live and the file is stale. Either way the caller saves
+        // and discards it.
+        if !trust_path.exists() {
+            restore_primary_at(path, trust_path, config)?;
+        }
+        return Ok(true);
     };
     let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let snapshot: PrimarySnapshot =
@@ -209,15 +179,6 @@ fn migrate_into_memberships_at(
     config.admin_delegated = false;
     restore_primary_at(path, trust_path, config)?;
     Ok(true)
-}
-
-/// The trust chain of the node's own network while it is in standby (the
-/// node visits another network). Visitor charging names the visitor's home
-/// network from it (`crate::home_statement`).
-pub(crate) fn standby_trust_document() -> Option<crate::admin_trust::AdminTrustDocument> {
-    let text = std::fs::read_to_string(standby_path()).ok()?;
-    let snapshot: PrimarySnapshot = serde_json::from_str(&text).ok()?;
-    crate::admin_trust::parse_transported(&snapshot.trust_document).ok()
 }
 
 /// Removes the standby file, once the restored config is safely on disk.
@@ -336,9 +297,22 @@ mod tests {
         assert!(moved.exists());
         let own_back = crate::admin_trust::AdminTrust::load_or_empty(migrate_trust.clone());
         assert_eq!(own_back.document().primary.pubkey, own_pubkey);
-        // An admin is not a member anywhere: nothing to migrate.
+        // An admin is not a member anywhere: with its chain live, the stale
+        // file only has to go (`true` makes the caller discard it) and the
+        // config keeps no membership.
         let mut admin = config(serde_json::json!({ "profile": "admin" }));
-        assert!(!migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut admin).unwrap());
+        assert!(migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut admin).unwrap());
+        assert!(admin.memberships.is_empty());
+        // An admin whose leave stopped after removing the foreign chain gets
+        // its own network back from the file.
+        std::fs::remove_file(&migrate_trust).unwrap();
+        let mut halfway = config(serde_json::json!({ "profile": "admin" }));
+        assert!(migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut halfway).unwrap());
+        assert_eq!(halfway.connection_key, "chave-da-minha-rede");
+        assert_eq!(
+            crate::admin_trust::AdminTrust::load_or_empty(migrate_trust.clone()).document().primary.pubkey,
+            own_pubkey
+        );
 
         // With nothing in standby there is nothing to restore.
         let mut never = config(serde_json::json!({ "profile": "worker" }));

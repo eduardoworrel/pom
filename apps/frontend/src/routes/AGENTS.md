@@ -190,8 +190,9 @@ Per-file list:
   "Hidden" (`private`) again: no relay lists the network, and another machine
   reaches it by importing its trust document on the Networks screen. The leave
   action ("Return to my own network", `POST /api/ui/network/leave`) is not
-  drawn on the machine's own network (`NodeInfo.own_network` with no
-  `standby_network`): that network is inherent to the machine. An admin also
+  drawn on the machine's own network (`NodeInfo.own_network`;
+  `standby_network` is always `null` since standby was retired): that network
+  is inherent to the machine. An admin also
   sees `AdmittedMachines`, the approved admission records, with "Revoke"
   behind a confirmation (`admissionsApi.decide(id, "forget")`). "Published
   stats" (`public_stats`) follows the same rule. The location is edited with

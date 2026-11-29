@@ -324,9 +324,8 @@ last):
   registry and forgets its peers, its entry leaves `pom.json`; the kept trust
   chain and the API keys stay. With no body and exactly one membership, that
   one is meant. `409 own_network` for the own network, `404 not_a_member`,
-  `409 ambiguous_network` when two memberships share the name. A node still in
-  standby (a migration that has not run) keeps the old path, which restores
-  its own network and restarts. `POST /api/ui/rejoin` takes the same optional
+  `409 ambiguous_network` when two memberships share the name, `400
+  network_id_required` with no body and several memberships. `POST /api/ui/rejoin` takes the same optional
   `{network_id}` to make that membership announce again. `GET /api/ui/connection`
   (local operator only) says where this node stands on its way into its network:
   `{phase, since, last_error, peers, admin_in_sight}`, with `phase` one of `standalone` (an admin, or off
@@ -337,8 +336,8 @@ last):
   other live peers it sees now and `admin_in_sight` says whether an admin of
   the network is among them. `GET /api/ui/node`
   carries `own_network` (this node is the principal of the network it is in)
-  and `standby_network` (the name of its own network while it is a member
-  elsewhere). `POST /api/cluster/member-left` (`{node_id}`) is node-to-node:
+  and `standby_network`, always `null` since standby was retired (kept for
+  older interfaces). `POST /api/cluster/member-left` (`{node_id}`) is node-to-node:
   the leaving member, signed, to the principal, which forgets its admission
   and replaces the connection key; `403` unless the signer is that member
   (a live peer or a node on the member list). Forgetting an **approved**

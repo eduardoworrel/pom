@@ -297,7 +297,8 @@ pub(super) async fn node_info(
         network_name,
         own_network: state.admin_trust.document().primary.pubkey
             == state.authority_principal.pubkey,
-        standby_network: super::standby::standby_name(),
+        // Retired with standby (plan 3.4); kept for older interfaces.
+        standby_network: None,
         cluster_version: crate::admin::chain_status(&state).await,
         connection_key,
         authority_level,

@@ -304,122 +304,46 @@ pub(super) async fn leave_network(
     Json(json!({ "detached": true })).into_response()
 }
 
-/// Leave this network permanently: revoke the local trust anchor, clear the
-/// network-owned part of `pom.json`, then restart into the real setup router.
-/// Local hardware preferences stay in the file so returning to the wizard does
-/// not make the operator repeat machine-specific choices.
+/// `POST /api/ui/network/leave` - leaves one remote membership, without a
+/// restart (plan task 3.2). The own network is always on and cannot be left
+/// (plan task 3.4 retired the standby that used to bring it back). An older
+/// interface sends no body: with exactly one membership, that one is meant.
 pub(super) async fn leave_network_and_reset(
     _auth: ConnectionAuth,
     State(state): State<GatewayState>,
     body: Option<Json<LeaveMembershipRequest>>,
 ) -> Response {
-    // A remote membership leaves on its own, without a restart (plan 3.2).
-    // An older interface sends no body: with no standby and one remote
-    // membership, that is the network it means.
     let named = body.and_then(|Json(b)| b.network_id).filter(|id| !id.trim().is_empty());
     let named = match named {
-        Some(id) => Some(id),
-        None if !super::standby::in_standby() => {
+        Some(id) => id,
+        None => {
             let config = state.auth.read().await;
             match config.memberships.remote.as_slice() {
-                [only] => Some(only.network_id.as_str().to_string()),
-                _ => None,
+                [only] => only.network_id.as_str().to_string(),
+                [] => {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(json!({
+                            "reason": "own_network",
+                            "error": "this is this machine's own network; it cannot be left",
+                        })),
+                    )
+                        .into_response()
+                }
+                _ => {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({
+                            "reason": "network_id_required",
+                            "error": "this machine is in several networks; name the one to leave",
+                        })),
+                    )
+                        .into_response()
+                }
             }
         }
-        None => None,
     };
-    if let Some(id) = named {
-        return leave_membership(&state, &id).await;
-    }
-    // A node's own network is inherent to it and is never dropped. Leaving
-    // only means something for a network the node joined.
-    let own_network =
-        state.admin_trust.document().primary.pubkey == state.authority_principal.pubkey;
-    if own_network && !super::standby::in_standby() {
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({
-                "reason": "own_network",
-                "error": "this is this machine's own network; it cannot be left",
-            })),
-        )
-            .into_response();
-    }
-    // Before going silent, tell the network's principal. It forgets this
-    // machine's admission and gives the remaining members a new connection
-    // key, so the one this node holds stops being worth anything. Best
-    // effort: a principal that cannot be reached is not a reason to stay.
-    super::notify_principal_of_departure(&state).await;
-
-    state.runtime.stop().await;
-    state.network.detach().await;
-
-    let trust_path = crate::config::admin_trust_path();
-    if let Err(error) = std::fs::remove_file(&trust_path) {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": format!("could not delete the trust root: {error}") })),
-            )
-                .into_response();
-        }
-    }
-
-    let mut config = match crate::config::Config::load() {
-        Ok(config) => config,
-        Err(error) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": format!("could not read the configuration: {error:#}") })),
-            )
-                .into_response()
-        }
-    };
-    // The connection key of the network being left goes with it: after the
-    // principal rotates it, it opens nothing. Then this machine's own
-    // network comes back from standby as it was; only a node that never had
-    // one (it was set up as a member by the wizard) falls to a fresh start.
-    config.prepare_for_setup();
-    let restored = match super::standby::restore_primary(&mut config) {
-        Ok(restored) => restored,
-        Err(error) => {
-            warn!("could not restore the own network; creating a new one: {error:#}");
-            false
-        }
-    };
-    if restored {
-        // Reaching this machine's interface is the operator's choice, not a
-        // property of either network.
-        let current = state.auth.read().await;
-        config.admin_exposure = current.admin_exposure;
-        config.admin_access_token = current.admin_access_token.clone();
-    }
-    if let Err(error) = config.save() {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": format!("could not prepare the next setup: {error:#}") })),
-        )
-            .into_response();
-    }
-    if restored {
-        super::standby::discard();
-    }
-    if let Err(error) = state.database.save_network_settings(&config.network) {
-        warn!("could not clear the network details in the database: {error:#}");
-    }
-    // The node's API keys stay: they belong to this machine, not to the
-    // network, so a harness keeps working whichever network serves it.
-
-    info!(
-        trust = %trust_path.display(),
-        "node left the network; trust revoked and setup pending"
-    );
-    tokio::spawn(async {
-        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-        let error = crate::respawn::respawn_self();
-        tracing::error!("respawn after leaving the network failed, the node stays up: {error}");
-    });
-    Json(json!({ "left": true, "restored_own_network": restored, "restart": true })).into_response()
+    leave_membership(&state, &named).await
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -496,7 +420,7 @@ pub(crate) async fn end_membership(
     *config = updated;
     drop(config);
     if let Some(context) = crate::registry::get().and_then(|registry| registry.remove(&id)) {
-        context.detach().await;
+        context.stop().await;
     }
     // Best effort, as for the own network: the principal forgets this
     // machine and rotates that network's key.

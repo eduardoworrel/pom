@@ -459,4 +459,15 @@ mod tests {
         let wrong = attach_with_trust(&own, &own_config, &membership, trust("c-net", 3));
         assert!(wrong.is_err());
     }
+
+    #[tokio::test]
+    async fn a_stopped_context_is_detached_and_its_loops_end() {
+        let own = network("own").await;
+        let b = Arc::new(own.attach());
+        b.clone().start_attached(Arc::new(tokio::sync::RwLock::new(None))).await.unwrap();
+        b.stop().await;
+        assert!(b.is_stopped());
+        assert!(b.is_detached());
+        assert!(!own.is_stopped());
+    }
 }

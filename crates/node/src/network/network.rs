@@ -1573,6 +1573,9 @@ pub struct Network {
     /// second half it would be re-discovered on the next gossip tick and the
     /// button would look like it did nothing.
     detached: AtomicBool,
+    /// Set when a remote membership's context is ended (leave or ban): its
+    /// loops return at their next tick.
+    stopped: AtomicBool,
     /// How this node talks to each peer, as measured by this process.
     pub routes: Arc<crate::route::RouteTable>,
     /// Directional RTT from this node to each peer, measured over the
@@ -2133,6 +2136,7 @@ impl Network {
             #[cfg(test)]
             test_panic_on_next_message: AtomicBool::new(false),
             detached: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
             routes: Arc::new(crate::route::RouteTable::new()),
             rtts: Arc::new(crate::route::RttTable::new()),
             endpoint_id: None,
@@ -3573,6 +3577,17 @@ impl Network {
         info!("🔌 Node outside the network — {forgotten} peers forgotten");
     }
 
+    /// Ends a remote membership's context for good: detached, and its loops
+    /// return at their next tick. The own network is never stopped.
+    pub(crate) async fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        self.detach().await;
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
     /// Rejoin: start announcing again and go looking for the bootstrap nodes.
     pub async fn rejoin(&self, assignment: Option<&LayerAssignment>) -> Result<()> {
         self.detached.store(false, Ordering::Relaxed);
@@ -3846,6 +3861,9 @@ impl Network {
             let mut tick: u64 = 0;
             loop {
                 ticker.tick().await;
+                if net_gossip.is_stopped() {
+                    return;
+                }
                 tick = tick.wrapping_add(1);
                 // Announce unconditionally: a node without a model still has to
                 // be discoverable, otherwise a freshly configured cluster is
@@ -3872,6 +3890,9 @@ impl Network {
             let mut ticker = interval(Duration::from_secs(30));
             loop {
                 ticker.tick().await;
+                if net_routes.is_stopped() {
+                    return;
+                }
                 if net_routes.is_detached() {
                     continue;
                 }

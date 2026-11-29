@@ -378,46 +378,6 @@ pub(crate) struct MemberLeft {
     pub node_id: String,
 }
 
-/// Tells the principal of the network this node is in that it is leaving.
-/// Signed with this node's own key, so a node only ever announces its own
-/// departure. Best effort, with a short deadline.
-pub(crate) async fn notify_principal_of_departure(state: &GatewayState) {
-    let primary = state.admin_trust.current_primary();
-    if primary.pubkey == state.authority_principal.pubkey {
-        return;
-    }
-    // The cluster's own control channel first, when this node sees the
-    // principal as a peer.
-    let peer = state
-        .all_peers()
-        .await
-        .into_iter()
-        .find(|peer| peer.node_id == primary.node_id && peer.pubkey == primary.pubkey);
-    if let Some(peer) = peer {
-        let body = MemberLeft {
-            node_id: state.network.node_id.clone(),
-        };
-        match state
-            .control_post_json(&peer, MEMBER_LEFT_PATH, &body, Duration::from_secs(5))
-            .await
-        {
-            Ok(response) if response.status().is_success() => return,
-            Ok(response) => warn!(
-                "leaving the network: the principal answered {} to the notice",
-                response.status()
-            ),
-            Err(error) => {
-                warn!("leaving the network: the principal did not receive the notice: {error:#}")
-            }
-        }
-    }
-    // Otherwise by the principal's key, over the lobby connection. That one
-    // needs neither side to have admitted the other, which is exactly the
-    // case of a node that joined and was never seen as a peer: without it
-    // the principal kept the approval and the node could walk back in.
-    notify_departure_over_lobby(&primary.pubkey).await;
-}
-
 /// The departure notice by the principal's key, over the lobby connection:
 /// it needs no admission on either side. Also how a remote membership tells
 /// its network's principal it is leaving (plan task 3.2).

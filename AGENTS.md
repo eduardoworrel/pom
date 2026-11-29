@@ -234,9 +234,12 @@ breaks the whole product.
   existed, is deprecated and unreachable: its code is kept, but no flag, route or
   screen leads to it. Joining another network is asked from the Networks screen and
   approved by that network's admin, who is the only one that hands over its
-  connection key. **That own network is never dropped**: joining puts it in standby
-  and leaving brings it back as it was (`webui/standby.rs`), and a member that
-  leaves makes the principal replace the connection key. The persisted profile and
+  connection key. **That own network is always on**: a joined network is a
+  remote membership (`memberships.rs`, `pom.json` `memberships.remote`) with a
+  context of its own on the same endpoint (`network/registry.rs`), joined and
+  left without a restart; the standby of earlier releases is only read once to
+  migrate (`webui/standby.rs`). A member that leaves makes that network's
+  principal replace its connection key. The persisted profile and
   its policies live in `crates/node/src/profile.rs`; the key remains the
   authentication mechanism. → `http-api.md`, `web-ui.md`
 - **A node's role is enforced by the nodes, not by the screens.** An

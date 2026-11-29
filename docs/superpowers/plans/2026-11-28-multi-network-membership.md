@@ -152,9 +152,14 @@ in `docs/subsystems/build-and-run.md`).
   (`lifecycle::end_membership`, no departure notice). The "banned" state for
   the interface comes with 6.1.
 
-- [ ] **3.4 Retire standby.** Delete `webui/standby.rs` once 1.3 reads it;
+- [x] **3.4 Retire standby.** Delete `webui/standby.rs` once 1.3 reads it;
   keep the reader in the migration. Update the root `AGENTS.md` invariant
   about the own network and standby.
+  Done: `standby.rs` keeps only the migration reader (`save_primary_at` is a
+  test fixture); the migration also finishes an admin's interrupted leave.
+  The leave route is membership-only, `standby_network` is always `null`,
+  `home_statement` always signs for the own network (its lobby renewal is
+  gone). Contexts ended by leave or ban stop their loops (`Network::stop`).
 
 ## Phase 4 - routing, model selection, isolation
 

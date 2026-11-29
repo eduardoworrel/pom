@@ -1043,7 +1043,7 @@ change lands in the right place.
   non-secret and survives the hash), `migrate_api_key_secrets` for records written before the
   secret existed, `IssuedApiKey` as the one-time answer, `ApiKey.id` and `connection_key_accepted`
   for the key-vs-credential distinction. `decide_admission`, `issuer_is_principal`,
-  `outbound_connection_key`, `restore_primary`, `save_primary`, `set_aside_orphan_trust`,
+  `outbound_connection_key`, `set_aside_orphan_trust`,
   `admin_trust::parse_transported` and `network_from_trust_document` are the trust-chain side. The
   whole authorization model is `docs/subsystems/http-api.md`.
 - `reqlog.rs` - `AuditLog::begin` records the exact prompt, request body, resolved model, entry
