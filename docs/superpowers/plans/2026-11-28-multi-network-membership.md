@@ -163,12 +163,15 @@ in `docs/subsystems/build-and-run.md`).
 
 ## Phase 4 - routing, model selection, isolation
 
-- [ ] **4.1 `model@network` resolution.** `openai.rs::resolve_model`
+- [x] **4.1 `model@network` resolution.** `openai.rs::resolve_model`
   (1064) and `resolve_model_and_head` (1072): parse `id@network` and
   `x_pom.network`; bare id -> own network, then a unique remote match, else
   `400 ambiguous_model` with the choices. Network matched by display name,
   or short id when names collide. Tests for each branch, including ids with
   `/`.
+  Done: `openai::pick_network` (pure) and `resolve_target`; chat,
+  completions and messages pass `x_pom.network`. A remote target is refused
+  `503 network_not_routed` until 4.3.
 
 - [ ] **4.2 Combined `/v1/models`.** `list_models` (656): own models bare,
   plus `id@network` for each reachable membership, each with that network's

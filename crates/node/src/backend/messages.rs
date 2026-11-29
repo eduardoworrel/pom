@@ -602,10 +602,18 @@ async fn messages(
     let request_details = body;
 
     let (model, named_head) = match req.model.clone() {
-        Some(m) if !m.is_empty() => match crate::openai::resolve_model_and_head(&state, m).await {
-            Ok(resolved) => resolved,
-            Err(error) => return error_response(StatusCode::NOT_FOUND, "not_found_error", error),
-        },
+        Some(m) if !m.is_empty() => {
+            let hint = request_details
+                .pointer("/x_pom/network")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
+            match crate::openai::resolve_model_and_head(&state, m, hint.as_deref()).await {
+                Ok(resolved) => resolved,
+                Err(refusal) => {
+                    return error_response(refusal.status, "not_found_error", refusal.to_string())
+                }
+            }
+        }
         _ => (state.active_model().await, None),
     };
     let task_budget = req

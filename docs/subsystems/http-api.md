@@ -869,6 +869,18 @@ messages). A deployment from earlier-version peers keeps its model label and
 `<model>@<deploy_id>`. The model label of a named deployment is no longer listed
 but is still accepted, so a client pinned to it keeps working.
 
+**Which network serves a model** (spec 2026-11-28, `openai::pick_network`,
+`resolve_target`). On a node with remote memberships a name the own network
+serves stays there. `<model>@<network>` (a membership's name, or its 4-character
+short id when two share a name) or the body's `x_pom.network` names a
+membership; a bare id the own network does not serve goes to the one
+membership whose live peers offer it. Refusals carry `error.code`:
+`ambiguous_model` (400, `error.choices` lists each `<model>@<network>`),
+`ambiguous_network` (400), `unknown_network` (400), `model_not_found` (404,
+also for a model the named network does not serve). A remote target answers
+`503 network_not_routed` until routing to memberships lands (plan task 4.3).
+A node with no membership resolves exactly as before.
+
 `GET /v1/models` and `GET /v1/models/{id}` only announce models published by
 live peers, including the local model when there is an active assignment. The
 CLI's `default_model` and the persisted deployment registry do not enter this
