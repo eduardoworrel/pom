@@ -29,9 +29,10 @@ pub(crate) const ADMIN_SESSION_TTL: Duration = Duration::from_secs(8 * 60 * 60);
 const ADMIN_SESSION_COOKIE_SUFFIX: &str = "admin_session";
 /// Every prefix of the administrative surface the browser calls. A path left
 /// out never receives the cookie, and its call is refused as having no
-/// password even with a live session.
-pub(crate) const ADMIN_SESSION_COOKIE_PATHS: [&str; 4] =
-    ["/api/ui", "/api/transfer", "/admin", "/admin-ui"];
+/// password even with a live session. `/mcp` is there because the Chat opens
+/// plugin tools with the panel session (`PluginToolsAuth`).
+pub(crate) const ADMIN_SESSION_COOKIE_PATHS: [&str; 5] =
+    ["/api/ui", "/api/transfer", "/admin", "/admin-ui", "/mcp"];
 pub(crate) type AdminSessionState = Arc<Mutex<AdminSessionStore>>;
 
 #[derive(Default)]
