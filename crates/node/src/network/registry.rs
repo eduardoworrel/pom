@@ -259,6 +259,7 @@ pub(crate) fn membership_config(
     config.admin_delegated = membership.delegated;
     config.memberships = Default::default();
     config.serving_network = Some(membership.network_id.clone());
+    config.serving_quotas = membership.quotas;
     // Its inference server is its own (plan task 5.0).
     if membership.inference_port.is_some() {
         config.inference_port = membership.inference_port;

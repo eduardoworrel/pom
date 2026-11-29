@@ -486,6 +486,9 @@ pub struct Config {
     /// since that network's other nodes send none (plan task 5.0).
     #[serde(skip)]
     pub serving_network: Option<crate::memberships::NetworkId>,
+    /// That membership's quotas, beside `serving_network` (plan task 5.1).
+    #[serde(skip)]
+    pub serving_quotas: crate::memberships::MembershipQuotas,
     /// This file is a local preference shell waiting for first access. It is
     /// set when leaving a network so setup can preserve machine preferences
     /// without booting the old network.
@@ -1695,6 +1698,7 @@ mod tests {
             admin_delegated: false,
             memberships: Default::default(),
             serving_network: None,
+            serving_quotas: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -1811,6 +1815,7 @@ mod tests {
             admin_delegated: false,
             memberships: Default::default(),
             serving_network: None,
+            serving_quotas: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -2078,6 +2083,7 @@ mod tests {
             admin_delegated: false,
             memberships: Default::default(),
             serving_network: None,
+            serving_quotas: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,
@@ -2291,6 +2297,7 @@ mod tests {
             admin_delegated: false,
             memberships: Default::default(),
             serving_network: None,
+            serving_quotas: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             gpus: None,

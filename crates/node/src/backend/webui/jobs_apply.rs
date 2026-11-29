@@ -339,6 +339,84 @@ pub(super) async fn apply(
             req.base_name
         ));
     }
+    // A remote membership's deploy stays inside the VRAM quota its operator
+    // gave that network (plan task 5.1). Only that network's runtime has
+    // one: the own network takes what the machine has.
+    let quotas = state.auth.read().await.serving_quotas;
+    if quotas.vram_bytes.is_some() && req.merge.is_none() {
+        let path = std::path::PathBuf::from(&req.source_model_path);
+        let (start, end, last) = (req.start_layer, req.end_layer, req.end_layer + 1 == req.total_layers);
+        if let Ok(Ok(layout)) = tokio::task::spawn_blocking(move || crate::gguf::read_layout(&path)).await {
+            if let Some(refusal) =
+                crate::memberships::vram_quota_refusal(&quotas, layout.slice_bytes(start, end, last))
+            {
+                return (StatusCode::CONFLICT, Json(json!({
+                    "reason": "membership_quota_exceeded",
+                    "error": refusal,
+                })))
+                    .into_response();
+            }
+        }
+    }
+    // No preemption (decision 8, plan task 5.2): an own-network deploy that
+    // does not fit the free VRAM because remote memberships' slices hold it
+    // is refused, naming them; the operator unloads one by hand.
+    if state.auth.read().await.serving_network.is_none() && req.merge.is_none() {
+        let remote = super::lifecycle::remote_loaded_slices().await;
+        if !remote.is_empty() {
+            let path = std::path::PathBuf::from(&req.source_model_path);
+            let (start, end, last) = (req.start_layer, req.end_layer, req.end_layer + 1 == req.total_layers);
+            let needed = tokio::task::spawn_blocking(move || crate::gguf::read_layout(&path))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .map(|layout| layout.slice_bytes(start, end, last));
+            let own_loaded = match state.runtime.config().await {
+                Some(cfg) => {
+                    let path = std::path::PathBuf::from(&cfg.model_path);
+                    let (s, e) = (cfg.start_layer, cfg.end_layer);
+                    let last = e + 1 == cfg.total_layers;
+                    tokio::task::spawn_blocking(move || crate::gguf::read_layout(&path))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .map(|layout| layout.slice_bytes(s, e, last))
+                        .unwrap_or(0)
+                }
+                None => 0,
+            };
+            let system = crate::sysmon::sample().await;
+            let free: u64 = system
+                .gpus
+                .iter()
+                .filter_map(|g| {
+                    let total = (g.vram_total_mb?.max(0.0) * 1024.0 * 1024.0) as u64;
+                    let used = (g.vram_used_mb.unwrap_or(0.0).max(0.0) * 1024.0 * 1024.0) as u64;
+                    Some(total.saturating_sub(used))
+                })
+                .sum();
+            if let Some(needed) = needed {
+                if !system.gpus.is_empty() && crate::memberships::blocked_by_remote(needed, free, own_loaded) {
+                    let slices: Vec<_> = remote
+                        .iter()
+                        .map(|(id, cfg)| json!({
+                            "network_id": id.as_str(),
+                            "model": cfg.model_label,
+                            "start_layer": cfg.start_layer,
+                            "end_layer": cfg.end_layer,
+                        }))
+                        .collect();
+                    tracing::warn!("own deploy refused: remote memberships' slices hold the VRAM it needs");
+                    return (StatusCode::CONFLICT, Json(json!({
+                        "reason": "remote_slices_in_the_way",
+                        "error": "the slice does not fit in the free VRAM while other networks' slices are loaded; unload one from My Machine (POST /api/ui/memberships/{id}/unload)",
+                        "slices": slices,
+                    })))
+                        .into_response();
+                }
+            }
+        }
+    }
     if req.end_layer >= req.total_layers {
         return bad_request(format!(
             "slice L{}-{} goes past the end of a model with {} layers",

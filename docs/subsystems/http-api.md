@@ -906,6 +906,15 @@ runtime, context, config, trust chain and Chat. Every route - deploy,
 apply, unload, status, `/api/ui/node` - answers as a single-network member
 of that network would, with that network's role checks.
 
+**Quotas and no preemption** (plan tasks 5.1, 5.2). `POST /api/ui/apply`
+on a membership's runtime refuses a slice whose weights exceed that
+membership's `quotas.vram_bytes` (`409 membership_quota_exceeded`). On the
+own network it refuses a slice that does not fit the free VRAM plus what the
+own slice it replaces releases while remote memberships' slices are loaded
+(`409 remote_slices_in_the_way`, `slices: [{network_id, model, start_layer,
+end_layer}]`); nothing unloads by itself. `POST /api/ui/memberships/{id}/unload`
+(LocalOnly) unloads that membership's slice; the membership stays.
+
 **A membership's Chat** (plan task 4.5). `GET /api/ui/network-chat`,
 `POST /api/ui/network-chat` and `GET /api/ui/network-chat/file/:id` take an
 optional `?network_id=`: that remote membership's Chat instead of the own

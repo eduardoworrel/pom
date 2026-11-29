@@ -79,6 +79,7 @@ pub(super) fn routes() -> Router<GatewayState> {
         .route("/api/ui/release", post(release_slice))
         .route("/api/ui/release/candidate", get(release_candidate))
         .route("/api/ui/network/leave", post(leave_network_and_reset))
+        .route("/api/ui/memberships/:id/unload", post(unload_membership))
         .route("/api/ui/network/join", post(join_network))
         .route(
             "/api/ui/network/admissions",

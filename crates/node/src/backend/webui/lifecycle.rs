@@ -346,6 +346,42 @@ pub(super) async fn leave_network_and_reset(
     leave_membership(&state, &named).await
 }
 
+/// `POST /api/ui/memberships/{id}/unload` - the local operator unloads a
+/// remote membership's slice (plan task 5.2, decision 8: nothing unloads by
+/// itself). The membership stays; that network sees the machine idle.
+pub(super) async fn unload_membership(
+    _auth: ConnectionAuth,
+    Path(id): Path<String>,
+) -> Response {
+    let id = crate::memberships::NetworkId::new(id.trim());
+    let Some(runtime) = crate::registry::get().and_then(|registry| registry.runtime(&id)) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "reason": "not_a_member", "error": "no runtime of that network on this machine" })),
+        )
+            .into_response();
+    };
+    let unloaded = runtime.config().await.map(|cfg| cfg.model_label);
+    runtime.stop().await;
+    Json(json!({ "unloaded": unloaded, "network_id": id.as_str() })).into_response()
+}
+
+/// The remote memberships' loaded slices, for the no-preemption check.
+pub(super) async fn remote_loaded_slices() -> Vec<(crate::memberships::NetworkId, crate::runtime::NodeConfig)> {
+    let mut out = Vec::new();
+    if let Some(registry) = crate::registry::get() {
+        for id in registry.remote_ids() {
+            if let Some(cfg) = match registry.runtime(&id) {
+                Some(runtime) => runtime.config().await,
+                None => None,
+            } {
+                out.push((id, cfg));
+            }
+        }
+    }
+    out
+}
+
 #[derive(Debug, Default, serde::Deserialize)]
 pub(super) struct LeaveMembershipRequest {
     /// The remote membership to leave: its network id or its label.

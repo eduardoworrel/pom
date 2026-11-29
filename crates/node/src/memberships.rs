@@ -83,6 +83,25 @@ pub struct MembershipQuotas {
     pub disk_bytes: Option<u64>,
 }
 
+/// Why a membership's deploy does not fit its quota (plan task 5.1).
+pub fn vram_quota_refusal(quotas: &MembershipQuotas, slice_bytes: u64) -> Option<String> {
+    let limit = quotas.vram_bytes?;
+    (slice_bytes > limit).then(|| {
+        format!(
+            "membership_quota_exceeded: the slice needs {:.1} GiB of weights and this network's VRAM quota on this machine is {:.1} GiB",
+            slice_bytes as f64 / 1_073_741_824.0,
+            limit as f64 / 1_073_741_824.0
+        )
+    })
+}
+
+/// Whether an own-network slice of `needed` bytes is kept out by remote
+/// slices: it does not fit the free VRAM plus what the own slice it replaces
+/// releases (plan task 5.2).
+pub fn blocked_by_remote(needed: u64, free: u64, own_loaded: u64) -> bool {
+    needed > free.saturating_add(own_loaded)
+}
+
 /// One network this node joined besides its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemoteMembership {
@@ -294,6 +313,24 @@ pub fn membership_trust_path(id: &NetworkId) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_own_slice_is_blocked_only_when_remote_slices_leave_too_little() {
+        let gib = 1u64 << 30;
+        // 6 GiB free, the own slice it replaces frees 4: an 8 GiB slice fits.
+        assert!(!blocked_by_remote(8 * gib, 6 * gib, 4 * gib));
+        assert!(blocked_by_remote(11 * gib, 6 * gib, 4 * gib));
+    }
+
+    #[test]
+    fn a_slice_over_the_vram_quota_is_refused() {
+        let gib = 1u64 << 30;
+        let quotas = MembershipQuotas { vram_bytes: Some(8 * gib), disk_bytes: None };
+        assert!(vram_quota_refusal(&quotas, 8 * gib).is_none());
+        let refusal = vram_quota_refusal(&quotas, 9 * gib).unwrap();
+        assert!(refusal.starts_with("membership_quota_exceeded"));
+        assert!(vram_quota_refusal(&MembershipQuotas::default(), 100 * gib).is_none());
+    }
+
     #[test]
     fn each_membership_gets_its_own_inference_port() {
         let mut memberships = Memberships::default();

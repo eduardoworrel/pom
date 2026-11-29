@@ -232,15 +232,23 @@ in `docs/subsystems/build-and-run.md`).
   dispatch with a live registry (the registry is a process global); the
   memberships share `pom.db` (deployment records) and the model cache.
 
-- [ ] **5.1 Quotas.** `MembershipQuotas` enforced on deploy and download for
+- [x] **5.1 Quotas.** `MembershipQuotas` enforced on deploy and download for
   remote worker memberships: `membership_quota_exceeded`. `gpu_arbiter`,
   idle unload and KV budget account per membership. Tests.
+  Done for VRAM at apply (`memberships::vram_quota_refusal`, the
+  membership runtime's `Config.serving_quotas`). The disk quota needs the
+  file ownership of 5.3 and lands there; `gpu_arbiter` and the KV budget
+  still account per machine.
 
-- [ ] **5.2 No preemption** (decision 8). An own-network deploy that does
+- [x] **5.2 No preemption** (decision 8). An own-network deploy that does
   not fit because of remote slices is refused with
   `remote_slices_in_the_way { slices: [...] }` and a notification to the
   local operator; nothing unloads by itself. Manual unload route
   `POST /api/ui/memberships/{id}/unload` (local operator only). Tests.
+  Done in `jobs_apply::apply` (`memberships::blocked_by_remote`, free VRAM
+  from `sysmon::sample`) and `lifecycle::unload_membership`. The refusal is
+  the deploy's answer on the own admin's screen; a bell notification comes
+  with phase 6.
 
 - [ ] **5.3 File ownership.** Downloads tagged with their membership;
   eviction and delete respect the owner. Test.

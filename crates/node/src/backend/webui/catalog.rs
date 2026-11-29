@@ -3560,7 +3560,6 @@ async fn chat_refused_to_visitor(
 /// with its context. `Err` is the refusal for an id this node is not a
 /// member of.
 fn chat_of(
-    state: &GatewayState,
     network_id: Option<&str>,
 ) -> Result<
     Option<(Arc<crate::network_chat::NetworkChat>, Arc<crate::network::Network>)>,
@@ -3644,7 +3643,7 @@ pub(super) async fn network_chat_snapshot(
     State(state): State<GatewayState>,
     Query(query): Query<NetworkChatQuery>,
 ) -> Response {
-    match chat_of(&state, query.network_id.as_deref()) {
+    match chat_of(query.network_id.as_deref()) {
         Ok(Some((chat, network))) => return membership_chat_snapshot(&chat, &network).await,
         Ok(None) => {}
         Err(refused) => return refused,
@@ -3748,7 +3747,7 @@ pub(super) async fn network_chat_action(
     Query(query): Query<NetworkChatQuery>,
     Json(mut request): Json<crate::network_chat::ChatRequest>,
 ) -> Response {
-    let (chat, network) = match chat_of(&state, query.network_id.as_deref()) {
+    let (chat, network) = match chat_of(query.network_id.as_deref()) {
         Ok(Some(pair)) => pair,
         Ok(None) => (state.network_chat.clone(), state.network.clone()),
         Err(refused) => return refused,
@@ -3798,7 +3797,7 @@ pub(super) async fn network_chat_file(
     State(state): State<GatewayState>,
     Query(query): Query<NetworkChatQuery>,
 ) -> Response {
-    let (chat, network) = match chat_of(&state, query.network_id.as_deref()) {
+    let (chat, network) = match chat_of(query.network_id.as_deref()) {
         Ok(Some(pair)) => pair,
         Ok(None) => (state.network_chat.clone(), state.network.clone()),
         Err(refused) => return refused,

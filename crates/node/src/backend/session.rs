@@ -234,6 +234,7 @@ mod tests {
             admin_delegated: false,
             memberships: Default::default(),
             serving_network: None,
+            serving_quotas: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
