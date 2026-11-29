@@ -410,13 +410,20 @@ export function useCluster() {
  * Keeping one query source means a message received off the chat screen is
  * visible to the menu without mounting the chat route.
  */
-export function useNetworkChat(room: NetworkChatRoom = "network", enabled = true) {
+export function useNetworkChat(room: NetworkChatRoom = "network", enabled = true, networkId: string | null = null) {
   return useQuery({
     enabled: enabled && !isUserSession(),
     // The main room keeps the bare key: the menu's unread counter and the
-    // plugin bridge share that cache entry.
-    queryKey: room === "network" ? keys.networkChat : [...keys.networkChat, room],
-    queryFn: () => api.get<NetworkChatSnapshot>(room === "network" ? "/api/ui/network-chat" : `/api/ui/network-chat?room=${room}`),
+    // plugin bridge share that cache entry. A membership's Chat (plan task
+    // 6.3) is keyed by its network and has the main room only.
+    queryKey: networkId
+      ? [...keys.networkChat, "membership", networkId]
+      : room === "network" ? keys.networkChat : [...keys.networkChat, room],
+    queryFn: () => api.get<NetworkChatSnapshot>(
+      networkId
+        ? `/api/ui/network-chat?network_id=${encodeURIComponent(networkId)}`
+        : room === "network" ? "/api/ui/network-chat" : `/api/ui/network-chat?room=${room}`,
+    ),
     refetchInterval: 1200,
     retry: false,
   });
@@ -833,6 +840,7 @@ export function useServableModels(fast = false) {
           context_length?: number | null;
           max_input_tokens?: number | null;
           max_tokens?: number | null;
+          x_pom?: { network?: string; network_id?: string; status?: string } | null;
         }>;
       }>("/v1/models").then((r) => r.data ?? []),
     staleTime: fast ? 0 : 20_000,

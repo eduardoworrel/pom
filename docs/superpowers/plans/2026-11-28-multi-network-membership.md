@@ -300,9 +300,12 @@ in `docs/subsystems/build-and-run.md`).
   `network_id` yet), and the pending, banned and out-of-credit states the
   backend does not report.
 
-- [ ] **6.3 Model picker** (`routes/Chat.tsx`): entries from the combined
+- [x] **6.3 Model picker** (`routes/Chat.tsx`): entries from the combined
   `/v1/models`, label `<network> - <model>`, greyed when unavailable, sends
   `model@network`. Tests.
+  Done (`lib/chatModels.ts`, `routes/Chat.tsx`); a remote model sharing a
+  name with an own one is no longer dropped as a head alias. Also the
+  network Chat's network choice (`routes/NetworkChat.tsx`, `?network_id=`).
 
 - [ ] **6.4 "<brand> Cloud".** The dock's network entry
   (`systemApps.tsx`, `nav.network`) gets a new key `nav.cloud` whose text

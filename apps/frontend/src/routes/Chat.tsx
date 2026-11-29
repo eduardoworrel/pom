@@ -100,7 +100,7 @@ import {
 import { useStableRecord } from "../lib/stableRecord";
 import { awaitingModels, connectionStuck, isConnecting } from "../lib/connection";
 import type { ChatImageWorkflow, ConnectionStatus } from "../lib/types";
-import { chatModelOptions } from "../lib/chatModels";
+import { chatModelOptions, remoteLabel, remoteModels, type RemoteModel } from "../lib/chatModels";
 import { useToast } from "../lib/toast";
 import { ChatImageGrid } from "../components/ChatImageGrid";
 import { startChatImage } from "../lib/chatImage";
@@ -881,10 +881,12 @@ function RagMenu({
 function ModelPicker({
   value,
   options,
+  remote,
   onChange,
 }: {
   value: string;
   options: string[];
+  remote: ReadonlyMap<string, RemoteModel>;
   onChange: (next: string) => void;
 }) {
   const { t } = useI18n();
@@ -907,11 +909,15 @@ function ModelPicker({
         // platform one, which sat outside this border on every OS.
         className="h-8 w-full min-w-0 max-w-[18rem] cursor-pointer appearance-none truncate bg-transparent pl-8 pr-7 text-[0.78rem] text-fg focus:outline-none"
       >
-        {options.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
-        ))}
+        {options.map((m) => {
+          const unreachable = remote.get(m)?.status === "unreachable";
+          return (
+            <option key={m} value={m} disabled={unreachable && m !== value}>
+              {remoteLabel(m, remote)}
+              {unreachable ? ` (${t("chat.networkUnreachable")})` : ""}
+            </option>
+          );
+        })}
       </select>
       <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-faint transition-colors duration-150 group-hover:text-muted" />
     </div>
@@ -957,6 +963,7 @@ function ChatScreen() {
   const node = useNode();
   const toast = useToast();
 
+  const remote = useMemo(() => remoteModels(models.data ?? []), [models.data]);
   const available = useMemo(
     // `/v1/models` is the source of the servable names (a deployment by its
     // `deployment_name`); the node's and the cluster's model labels are only
@@ -968,8 +975,9 @@ function ChatScreen() {
             ...(node.data?.active_model ? [node.data.active_model] : []),
             ...(cluster.data?.model_inventory.filter((entry) => entry.complete).map((entry) => entry.model_id) ?? []),
           ],
+      remote,
     ),
-    [cluster.data?.model_inventory, models.data, node.data?.active_model],
+    [cluster.data?.model_inventory, models.data, node.data?.active_model, remote],
   );
 
   const [draft, setDraft] = useState("");
@@ -2074,7 +2082,7 @@ function ChatScreen() {
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div className="flex min-w-0 items-center gap-2">
                 <AgentPicker agents={agents} value={agentKey} onChange={setAgentKey} />
-                <ModelPicker value={model} options={available} onChange={chooseModel} />
+                <ModelPicker value={model} options={available} remote={remote} onChange={chooseModel} />
                 {chatCapabilities.data?.image === "supported" && (
                   <ImageMenu
                     mode={imageMode}

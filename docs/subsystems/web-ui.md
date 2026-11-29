@@ -214,7 +214,10 @@ icon (`components/pieces/NetworksMenu.tsx`, plan task 6.2): a wifi icon, crossed
 with an amber dot while a membership is not connected, whose popover lists the
 own network and each membership (`GET /api/ui/memberships`) with its role, link
 state (connected, connecting, unreachable) and peers, and Leave behind a
-confirmation (`DELETE /api/ui/memberships/{id}`). Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+confirmation (`DELETE /api/ui/memberships/{id}`). The Chat's model picker
+lists other networks' models as `<network> - <model>` (unreachable ones
+disabled) and sends `model@network`; the network Chat gets a network choice
+that reads and posts with `?network_id=` (plan task 6.3). Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash
 Access Key, credited on the desktop), a random photo of a category

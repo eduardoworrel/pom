@@ -432,6 +432,13 @@ while the node does not answer.
   deliberately invisible in a common browser and it only publishes `open` on the
   WebKit bridge `pomOpenWindow`, which opens the larger window without creating a parallel flow of
   authentication.
+- `Chat.tsx` and `NetworkChat.tsx`, multi-network (plan task 6.3): the
+  Chat's model picker lists the models other networks serve after the own
+  ones (`lib/chatModels.ts` `remoteModels`, from `x_pom.network` in
+  `/v1/models`), labelled `<network> - <model>`, an unreachable one disabled;
+  the id sent is `model@network`. With memberships, the network Chat draws a
+  network choice (`?network_id=`, `useMemberships`); a membership's Chat has
+  the main room only and does not touch the menu's unread counter.
 - `NetworkChat.tsx` - drawn as the "Network Chat" tab of `PublicNetworks.tsx`
   (`?tab=chat`, a red unread count on the tab; `/network-chat` redirects
   there, keeping `?lobby=`), with the same visual pattern

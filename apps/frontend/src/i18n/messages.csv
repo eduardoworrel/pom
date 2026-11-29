@@ -3881,3 +3881,5 @@ memberships.peers,"{count, plural, one {# machine} other {# machines}}","{count,
 memberships.leave,Leave,Sair
 memberships.leaveTitle,Leave {name}?,Sair de {name}?
 memberships.leaveDetail,This machine stops serving that network and its slice there is unloaded. Your own network and the other networks keep running. Joining again needs a new approval.,Esta máquina deixa de servir essa rede e a fatia dela é descarregada. A sua rede e as outras redes continuam. Entrar de novo exige uma nova aprovação.
+chat.networkUnreachable,network unreachable,rede inacessível
+networkChat.network,Network,Rede

@@ -137,17 +137,20 @@ export async function ensureChatApiKey(force = false): Promise<string> {
 /** Every network-chat action carries the node-owned POM API key in its frame. */
 export async function postNetworkChat<T = { accepted: boolean }>(
   action: NetworkChatRequest,
+  networkId: string | null = null,
 ): Promise<T> {
-  return api.post<T>("/api/ui/network-chat", {
+  const path = networkId ? `/api/ui/network-chat?network_id=${encodeURIComponent(networkId)}` : "/api/ui/network-chat";
+  return api.post<T>(path, {
     ...action,
     api_key: await ensureChatApiKey(),
   });
 }
 
-export async function downloadNetworkChatFile(messageId: string): Promise<Blob> {
+export async function downloadNetworkChatFile(messageId: string, networkId: string | null = null): Promise<Blob> {
   const headers: Record<string, string> = {};
   if (connectionKey) headers.Authorization = `Bearer ${connectionKey}`;
-  const response = await fetch(`/api/ui/network-chat/file/${encodeURIComponent(messageId)}`, {
+  const query = networkId ? `?network_id=${encodeURIComponent(networkId)}` : "";
+  const response = await fetch(`/api/ui/network-chat/file/${encodeURIComponent(messageId)}${query}`, {
     headers,
     credentials: "same-origin",
   });
