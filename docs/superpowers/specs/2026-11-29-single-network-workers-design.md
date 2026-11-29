@@ -1,7 +1,7 @@
 # Spec: Workers serve one network; validators may serve several
 
-Date: 2026-11-29. Status: **draft** - the decisions in section 9 are open and
-must be taken with the operator before an implementation plan.
+Date: 2026-11-29. Status: **proposed** - the decisions in section 9 were
+taken with the operator on 2026-11-29; ready for an implementation plan.
 
 - Problem: the multi-network membership line
   (`2026-11-28-multi-network-membership-design.md`, shipped as network
@@ -63,8 +63,11 @@ the machine works for.
 - **worker** when a remote worker membership exists: refused
   (`already_a_worker`, naming it). Leaving it first is the way.
 - **worker** while the own network serves a slice: the operator confirms that
-  the own slice is unloaded and the own network stops serving; without it,
-  refused (`own_network_serving`). Question 9.2.
+  the own slice is unloaded and the own network stops serving; without the
+  confirmation, refused (`own_network_serving`). Decision 9.2.
+- **worker** when the own network has other members (this machine is their
+  admin): refused (`own_network_has_members`). An admin keeps serving the
+  network it runs. Decision 9.4.
 - **validator** and **visitor**: unlimited, as visitors are today.
 
 The lobby already carries the requested role and `validator`; the principal
@@ -80,9 +83,10 @@ moving `Config.validator` from the machine onto the membership.
 - It receives sampled work from that network's ledger and re-runs it with a
   model it holds. Re-execution is bursty and short; it does not hold a slice.
 - **Compute is shared with the serving network.** A re-execution needs the
-  model in memory for the time it runs. Question 9.3 decides whether it may
-  load beside the serving slice (and what refuses it when the memory is not
-  there) or only runs while nothing is served.
+  model in memory for the time it runs. It loads beside the serving slice
+  when the free memory allows; when it does not, that sample is refused and
+  goes to another validator. The serving slice is never unloaded for it.
+  Decision 9.3.
 - **Disk**: models a validator membership downloads are tagged with that
   network (the `OwnedFiles` of plan task 5.3 stay, for validators), and its
   disk quota stays.
@@ -114,9 +118,8 @@ a validator (capability, no slice). The ambiguity the 7.1 run hit - two
 networks each seeing the machine as their worker - no longer exists by
 construction.
 
-This is a protocol change (who may announce a slice where): raise
-`NETWORK_PROTOCOL` to 3 when it ships, unless it ships in the same release
-as protocol 2 (question 9.5).
+This is a protocol change (who may announce a slice where): it ships after
+the protocol 2 release and raises `NETWORK_PROTOCOL` to 3. Decision 9.5.
 
 ## 7. Migration
 
@@ -141,23 +144,20 @@ a build of the multi-network line):
 - Deploy screen of the own network, while it is not the serving network: a
   notice instead of the map.
 
-## 9. Open decisions
+## 9. Decisions taken (2026-11-29, with the operator)
 
-1. **Does the own network count as "a network the machine serves"?** This
-   draft says yes: serving the own network and working for a remote one are
-   exclusive. The alternative - own network plus one remote - keeps two
-   runtimes and most of what section 5 removes.
-2. **Joining as a worker while the own network serves**: unload the own slice
-   with a confirmation (draft), or refuse until the operator undeploys.
-3. **Validator re-execution beside the serving slice**: allowed within the
-   free memory (refused per sample when it does not fit, the sample goes to
-   another validator), or only while nothing is served.
-4. **Admin machines**: may an admin of its own network be a worker elsewhere
-   at all, or must a machine whose own network has other members stay its
-   own network's server? (An own network of one is the common case.)
-5. **Release**: fold this into the release that ships protocol 2 (no protocol
-   3, nobody has a two-worker state to migrate) or ship it after (protocol 3,
-   section 7 applies). Folding is simpler if that release is not out yet.
+1. **The own network counts as the one network a machine serves.** Serving
+   the own network and working for a remote one are exclusive: one runtime.
+2. **Joining as a worker while the own network serves** unloads the own
+   slice after the operator confirms it on the join screen.
+3. **Validator re-execution may run beside the serving slice** within the
+   free memory; a sample that does not fit is refused and goes to another
+   validator.
+4. **A machine whose own network has other members cannot be a worker
+   elsewhere**: the admin of a populated network keeps serving it. An own
+   network of one machine is free to stop serving.
+5. **It ships after the protocol 2 release, as protocol 3**, with the
+   migration of section 7 for machines that work for several networks.
 
 ## 10. Out of scope
 
