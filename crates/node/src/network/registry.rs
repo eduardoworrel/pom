@@ -302,6 +302,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_endpoint_keeps_the_most_permissive_relay_policy() {
+        use crate::config::RelayPolicy::{All, Members, None};
+        assert_eq!(None.most_permissive(All), All);
+        assert_eq!(Members.most_permissive(None), Members);
+        assert_eq!(None.most_permissive(None), None);
+    }
+
+    #[tokio::test]
+    async fn each_connection_is_held_to_its_own_networks_relay_policy() {
+        use crate::config::RelayPolicy;
+        use crate::p2p::LinkPath;
+        let own = Network::testkit("me".into(), "me-pk".into(), vec![], None, None).await.unwrap();
+        let a = own.attach();
+        let relay = LinkPath::Relay("https://relay.example.org./".into());
+        let direct = LinkPath::Direct("192.0.2.1:1".parse().unwrap());
+
+        a.relay_gate().set_policy(RelayPolicy::None);
+        assert!(!a.path_allowed_by_relay_policy(Some(&relay)).await);
+        assert!(a.path_allowed_by_relay_policy(Some(&direct)).await);
+
+        a.relay_gate().set_policy(RelayPolicy::Members);
+        assert!(!a.path_allowed_by_relay_policy(Some(&relay)).await);
+        a.set_dedicated_relays(["https://relay.example.org./".to_string()]);
+        assert!(a.path_allowed_by_relay_policy(Some(&relay)).await);
+
+        a.relay_gate().set_policy(RelayPolicy::All);
+        assert!(a.path_allowed_by_relay_policy(Some(&LinkPath::Relay("https://other./".into()))).await);
+    }
+
     #[tokio::test]
     async fn the_extensions_carry_the_named_network() {
         let own = network("own").await;

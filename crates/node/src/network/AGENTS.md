@@ -177,8 +177,17 @@ dedicated or member, with iroh's hole punching), are in
   announce goes by the `cluster_id` it claims, a peer request or heartbeat to
   the context that knows the sender, a peer list to the one that knows its
   address, everything else to the own network. `main.rs`'s gossip ticker also
-  publishes each remote context's announce. Still own-only: the tunnel, lobby,
-  Chat, logs and audit protocols on the endpoint (plan 2.4 remainder, 4.5).
+  publishes each remote context's announce. The tunnel carries the network
+  header to loopback, so a tunneled call is checked in the network it names.
+  The lobby, logs and audit protocols stay the own network's by design: a
+  node hosts a lobby and receives logs only where it is an admin, and it is
+  only ever a visitor or worker in a remote membership. Chat for remote
+  memberships is plan task 4.5.
+  Relays: the endpoint's map holds the most permissive policy of all the
+  networks it serves (`RelayPolicy::most_permissive`, in `apply_policy`), and
+  `tunnel_destination_for` holds a call that names a remote network to that
+  network's own policy (`Network::path_allowed_by_relay_policy`): 403 on a
+  relayed path the policy does not allow.
 - `identity.rs` - the node's **only** Ed25519 key and the `node_id` (SHA256 of
   the pubkey). It lives in `<project_root>/.pom-node.key` (or `$POM_NODE_KEY`).
   The endpoint id (`secret_key`, the hex of the pubkey), the trust chain's

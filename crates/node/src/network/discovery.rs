@@ -1204,7 +1204,19 @@ async fn apply_policy(
     let direct_only = network.is_direct_only();
     let dedicated: &[RelayUrl] = if direct_only { &[] } else { dedicated };
     let public: &[(RelayUrl, Arc<iroh::RelayConfig>)] = if direct_only { &[] } else { public };
-    let relay_policy = gate.policy();
+    // The endpoint serves the own network and every remote membership: its
+    // map holds what the most permissive of them allows, and each connection
+    // is checked against its own network's policy (`tunnel_destination_for`).
+    let mut relay_policy = gate.policy();
+    if let Some(registry) = crate::registry::get() {
+        if Arc::ptr_eq(registry.own(), network) {
+            for id in registry.remote_ids() {
+                if let Some(remote) = registry.get(&id) {
+                    relay_policy = relay_policy.most_permissive(remote.relay_gate().policy());
+                }
+            }
+        }
+    }
     apply_relay_policy(endpoint, relay_policy, dedicated, public, policy).await;
     gate.set_members(peers.iter().filter_map(|peer| peer.endpoint_id.clone()));
 
@@ -1561,6 +1573,25 @@ async fn tunnel_destination_for(
     request: &infer_tunnel::TunnelRequest,
 ) -> Result<u16, (u16, String)> {
     let network = &ctx.network;
+    // A call for a remote membership is held to that network's relay policy:
+    // the endpoint's map may carry relays only another network allows.
+    if let (Some(registry), Some(connection)) = (crate::registry::get(), connection) {
+        let header = crate::registry::network_header();
+        if let Some((_, id)) = request.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case(header)) {
+            let named = crate::registry::CallNetwork(crate::memberships::NetworkId::new(id.clone()));
+            let allowed = match registry.for_call(Some(&named)) {
+                Some(context) => context.path_allowed_by_relay_policy(p2p::selected_path(connection).as_ref()).await,
+                None => false,
+            };
+            if !allowed {
+                debug!(
+                    "infer-tunnel: refused a call for network {id} from {}: its relay policy forbids this path",
+                    peer.fmt_short()
+                );
+                return Err((403u16, "this network's relay policy forbids this connection".to_string()));
+            }
+        }
+    }
     // The destination is chosen by the sender and **resolved here**: the
     // remote peer names one of this node's two servers, never a port. On the
     // gateway, the closed list of routes is checked before forwarding - see
@@ -2258,6 +2289,24 @@ async fn relay_chat(
 
 #[cfg(test)]
 mod tests {
+    /// A tunneled call keeps the network it names (spec 2026-11-28): the
+    /// header reaches the loopback server, which checks membership in that
+    /// network (`registry::take_call_network`).
+    #[test]
+    fn a_tunneled_call_keeps_its_network_header() {
+        let header = crate::registry::network_header().to_string();
+        let request = infer_tunnel::TunnelRequest {
+            method: "POST".into(),
+            target: infer_tunnel::TunnelTarget::Inference,
+            path: "/v1/step".into(),
+            body: vec![],
+            headers: vec![(header.clone(), "b".into())],
+        };
+        let peer = crate::p2p::secret_key(&ed25519_dalek::SigningKey::from_bytes(&[5; 32])).public();
+        let stamped = stamp_tunnel_peer(request, peer);
+        assert!(stamped.headers.iter().any(|(name, value)| name == &header && value == "b"));
+    }
+
     use super::*;
 
     fn key(seed: u8) -> SecretKey {

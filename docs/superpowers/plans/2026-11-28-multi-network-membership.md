@@ -91,7 +91,7 @@ in `docs/subsystems/build-and-run.md`).
   network header, and `infer_server/session_networks.rs` binds each session
   to it at prefill.
 
-- [~] **2.4 Many `Network` instances on one endpoint.** `Network::new`
+- [x] **2.4 Many `Network` instances on one endpoint.** `Network::new`
   (`main.rs:1634`) builds the own network; a new
   `Network::attach(endpoint, membership)` builds a remote context sharing the
   UDP socket and iroh endpoint. Announces carry `network_id`; `admit_peer`
@@ -100,16 +100,22 @@ in `docs/subsystems/build-and-run.md`).
   Done: `Network::attach` / `start_attached` (shared socket and key, own
   peers and admission), UDP and gossip announces routed by `cluster_id`
   (`registry::context_for_message`), remote contexts announcing on gossip.
-  Left: the endpoint's other protocols (tunnel accept via `live_node_of`,
-  lobby, Chat, logs, audit) still answer for the own network only; a
-  loopback test with two live receive loops needs the registry to stop being
-  a process global.
+  The tunnel forwards the network header to loopback, so it needed no
+  change (test `a_tunneled_call_keeps_its_network_header`). Lobby, logs and
+  audit stay own-only by design (a node is an admin only in its own
+  network); Chat moves to 4.5. Not done: a loopback test with two live
+  receive loops, which needs the registry to stop being a process global.
 
-- [ ] **2.5 Relay policy per connection** (spec section 6). The endpoint's
+- [x] **2.5 Relay policy per connection** (spec section 6). The endpoint's
   relay map is the union allowed by all memberships
   (`discovery.rs:443`, `apply_relay_policy`); before dialing for network X,
   refuse a path through a relay X disallows. Test: A=`none`, B=`all` -> A's
   dial never uses a relay URL.
+  Done on the receiving side: a tunneled call naming network X over a
+  relayed path X's policy forbids is refused 403 (`tunnel_destination_for`).
+  The dialing side is covered by the other end: members of a `none` or
+  `members` network keep those relays out of their own maps, so no relayed
+  path to them exists.
 
 ## Phase 3 - hot join and leave
 

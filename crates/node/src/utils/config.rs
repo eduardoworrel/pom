@@ -113,6 +113,18 @@ impl RelayPolicy {
     pub fn allows_any(self) -> bool {
         self != Self::None
     }
+
+    /// The relays one endpoint must keep in its map when it serves several
+    /// networks: the most permissive of their policies (spec 2026-11-28,
+    /// section 6). Each connection is still held to its own network's policy
+    /// (`Network::path_allowed_by_relay_policy`).
+    pub fn most_permissive(self, other: Self) -> Self {
+        if self.as_u8() <= other.as_u8() {
+            self
+        } else {
+            other
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

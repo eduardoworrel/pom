@@ -4733,6 +4733,33 @@ impl Network {
             .is_some_and(|offer| offer.transfers)
     }
 
+    /// Whether a connection on `path` may carry this network's traffic under
+    /// its relay policy. The endpoint's relay map is the union of every
+    /// network this machine serves (`RelayPolicy::most_permissive`), so a
+    /// network with a stricter policy is held to it here, per connection: a
+    /// direct path always, a relayed one only through a relay the policy
+    /// allows (`members`: a dedicated relay or the relay of a live member).
+    pub async fn path_allowed_by_relay_policy(&self, path: Option<&crate::p2p::LinkPath>) -> bool {
+        let Some(crate::p2p::LinkPath::Relay(url)) = path else {
+            return true;
+        };
+        match self.relay_gate().policy() {
+            crate::config::RelayPolicy::All => true,
+            crate::config::RelayPolicy::None => false,
+            crate::config::RelayPolicy::Members => {
+                self.dedicated_relays
+                    .read()
+                    .is_ok_and(|dedicated| dedicated.contains(url.as_str()))
+                    || self
+                        .alive_peers()
+                        .await
+                        .iter()
+                        .filter_map(|peer| peer.relay.as_ref())
+                        .any(|offer| offer.url.as_deref() == Some(url.as_str()))
+            }
+        }
+    }
+
     async fn link_carries_transfers(&self, link: &P2pLink) -> bool {
         if !link.relayed {
             return true;
