@@ -1329,7 +1329,7 @@ export function Plugins() {
   }
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-ink">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <FullBleedHeader
         title={t("plugins.title")}
         subtitle={readOnly ? t("demo.readOnly") : t("plugins.subtitle")}

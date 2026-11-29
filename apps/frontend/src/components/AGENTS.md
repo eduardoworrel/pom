@@ -253,7 +253,7 @@ Per-file list:
 - `pieces/WallpaperView.tsx` - the chosen wallpaper drawn to fill its parent
   (Pieces' desk, with the Unsplash credit) and `ShellWallpaper`, the shell's
   copy behind every other screen in full screen mode, where `App.tsx` tints
-  the screen over it (`bg-ink/90`, the screens in `SEE_THROUGH` - Dashboard, Chat, Deploy - `bg-ink/80`, also in a window).
+  the screen over it (`bg-ink/90`, the screens in `SEE_THROUGH` - Dashboard, Chat, Deploy, Plugins, Networks, Models - `bg-ink/80`, also in a window).
 - `NetworkBackdrop.tsx` - the second POM animation for the Pieces desktop
   (`{kind: "default", animation: "network"}`): the Chat's POM mark in the
   middle with pulsing rings, machines as drifting nodes on a grid and requests

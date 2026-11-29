@@ -18,7 +18,7 @@ import { useActiveApp } from "../../lib/activeApp";
 import { isInApp, useMenuSections, usePluginApp, useSettingsApp } from "./systemApps";
 
 /** The screens drawn over the wallpaper with one tint (`App.tsx` uses it in full screen too). */
-export const SEE_THROUGH: ReadonlySet<string> = new Set(["/", "/chat", "/deploy"]);
+export const SEE_THROUGH: ReadonlySet<string> = new Set(["/", "/chat", "/deploy", "/plugins", "/public-networks", "/models"]);
 
 export function SettingsWindow({ children }: { children: ReactNode }) {
   const { t } = useI18n();
