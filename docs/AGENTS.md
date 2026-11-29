@@ -189,6 +189,10 @@ Notable pairs:
 - `2026-11-28-multi-network-membership-design.md` - the own network always
   on plus many remote memberships (visitor or worker) without restart or
   standby; `model@network` selection and no transitive access.
+- `2026-11-29-single-network-workers-design.md` - draft: a machine serves
+  layers for one network only (own or one remote worker membership), while
+  visitor and validator memberships stay unlimited; what of the multi-network
+  line it removes, and the open decisions.
 - `2026-11-27-plugin-sandbox-design.md` and its plan - every plugin in its
   own sandbox on Linux, macOS and Windows, applied by `pom-plugin-host`: the
   manifest's `sandbox` section, the shared workspace and plugin-to-plugin
