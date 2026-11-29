@@ -1048,6 +1048,16 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<()> {
+        // A remote membership's context runs on a copy of this machine's
+        // config with that network's key, role and settings
+        // (`registry::membership_config`). Saving it wrote that network over
+        // the machine's own `pom.json`: its own network, key and memberships
+        // were gone. What a membership keeps lives in `memberships.remote`,
+        // saved by the own config.
+        if self.serving_network.is_some() {
+            tracing::debug!("not saving a membership context's config over the machine's own");
+            return Ok(());
+        }
         let path = self.saved_at.clone().unwrap_or_else(Self::config_path);
         self.write_to(&path)
     }
@@ -1478,6 +1488,21 @@ fn migrate_admin_access_token(value: Option<String>) -> Result<(Option<String>, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_membership_contexts_config_never_overwrites_the_machines_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("own.json");
+        let mut own: Config = serde_json::from_value(serde_json::json!({"connection_key": "own-key", "profile": "admin"})).unwrap();
+        own.saved_at = Some(path.clone());
+        own.save().unwrap();
+        let mut membership = own.clone();
+        membership.connection_key = "their-key".into();
+        membership.serving_network = Some(crate::memberships::NetworkId::new("c-net"));
+        membership.save().unwrap();
+        let back: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back["connection_key"], "own-key");
+    }
+
 
     #[test]
     fn network_settings_from_an_older_principal_allow_every_relay() {

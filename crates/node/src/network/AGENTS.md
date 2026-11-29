@@ -159,6 +159,10 @@ dedicated or member, with iroh's hole punching), are in
   connected nor an active neighbor is asked to join again, at most once per
   30 s (`PolicyState::forget_failed_join`), so a first join that failed while
   that peer was starting does not leave the node out until a restart.
+- `network.rs` network protocol: `NETWORK_PROTOCOL` (2), `protocol_of`,
+  `IncompatiblePeer`, `Network::incompatible_peers` and the check in
+  `admission_without_probe`; `discovery.rs::protocol_refusal` for the lobby.
+  See `docs/subsystems/p2p-network.md`, "Network protocol".
 - `registry.rs` (module `crate::registry`) - the live network contexts of the
   process: the own network plus one per remote membership. `CallNetwork` in a
   request's extensions names the network a call belongs to; absent means the
@@ -183,7 +187,10 @@ dedicated or member, with iroh's hole punching), are in
   network. `network_of_caller` answers a header-less call from a caller no
   table knows yet by the trust chain naming it as principal or secondary
   admin (`names_admin`): an older admin's `/handshake` probe comes before its
-  announce is accepted.
+  announce is accepted. `for_call` maps a header naming this node's own
+  network to the own context (`own_id`); it used to look only among the
+  memberships, so every call from a member that named its network (the
+  revocation exchange, delegation) was refused.
   `registry::start_membership` builds one from a saved membership
   (`membership_config`: the own config with that network's key, settings,
   relays and role; the chain from `networks/<id>/trust.json`, refused when it

@@ -313,6 +313,11 @@ pub(super) async fn network_chat_policy(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PublicNetworkView {
     pub cluster_id: String,
+    /// The network protocol its principal speaks (`network::NETWORK_PROTOCOL`);
+    /// 0 from a build before the field. The directory marks a network on
+    /// another protocol as one this machine cannot join.
+    #[serde(default)]
+    pub protocol: u32,
     pub name: String,
     pub fingerprint: String,
     /// `pk:` key of the principal publishing the network. The network is found
@@ -400,6 +405,7 @@ fn directory_network_from_view(
     view: &PublicNetworkView,
 ) -> crate::public_directory::PublicDirectoryNetwork {
     crate::public_directory::PublicDirectoryNetwork {
+        protocol: view.protocol,
         cluster_id: view.cluster_id.clone(),
         name: view.name.clone(),
         fingerprint: view.fingerprint.clone(),
@@ -430,6 +436,7 @@ fn view_from_directory_record(
             .unwrap_or_default();
     let network = record.network;
     PublicNetworkView {
+        protocol: network.protocol,
         cluster_id: network.cluster_id,
         name: network.name,
         fingerprint: network.fingerprint,
@@ -867,6 +874,7 @@ pub(crate) async fn local_network_view(state: &GatewayState) -> Option<PublicNet
     let directory_replicas = directory_settings(state).replicas;
     let relay_hints = crate::webui::relay_hint_keys(&state.auth.read().await.relay_peers);
     Some(PublicNetworkView {
+        protocol: crate::network::NETWORK_PROTOCOL,
         cluster_id: document.anchor.cluster_id.clone(),
         name: network.public_name.clone(),
         fingerprint,
@@ -1804,6 +1812,7 @@ pub(super) async fn handle_health(State(state): State<GatewayState>) -> Json<Hea
         pipeline_peers,
         default_model: state.active_model().await,
         runtime_capacity: state.network.runtime_capacity(),
+        network_protocol: crate::network::NETWORK_PROTOCOL,
     })
 }
 

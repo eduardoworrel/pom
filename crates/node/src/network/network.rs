@@ -892,6 +892,10 @@ pub enum P2PMessage {
         pom_version: String,
         #[serde(default)]
         pom_build: String,
+        /// The network protocol this node speaks (`NETWORK_PROTOCOL`).
+        /// Absent (0) is a build from before the field, protocol 1.
+        #[serde(default)]
+        protocol: u32,
         /// Present while this node relays for its cluster (or everyone).
         #[serde(default)]
         relay: Option<RelayOffer>,
@@ -926,6 +930,30 @@ pub enum P2PMessage {
     },
 }
 
+/// The network protocol this build speaks. It goes up only when nodes of the
+/// two sides of a change can no longer work together (the admin-hub line was
+/// one, multi-network membership another): additive changes keep it. A node
+/// admits no peer, and accepts no admission request, from another protocol.
+/// Builds from before the field announce none, which reads as 1.
+pub const NETWORK_PROTOCOL: u32 = 2;
+
+/// A peer that announced another network protocol: never admitted, listed
+/// for the admins (`Network::incompatible_peers`).
+#[derive(Debug, Clone, Serialize)]
+pub struct IncompatiblePeer {
+    pub node_id: String,
+    pub hostname: String,
+    pub pom_version: String,
+    pub protocol: u32,
+    pub last_seen: DateTime<Utc>,
+}
+
+/// The protocol a peer speaks, reading an absent field as protocol 1.
+pub fn protocol_of(announced: u32) -> u32 {
+    announced.max(1)
+}
+
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PeerInfo {
     pub node_id: String,
@@ -944,6 +972,9 @@ pub struct PeerInfo {
     pub pom_version: String,
     #[serde(default)]
     pub pom_build: String,
+    /// The network protocol the peer announces; 0 when it announced none.
+    #[serde(default)]
+    pub protocol: u32,
     /// What the peer offers as a relay, when it does.
     #[serde(default)]
     pub relay: Option<RelayOffer>,
@@ -1614,6 +1645,9 @@ pub struct Network {
     /// Peers with an admission probe in progress outside the transport task (see
     /// `admit_in_background`), so an announce every 5 s does not pile up probes.
     pending_admissions: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// Peers seen announcing another network protocol, by node id, so the
+    /// admins see an un-updated machine instead of a missing one.
+    incompatible: std::sync::Mutex<HashMap<String, IncompatiblePeer>>,
     /// Live endpoint connections per endpoint id, fed by the link tracker
     /// (`discovery.rs`). It is what says whether a peer is reached directly
     /// or only through a relay - see `peer_route`.
@@ -2153,6 +2187,7 @@ impl Network {
             admission: None,
             admission_cache: std::sync::RwLock::new(HashMap::new()),
             pending_admissions: std::sync::Mutex::new(std::collections::HashSet::new()),
+            incompatible: std::sync::Mutex::new(HashMap::new()),
             p2p_links: std::sync::RwLock::new(HashMap::new()),
             dedicated_relays: std::sync::RwLock::new(Default::default()),
             relay_gate: Arc::new(RelayGate::new(false, true, true)),
@@ -2858,6 +2893,7 @@ impl Network {
             trust_version: self.trust_version(),
             pom_version: crate::pom_core_update::release_version().to_string(),
             pom_build: crate::build_commit(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: self.relay_gate.offer(),
             anon_tunnel: self.anon_tunnel(),
             addr,
@@ -4109,6 +4145,7 @@ impl Network {
                 trust_version,
                 pom_version,
                 pom_build,
+                protocol,
                 relay,
                 anon_tunnel,
                 signature: _,
@@ -4136,6 +4173,7 @@ impl Network {
                     trust_version,
                     pom_version,
                     pom_build,
+                    protocol,
                     relay,
                     anon_tunnel,
                     addr: peer_addr.clone(),
@@ -4889,7 +4927,50 @@ impl Network {
     /// What `admit_peer` answers without opening a connection: the public network and the empty
     /// key are decided locally, and the private network from the cache. `None` when
     /// the answer depends on the `/handshake` probe.
+    /// Peers seen in the last ten minutes announcing another protocol.
+    pub fn incompatible_peers(&self) -> Vec<IncompatiblePeer> {
+        let cutoff = Utc::now() - chrono::Duration::minutes(10);
+        let mut peers: Vec<IncompatiblePeer> = self
+            .incompatible
+            .lock()
+            .map(|map| map.values().filter(|p| p.last_seen > cutoff).cloned().collect())
+            .unwrap_or_default();
+        peers.sort_by(|a, b| a.node_id.cmp(&b.node_id));
+        peers
+    }
+
+    /// Whether a peer speaks this build's protocol; one that does not is
+    /// remembered for the admins and logged once.
+    fn speaks_our_protocol(&self, peer: &PeerInfo) -> bool {
+        let theirs = protocol_of(peer.protocol);
+        if theirs == NETWORK_PROTOCOL {
+            return true;
+        }
+        if let Ok(mut map) = self.incompatible.lock() {
+            if !map.contains_key(&peer.node_id) {
+                info!(
+                    "{} speaks network protocol {theirs}, this node {NETWORK_PROTOCOL}: not admitted",
+                    short(&peer.node_id)
+                );
+            }
+            map.insert(
+                peer.node_id.clone(),
+                IncompatiblePeer {
+                    node_id: peer.node_id.clone(),
+                    hostname: peer.hostname.clone(),
+                    pom_version: peer.pom_version.clone(),
+                    protocol: theirs,
+                    last_seen: Utc::now(),
+                },
+            );
+        }
+        false
+    }
+
     pub(crate) async fn admission_without_probe(&self, peer: &PeerInfo) -> Option<bool> {
+        if !self.speaks_our_protocol(peer) {
+            return Some(false);
+        }
         let Some(admission) = self.admission.as_ref() else {
             return Some(true);
         };
@@ -5125,6 +5206,27 @@ impl Network {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A peer on another network protocol is never admitted, and the admins
+    /// see it as incompatible instead of missing.
+    #[tokio::test]
+    async fn a_peer_on_another_protocol_is_refused_and_listed() {
+        let net = Network::testkit("me".into(), "me-pk".into(), vec![], None, None)
+            .await
+            .unwrap();
+        let mut old = crate::gateway::testkit::peer("old", "old", 1);
+        old.protocol = 0;
+        old.pom_version = "v1.0.3".into();
+        assert_eq!(net.admission_without_probe(&old).await, Some(false));
+        let listed = net.incompatible_peers();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].protocol, 1);
+        assert_eq!(listed[0].pom_version, "v1.0.3");
+
+        let current = crate::gateway::testkit::peer("new", "new", 2);
+        assert_ne!(net.admission_without_probe(&current).await, Some(false));
+        assert_eq!(protocol_of(0), 1);
+    }
 
     /// A short id on the network cannot bring down the `receive_loop`.
     ///
@@ -5905,6 +6007,7 @@ mod tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: "[2804:d55:5579:1000:89f3:3f94:7c07:e183]:42777".into(),
@@ -5963,6 +6066,7 @@ mod tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: "[2804:d55:5579:1000:89f3:3f94:7c07:e183]:42777".into(),
@@ -6061,6 +6165,7 @@ mod tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: "192.168.1.9:42777".into(),
@@ -6200,6 +6305,7 @@ mod tests {
                 trust_version: None,
                 pom_version: String::new(),
                 pom_build: String::new(),
+                protocol: crate::network::NETWORK_PROTOCOL,
                 relay: None,
                 anon_tunnel: None,
                 signature: None,
@@ -6527,6 +6633,7 @@ mod tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: addr.into(),
@@ -6645,6 +6752,7 @@ mod tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: "127.0.0.1:42777".into(),
@@ -6980,6 +7088,7 @@ mod tests {
                 trust_version: None,
                 pom_version: String::new(),
                 pom_build: String::new(),
+                protocol: crate::network::NETWORK_PROTOCOL,
                 relay: None,
                 anon_tunnel: None,
                 signature: None,
@@ -8209,6 +8318,7 @@ mod tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             signature: None,

@@ -473,6 +473,8 @@ export interface NodeInfo {
   build_commit: string;
   /** The POM release this node runs, as GitHub tags it (`v0.5.6`). */
   pom_version?: string;
+  /** The network protocol this build speaks; another one cannot work with it. */
+  network_protocol?: number;
   /** This node accepts updating itself through the interface (POM_DEV_UPDATE=1). */
   dev_update: boolean;
   /** Whether the development-only POM controls are exposed. */
@@ -1098,6 +1100,17 @@ export interface ClusterView {
    * hole punch, it did not close, and the relay carries the traffic itself.
    */
   relayed_peers?: RelayedPeer[];
+  /** Machines announcing another network protocol, never admitted. */
+  incompatible_peers?: IncompatiblePeer[];
+}
+
+/** A machine on another network protocol (`Network::incompatible_peers`). */
+export interface IncompatiblePeer {
+  node_id: string;
+  hostname: string;
+  pom_version: string;
+  protocol: number;
+  last_seen: string;
 }
 
 export interface RelayedPeer {

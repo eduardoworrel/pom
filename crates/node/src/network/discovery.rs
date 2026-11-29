@@ -1426,6 +1426,7 @@ async fn handle_announce(ctx: &Ctx, sealed: &[u8]) {
         trust_version,
         pom_version,
         pom_build,
+        protocol,
         relay,
         anon_tunnel,
         ..
@@ -1457,6 +1458,7 @@ async fn handle_announce(ctx: &Ctx, sealed: &[u8]) {
         trust_version,
         pom_version,
         pom_build,
+        protocol,
         relay,
         anon_tunnel,
         // The gossip path has no source address to rewrite, and the announced
@@ -2203,6 +2205,11 @@ async fn answer_lobby_request(
         if !chat.accepts_role(*role).await {
             return LobbyResponse::rejected("role_not_accepted");
         }
+        // A build on another protocol could join but never work with this
+        // network: refuse before any admin spends a decision on it.
+        if let Some(refusal) = protocol_refusal(&card) {
+            return LobbyResponse::rejected(refusal);
+        }
         let status = chat.request_admission(&node_id, card.clone(), *role);
         crate::home_statement::note_admission(chat, &node_id, home.as_deref());
         chat.set_admission_validator(
@@ -2683,5 +2690,23 @@ mod tests {
         let http = p2p::relay_url("http://203.0.113.7:52777").unwrap();
         assert!(relay_config(&https).quic.is_some());
         assert!(relay_config(&http).quic.is_none());
+    }
+}
+
+/// Why an admission request is refused for its build: a candidate on
+/// another network protocol could be approved and never work here.
+fn protocol_refusal(card: &crate::network_lobby::LobbyCard) -> Option<&'static str> {
+    (crate::network::protocol_of(card.protocol) != crate::network::NETWORK_PROTOCOL)
+        .then_some("incompatible_protocol")
+}
+
+#[cfg(test)]
+mod protocol_refusal_tests {
+    #[test]
+    fn a_candidate_on_another_protocol_is_refused_before_any_decision() {
+        let mut card = crate::network_lobby::LobbyCard::default();
+        assert_eq!(super::protocol_refusal(&card), Some("incompatible_protocol"));
+        card.protocol = crate::network::NETWORK_PROTOCOL;
+        assert_eq!(super::protocol_refusal(&card), None);
     }
 }

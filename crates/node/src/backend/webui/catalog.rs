@@ -11,6 +11,8 @@ pub struct NodeInfo {
     pub build_commit: String,
     /// The POM release this binary is (`v0.5.6`), as GitHub tags it.
     pub pom_version: String,
+    /// The network protocol this build speaks (`network::NETWORK_PROTOCOL`).
+    pub network_protocol: u32,
     /// This node accepts updating itself through the interface. The screen only
     /// draws the button when this is true, so it never offers what will give 403.
     pub dev_update: bool,
@@ -289,6 +291,7 @@ pub(super) async fn node_info(
         hostname: state.network.hostname(),
         build_commit: crate::build_commit(),
         pom_version: crate::pom_core_update::release_version().to_string(),
+        network_protocol: crate::network::NETWORK_PROTOCOL,
         dev_update: crate::devupdate::enabled(),
         pom_dev_mode: crate::pom_dev_mode_enabled(),
         profile,

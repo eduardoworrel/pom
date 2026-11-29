@@ -144,12 +144,21 @@ pub(crate) async fn post_internal_json_in<T: Serialize>(
     if urls.is_empty() && crate::peer_client::TunnelPeer::from_peer(peer).is_none() {
         anyhow::bail!("the peer does not announce a gateway port");
     }
-    let Some((auth, _)) = context.admission_parts() else {
+    let Some((auth, trust)) = context.admission_parts() else {
         anyhow::bail!("the membership's context has no admission");
     };
     let client = state.peer_http.for_peer(&peer.node_id)?;
     let body_bytes = serde_json::to_vec(body)?;
-    let mut headers = state.signed_control_headers("POST", path, &body_bytes)?;
+    // Signed against that network's chain: the receiver checks the envelope
+    // against its own chain, and the own network's is not it.
+    let mut headers = crate::gateway::GatewayState::signed_control_headers_for(
+        &state.authority_signing_key,
+        state.authority_principal.clone(),
+        &trust,
+        "POST",
+        path,
+        &body_bytes,
+    )?;
     headers.extend(crate::registry::headers_for(Some(network_id)));
     let connection_key = {
         let config = auth.read().await;

@@ -149,7 +149,10 @@ The native windows load the port the gateway reports through
 1. `respawn::remember_argv` + tracing.
 2. Without `pom.json`, or with `Config.setup_pending` (the preference shell
    left by leaving a network), `webui::bootstrap_local_network` creates a
-   local network and the node goes on as a configured one. A failure there is
+   local network and the node goes on as a configured one. Its cluster id is
+   the machine's name plus a random suffix (`unique_cluster_id`): the name
+   alone collided between machines sharing a hostname, and a membership's
+   announces then read as the own network's. A failure there is
    a startup error. When there was no config at all, `first_run_guide` is set
    so the interface shows its first run hints. Without a config the ports come
    from `--port` and `--gateway-port`, which lets a second local node be

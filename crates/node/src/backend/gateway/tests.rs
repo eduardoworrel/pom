@@ -3269,6 +3269,7 @@ mod peer_visibility_tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: "127.0.0.1:42777".into(),
@@ -3974,6 +3975,7 @@ mod replicated_admin_logs_tests {
         let state = testkit::state_with("listing-node", vec![]).await;
         let document = state.admin_trust.document();
         let view = |fingerprint: String, publisher_key: &str| super::PublicNetworkView {
+            protocol: crate::network::NETWORK_PROTOCOL,
             cluster_id: document.anchor.cluster_id.clone(),
             name: "Rede listada".into(),
             fingerprint,
@@ -4030,6 +4032,7 @@ mod replicated_admin_logs_tests {
         let trust_document = serde_json::to_string(&state.admin_trust.document())
             .expect("test document must serialize");
         let network = crate::public_directory::PublicDirectoryNetwork {
+            protocol: crate::network::NETWORK_PROTOCOL,
             cluster_id: "test-cluster".into(),
             name: "Rede federada".into(),
             fingerprint: crate::admin_trust::anchor_fingerprint(&state.admin_trust.document()),
@@ -4149,6 +4152,7 @@ pub(crate) mod testkit {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: format!("127.0.0.1:{gateway_port}"),

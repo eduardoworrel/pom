@@ -121,6 +121,25 @@ announces are what always talk. What is genuinely lost is mesh gossip at that
 one node, and with it the self-healing of a worker that knows only other
 workers - the hub is its path to everyone else.
 
+### Network protocol
+
+`network::NETWORK_PROTOCOL` is one integer for "can these two builds work
+together". It goes up only for a change the two sides cannot bridge (the
+admin-hub line, multi-network membership: protocol 2); additive changes keep
+it, and per-feature support stays in the capability lists. Builds from before
+the field announce none, which reads as 1 (`protocol_of`).
+
+It travels in the announce (`protocol`), in the lobby card
+(`LobbyCard.protocol`), in the signed directory record
+(`PublicDirectoryNetwork.protocol`, copied into `PublicNetworkView`), in
+`/health` and in `/api/ui/node` (`network_protocol`). A node admits no peer on
+another protocol (`admission_without_probe`, before any probe) and keeps it
+for ten minutes in `incompatible_peers`, which `/api/ui/cluster` lists for the
+Participants screen; it logs each such peer once. A principal refuses an
+admission request from another protocol with `incompatible_protocol` before
+any admin decides. The POM Cloud screen greys a network on another protocol
+and offers no join ("Needs a newer POM" / "Runs an older POM").
+
 ### Admission before the `peers` table
 
 Transport discovery is not network membership. The process can learn an address

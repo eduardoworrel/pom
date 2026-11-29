@@ -30,6 +30,7 @@ const ERROR_KEYS: Record<string, string> = {
   already_member: "lobby.errorMember",
   rate_limited: "lobby.errorRate",
   role_not_accepted: "lobby.errorRole",
+  incompatible_protocol: "lobby.errorProtocol",
   admission_rejected: "lobby.errorRejected",
   admissions_full: "lobby.errorFull",
   lobby_full: "lobby.errorFull",

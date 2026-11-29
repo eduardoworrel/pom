@@ -1804,7 +1804,14 @@ async fn start_p2p_stack(args: P2pStackArgs) -> Result<P2pStack> {
                         if remote.is_detached() {
                             continue;
                         }
-                        if let Some(data) = remote.gossip_announce_bytes(None) {
+                        // Its runtime's slice, as its UDP announce says: with
+                        // `None` here a worker membership flipped between
+                        // serving and empty on the other nodes.
+                        let assignment = match registry.runtime(&id) {
+                            Some(runtime) => runtime.assignment().read().await.clone(),
+                            None => None,
+                        };
+                        if let Some(data) = remote.gossip_announce_bytes(assignment.as_ref()) {
                             let _ = tx.send(data).await;
                         }
                     }

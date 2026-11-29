@@ -915,6 +915,12 @@ own slice it replaces releases while remote memberships' slices are loaded
 end_layer}]`); nothing unloads by itself. `POST /api/ui/memberships/{id}/unload`
 (LocalOnly) unloads that membership's slice; the membership stays.
 
+**Network protocol** (`p2p-network.md`, "Network protocol"). `/health` and
+`/api/ui/node` carry `network_protocol`; `/api/ui/cluster` carries
+`incompatible_peers: [{node_id, hostname, pom_version, protocol, last_seen}]`;
+directory entries carry `protocol`; a lobby admission request from another
+protocol is refused with `incompatible_protocol`.
+
 **The memberships routes** (plan task 6.1, `webui/memberships_ui.rs`), all
 `LocalOnly` whatever the method (rule prefix `/api/ui/memberships`).
 `GET /api/ui/memberships` returns `{own: {network_id, name, role, state,

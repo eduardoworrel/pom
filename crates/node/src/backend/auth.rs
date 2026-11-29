@@ -294,6 +294,16 @@ pub(crate) fn internal_token_for_call(
 ) -> bool {
     match network {
         None => is_valid_internal_node_token(config, token),
+        // A member of this node's own network names it: the own key holds.
+        // So does a membership runtime's config for the network it serves
+        // (`serving_network`): its key is that network's, and it keeps no
+        // `memberships` list of its own.
+        Some(crate::registry::CallNetwork(id))
+            if config.serving_network.as_ref() == Some(id)
+                || crate::registry::get().and_then(|r| r.own_id()).as_ref() == Some(id) =>
+        {
+            is_valid_internal_node_token(config, token)
+        }
         Some(crate::registry::CallNetwork(id)) => config.memberships.get(id).is_some_and(|m| {
             !m.connection_key.is_empty()
                 && key_accepted_at(&m.connection_key, token, chrono::Utc::now().timestamp())
@@ -1413,6 +1423,12 @@ mod registry_membership_tests {
             inference_port: None,
         });
         let b = crate::registry::CallNetwork(crate::memberships::NetworkId::new("b"));
+        // A membership runtime's config takes its own network's key.
+        let mut serving: Config =
+            serde_json::from_value(serde_json::json!({"profile": "worker", "connection_key": "b-key"}))
+                .unwrap();
+        serving.serving_network = Some(crate::memberships::NetworkId::new("b"));
+        assert!(internal_token_for_call(&serving, Some(&b), "b-key"));
         let c = crate::registry::CallNetwork(crate::memberships::NetworkId::new("c"));
         assert!(internal_token_for_call(&config, None, "own-key"));
         assert!(!internal_token_for_call(&config, None, "b-key"));

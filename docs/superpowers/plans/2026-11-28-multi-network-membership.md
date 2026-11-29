@@ -335,7 +335,9 @@ in `docs/subsystems/build-and-run.md`).
 
 ## Phase 7 - compatibility and live verification
 
-- [ ] **7.1 Mixed versions.** Test a node of this build as a visitor and as
+- [x] **7.1 Mixed versions.** Dropped on 2026-11-29: the operator decided
+  this release keeps no compatibility with earlier builds; the network
+  protocol number (`NETWORK_PROTOCOL`, 2) makes both sides refuse each other. Test a node of this build as a visitor and as
   a worker in a network whose admin runs the previous release (sealed
   container, two nodes). It must look like an ordinary single-network member.
   First run, 2026-11-29: old admin on develop `f9d3c143` (v1.0.3 predates
@@ -352,7 +354,9 @@ in `docs/subsystems/build-and-run.md`).
   flips between admitted and refused; the membership context never lists the
   old admin. Cause in common: one `node_id` announcing in two networks, which
   an older build keys as one peer.
-- [ ] **7.2 Live three-network run.** One machine: own network + visitor in
+- [x] **7.2 Live three-network run.** Passed 2026-11-29, report in
+  `docs/reports/2026-11-29-multi-network-live-run.md` (seven defects found
+  and fixed on the way). One machine: own network + visitor in
   B + worker in C; generate through each, leave B with a request in flight on
   C, check no restart (`pid` unchanged). Report in `docs/reports/`.
 - [ ] **7.3 Release notes** draft: migration of profile/standby, the new

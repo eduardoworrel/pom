@@ -46,7 +46,7 @@ import { networkStats } from "../lib/networkStats";
 import { delegationLabel } from "../lib/adminDelegation";
 import { admissionsApi, useAdmissions } from "../lib/admissions";
 import { useToast } from "../lib/toast";
-import type { AdminNode, ClusterView, EnrollmentRole, NetworkInfoView, NetworkSettings as NetworkSettingsData, PeerRoute, TraversalView, WindowsFirewallStatus } from "../lib/types";
+import type { AdminNode, ClusterView, EnrollmentRole, IncompatiblePeer, NetworkInfoView, NetworkSettings as NetworkSettingsData, PeerRoute, TraversalView, WindowsFirewallStatus } from "../lib/types";
 import { useI18n } from "../i18n/provider";
 
 export function NetworkSettings({ participantsOnly = false }: { participantsOnly?: boolean }) {
@@ -119,6 +119,7 @@ export function NetworkSettings({ participantsOnly = false }: { participantsOnly
       <>
         <PageHeader title={t("network.participantsTitle")} subtitle={t("network.participantsSubtitle")} />
         <ParticipantsPanel nodes={nodes} cluster={cluster.data} isAdmin={isAdmin} devMode={node.data?.pom_dev_mode === true} setPending={setPending} setBlocked={setBlocked} t={t} />
+        {(cluster.data?.incompatible_peers?.length ?? 0) > 0 && <IncompatiblePeersPanel peers={cluster.data!.incompatible_peers!} t={t} />}
         <Confirm
           open={pending !== null}
           title={t("network.blockTitle", { hostname: pending?.hostname ?? "" })}
@@ -321,6 +322,26 @@ function WindowsFirewallPanel({
 
 export function NetworkParticipants() {
   return <NetworkSettings participantsOnly />;
+}
+
+/**
+ * Machines announcing another network protocol: the network admits none of
+ * them, and listing them here is what tells an un-updated machine from a
+ * missing one (`Network::incompatible_peers`).
+ */
+function IncompatiblePeersPanel({ peers, t }: { peers: IncompatiblePeer[]; t: (key: string, values?: Record<string, string | number>) => string }) {
+  return (
+    <Panel data-testid="incompatible-peers">
+      <PanelHeader title={t("participants.incompatibleTitle")} subtitle={t("participants.incompatibleDetail")} />
+      <ul className="divide-y divide-line">
+        {peers.map((peer) => (
+          <li key={peer.node_id} className="px-5 py-2.5 text-xs text-muted">
+            {t("participants.incompatibleRow", { name: peer.hostname || peer.node_id.slice(0, 12), version: peer.pom_version || "?", protocol: peer.protocol })}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
 }
 
 function NetworkMetricsPanel({ metrics, t }: { metrics: ReturnType<typeof networkStats>; t: (key: string, values?: Record<string, string | number>) => string }) {

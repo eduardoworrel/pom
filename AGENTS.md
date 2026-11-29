@@ -301,7 +301,12 @@ breaks the whole product.
   `inference_access`/`entry_nodes` knobs shipped with no compatibility bridge -
   the machines of a network move onto it together, because an unmigrated build
   cannot hold a role a vouch names. → `docs/superpowers/specs/2026-11-14-admin-hub-routing-design.md`
-  (decision 5). `frame/v1-batch` is the official inference contract; the v1/v2 frames
+  (decision 5). **Multi-network membership is another, dated 2026-11-29**:
+  the network header, the membership announces and the unique cluster ids
+  ship with no bridge to earlier builds, and `network::NETWORK_PROTOCOL` (2)
+  makes nodes of different protocols refuse each other instead of failing
+  halfway (`p2p-network.md`, "Network protocol"). Raise it with the next
+  break. `frame/v1-batch` is the official inference contract; the v1/v2 frames
   from before the launch never shipped and still get no compatibility code.
   → `inference.md`
 - **The deployment's `max_new_tokens` bounds one generation, not the request.**

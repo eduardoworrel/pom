@@ -3899,3 +3899,10 @@ myMachine.creditSpent,Spent,Gasto
 myMachine.earnings,Earned,Ganho
 myMachine.earningsUnknown,not recorded here,não registrado aqui
 myMachine.creditTotal,"Total across networks: {balance} left, {spent} spent.","Total entre as redes: {balance} restantes, {spent} gastos."
+publicNetworks.needsNewer,Needs a newer POM,Precisa de um POM mais novo
+publicNetworks.runsOlder,Runs an older POM,Roda um POM mais antigo
+publicNetworks.incompatibleDetail,This network speaks another network protocol than this machine: they cannot work together until both run compatible releases.,Esta rede fala outro protocolo de rede que esta máquina: elas não funcionam juntas até as duas rodarem versões compatíveis.
+lobby.errorProtocol,"This network runs a release that cannot work with this machine's. Update the older side, then ask again.",Esta rede roda uma versão que não funciona com a desta máquina. Atualize o lado mais antigo e peça de novo.
+participants.incompatibleTitle,Machines on another release,Máquinas em outra versão
+participants.incompatibleDetail,"They announce another network protocol, so this network does not admit them until they update.","Elas anunciam outro protocolo de rede, então esta rede não as admite até que atualizem."
+participants.incompatibleRow,{name} · {version} · protocol {protocol},{name} · {version} · protocolo {protocol}

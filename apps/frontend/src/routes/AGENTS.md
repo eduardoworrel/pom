@@ -438,6 +438,11 @@ while the node does not answer.
   deliberately invisible in a common browser and it only publishes `open` on the
   WebKit bridge `pomOpenWindow`, which opens the larger window without creating a parallel flow of
   authentication.
+- Network protocol: `PublicNetworks.tsx` `protocolGap` greys a network on
+  another protocol and hides its join ("Needs a newer POM" / "Runs an older
+  POM"); `NetworkSettings.tsx` `IncompatiblePeersPanel` lists, on
+  Participants, the machines `/api/ui/cluster` reports as
+  `incompatible_peers`. Tests in `PublicNetworks.protocol.test.ts`.
 - `Chat.tsx` and `NetworkChat.tsx`, multi-network (plan task 6.3): the
   Chat's model picker lists the models other networks serve after the own
   ones (`lib/chatModels.ts` `remoteModels`, from `x_pom.network` in

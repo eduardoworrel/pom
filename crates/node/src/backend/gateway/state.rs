@@ -2065,6 +2065,7 @@ impl GatewayState {
                 trust_version: self.network.trust_version(),
                 pom_version: crate::pom_core_update::release_version().to_string(),
                 pom_build: crate::build_commit(),
+                protocol: crate::network::NETWORK_PROTOCOL,
                 relay: self.network.relay_gate().offer(),
                 anon_tunnel: None,
                 addr: format!("{}:{}", self_host, self.network.bind_addr.port()),

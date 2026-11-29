@@ -28,6 +28,8 @@ import type { EnrollmentRole } from "../lib/types";
 
 interface PublicNetwork {
   cluster_id: string;
+  /** The network protocol its principal speaks; absent or 0 from an older build (protocol 1). */
+  protocol?: number;
   name: string;
   fingerprint: string;
   /** `pk:` key of the principal that publishes the network. Found by that key, never by IP. */
@@ -730,6 +732,8 @@ function NetworkRow({ layout = "row", network, kind, visibility, selected, cache
           ? t("publicNetworks.latencyFailed")
           // Not measured: nothing to say, so nothing is drawn.
           : "";
+  const ourProtocol = useNode().data?.network_protocol;
+  const gap = kind === "own" ? null : protocolGap(network.protocol, ourProtocol);
   const closed = network.accepted_enrollments?.length === 0;
   const tone = selected
     ? "bg-iris/[0.12] shadow-[inset_3px_0_0_rgb(var(--iris)/0.9)] hover:bg-iris/[0.15]"
@@ -740,13 +744,15 @@ function NetworkRow({ layout = "row", network, kind, visibility, selected, cache
       : "hover:bg-raised/45";
   const name = <>{kind !== "public" && <div className="mb-1.5">{kind === "own" ? <Badge tone="aqua"><House className="h-3 w-3" />{t("publicNetworks.kindOwn")}</Badge> : <Badge tone="amber"><Lock className="h-3 w-3" />{t("publicNetworks.kindCustom")}</Badge>}{membership === "member" && <ConnectionBadge className="ml-1.5 inline-flex" />}</div>}<button type="button" className="group text-left" onClick={(event) => { event.stopPropagation(); onSelect(); }} aria-label={t("publicNetworks.openDetails", { name: network.name || network.cluster_id })}><VisibilityIcon visibility={visibility} t={t} /><span className="font-medium text-fg group-hover:text-iris">{network.name || network.cluster_id}</span>{cachedSince !== undefined && <p className="mt-1 text-[0.62rem] text-faint" data-testid={`network-cached-${network.fingerprint}`} title={t("publicNetworks.cachedDetail")}>{t("publicNetworks.cached", { when: since(new Date(cachedSince * 1000).toISOString()) })}</p>}</button></>;
   // Who the network accepts sits beside what you can do about it.
-  const enrollment = closed
+  const enrollment = gap
+    ? <span data-testid={`network-incompatible-${network.fingerprint}`} className="whitespace-nowrap text-[0.65rem] text-amber" title={t("publicNetworks.incompatibleDetail")}>{t(gap === "newer" ? "publicNetworks.needsNewer" : "publicNetworks.runsOlder")}</span>
+    : closed
     ? <span className="whitespace-nowrap text-[0.65rem] text-rose">{t("publicNetworks.closedShort")}</span>
     : kind !== "own" ? <EnrollmentIcons roles={network.accepted_enrollments} t={t} /> : null;
   const distanceText = distance !== null
     ? <p className="mt-1 whitespace-nowrap text-[0.65rem] text-lime">{t((network.location?.accuracy_m ?? 0) >= 1000 ? "publicNetworks.distanceApproximate" : "publicNetworks.distance", { value: distance.toFixed(0) })}</p>
     : null;
-  const actions = <div className="flex flex-wrap items-center justify-end gap-2">{onQuickSetup && <Button size="sm" variant="primary" data-testid="network-quick-setup-row" onClick={(event) => { event.stopPropagation(); onQuickSetup(); }} icon={<WandSparkles className="h-3.5 w-3.5" />}>{t("quickSetup.action")}</Button>}{!isDemoUser() && <><MembershipAction network={network} membership={membership} leaving={leaving} onChat={onChat} onLeave={onLeave} t={t} />{kind === "own" && <Button size="sm" variant="outline" aria-label={t("publicNetworks.exportTrust", { name: network.name || network.cluster_id })} title={t("publicNetworks.exportTrustDetail")} disabled={!network.trust_document} onClick={(event) => { event.stopPropagation(); onExport(); }} icon={<Share2 className="h-3.5 w-3.5" />}>{t("publicNetworks.share")}</Button>}{kind === "custom" && <Button size="sm" variant="ghost" aria-label={t("publicNetworks.removeNamed", { name: network.name || network.cluster_id })} title={t("publicNetworks.remove")} onClick={(event) => { event.stopPropagation(); onRemove(); }} icon={<Trash2 className="h-3.5 w-3.5" />} />}</>}</div>;
+  const actions = <div className="flex flex-wrap items-center justify-end gap-2">{onQuickSetup && <Button size="sm" variant="primary" data-testid="network-quick-setup-row" onClick={(event) => { event.stopPropagation(); onQuickSetup(); }} icon={<WandSparkles className="h-3.5 w-3.5" />}>{t("quickSetup.action")}</Button>}{!isDemoUser() && <>{!gap && <MembershipAction network={network} membership={membership} leaving={leaving} onChat={onChat} onLeave={onLeave} t={t} />}{kind === "own" && <Button size="sm" variant="outline" aria-label={t("publicNetworks.exportTrust", { name: network.name || network.cluster_id })} title={t("publicNetworks.exportTrustDetail")} disabled={!network.trust_document} onClick={(event) => { event.stopPropagation(); onExport(); }} icon={<Share2 className="h-3.5 w-3.5" />}>{t("publicNetworks.share")}</Button>}{kind === "custom" && <Button size="sm" variant="ghost" aria-label={t("publicNetworks.removeNamed", { name: network.name || network.cluster_id })} title={t("publicNetworks.remove")} onClick={(event) => { event.stopPropagation(); onRemove(); }} icon={<Trash2 className="h-3.5 w-3.5" />} />}</>}</div>;
   // A count the network does not publish is a dash, not a sentence.
   const vram = stats?.vramTotalMb != null ? `${(stats.vramTotalMb / 1024).toFixed(1)} GB` : "-";
   const nodes = stats ? t("publicNetworks.nodeCount", { count: stats.nodeCount }) : "-";
@@ -758,7 +764,7 @@ function NetworkRow({ layout = "row", network, kind, visibility, selected, cache
   const latencyTitle = band ? t(`publicNetworks.latencyBand.${band}`) : undefined;
   if (layout === "card") {
     // The phone's version of the row: name and actions on top, the numbers in two columns below.
-    return <li data-testid={`network-row-${network.fingerprint}`} data-network-kind={kind} aria-selected={selected} onClick={onSelect} className={`cursor-pointer px-3 py-3 transition-colors ${tone}`}>
+    return <li data-testid={`network-row-${network.fingerprint}`} data-network-kind={kind} aria-selected={selected} onClick={onSelect} className={`cursor-pointer px-3 py-3 transition-colors ${tone} ${gap ? "opacity-60" : ""}`}>
       <div className="flex items-start justify-between gap-2"><div className="min-w-0 text-xs">{name}</div><div className="flex shrink-0 items-center gap-2">{enrollment}{actions}</div></div>
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[0.7rem]">
         <div className="min-w-0"><dt className="text-faint">{t("publicNetworks.location")}</dt><dd className="truncate text-muted">{location}{distanceText}</dd></div>
@@ -770,7 +776,18 @@ function NetworkRow({ layout = "row", network, kind, visibility, selected, cache
       </dl>
     </li>;
   }
-  return <tr data-testid={`network-row-${network.fingerprint}`} data-network-kind={kind} aria-selected={selected} onClick={onSelect} className={`cursor-pointer align-top transition-colors ${tone}`}><td className="max-w-[15rem] px-4 py-3.5">{name}</td><td className="max-w-[16rem] px-4 py-3.5 text-muted">{location}{distanceText}</td><td className="max-w-[18rem] px-4 py-3.5"><ReachabilityIndicator id={network.fingerprint} status={reachability} t={t} /><div className={`mt-1 whitespace-nowrap font-mono ${latencyTone}`} data-testid={`public-network-latency-${network.fingerprint}`} data-band={band ?? undefined} title={latencyTitle}>{latencyText}</div></td><td className="whitespace-nowrap px-4 py-3.5 font-mono text-muted"><div>{nodes}</div><div className="mt-1">{vram}</div></td><td className="max-w-[18rem] px-4 py-3.5 text-muted"><ModelList models={stats?.models} unavailable="-" t={t} /></td><td className="px-2 py-3.5">{enrollment}</td><td className="px-4 py-3.5 text-right">{actions}</td></tr>;
+  return <tr data-testid={`network-row-${network.fingerprint}`} data-network-kind={kind} aria-selected={selected} onClick={onSelect} className={`cursor-pointer align-top transition-colors ${tone} ${gap ? "opacity-60" : ""}`}><td className="max-w-[15rem] px-4 py-3.5">{name}</td><td className="max-w-[16rem] px-4 py-3.5 text-muted">{location}{distanceText}</td><td className="max-w-[18rem] px-4 py-3.5"><ReachabilityIndicator id={network.fingerprint} status={reachability} t={t} /><div className={`mt-1 whitespace-nowrap font-mono ${latencyTone}`} data-testid={`public-network-latency-${network.fingerprint}`} data-band={band ?? undefined} title={latencyTitle}>{latencyText}</div></td><td className="whitespace-nowrap px-4 py-3.5 font-mono text-muted"><div>{nodes}</div><div className="mt-1">{vram}</div></td><td className="max-w-[18rem] px-4 py-3.5 text-muted"><ModelList models={stats?.models} unavailable="-" t={t} /></td><td className="px-2 py-3.5">{enrollment}</td><td className="px-4 py-3.5 text-right">{actions}</td></tr>;
+}
+
+/**
+ * How a network's protocol compares with this node's: `newer` when that
+ * network needs a newer POM than this one, `older` when it runs an older
+ * POM, `null` when they work together (or this node's own is not known yet).
+ */
+export function protocolGap(theirs: number | undefined, ours: number | undefined): "newer" | "older" | null {
+  if (!ours) return null;
+  const network = Math.max(theirs ?? 0, 1);
+  return network === ours ? null : network > ours ? "newer" : "older";
 }
 
 /** Join (or just talk, when closed) for another network; Leave for a member of this one; nothing for its principal. */

@@ -135,6 +135,11 @@ pub struct LobbyCard {
     /// candidate sent here is discarded.
     #[serde(default)]
     pub relayed: Option<bool>,
+    /// The network protocol the candidate's build speaks
+    /// (`network::NETWORK_PROTOCOL`); 0 from a build before the field. A
+    /// network refuses an admission request from another protocol.
+    #[serde(default)]
+    pub protocol: u32,
 }
 
 fn bounded(text: &str) -> String {
@@ -168,6 +173,7 @@ impl LobbyCard {
                 .collect(),
             rtt_ms: None,
             relayed: None,
+            protocol: crate::network::NETWORK_PROTOCOL,
         }
         .sanitized()
     }
@@ -1274,6 +1280,7 @@ mod tests {
             }],
             rtt_ms: None,
             relayed: None,
+            protocol: crate::network::NETWORK_PROTOCOL,
         }
     }
 

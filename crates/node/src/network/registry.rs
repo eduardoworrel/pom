@@ -80,8 +80,18 @@ impl NetworkRegistry {
     pub(crate) fn for_call(&self, named: Option<&CallNetwork>) -> Option<Arc<Network>> {
         match named {
             None => Some(self.own.clone()),
+            // A member of this node's own network names it: that is the own
+            // context, not "a network this node is not in".
+            Some(CallNetwork(id)) if self.own_id().as_ref() == Some(id) => Some(self.own.clone()),
             Some(CallNetwork(id)) => self.get(id),
         }
+    }
+
+    /// The own network's id, from its trust chain.
+    pub(crate) fn own_id(&self) -> Option<NetworkId> {
+        self.own
+            .admission_parts()
+            .map(|(_, trust)| NetworkId::of_document(&trust.document()))
     }
 
     /// The context a UDP message belongs to. The own network's receive loop
@@ -644,6 +654,24 @@ mod tests {
         let principal = chain.current_primary().node_id;
         assert_eq!(registry.network_of_caller(&principal).await, Some(membership.network_id.clone()));
         assert_eq!(registry.network_of_caller("stranger").await, None);
+    }
+
+    /// A member of this node's own network names it in the header: the
+    /// call is the own network's, never refused as a stranger's.
+    #[tokio::test]
+    async fn a_call_naming_the_own_network_is_the_own_networks() {
+        let chain = trust("own-net", 4);
+        let config: crate::config::Config = serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
+        let own = Arc::new(
+            Network::testkit("own".into(), "own-pk".into(), vec![], None, None)
+                .await
+                .unwrap()
+                .with_admission(Arc::new(tokio::sync::RwLock::new(config)), chain.clone()),
+        );
+        let registry = NetworkRegistry::new(own.clone());
+        let id = NetworkId::of_document(&chain.document());
+        assert!(Arc::ptr_eq(&registry.for_call(Some(&CallNetwork(id))).unwrap(), &own));
+        assert!(registry.for_call(Some(&CallNetwork(NetworkId::new("elsewhere")))).is_none());
     }
 
     #[test]

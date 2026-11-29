@@ -323,6 +323,9 @@ pub(super) async fn cluster_fingerprint(state: &GatewayState, peers: &[PeerInfo]
         // A peer moving between a hole punched path and the relay fallback
         // touches neither.
         "relayed_peers": relayed_peers(state, peers),
+        // Machines announcing another network protocol: never admitted, shown
+        // so an un-updated machine reads as such instead of missing.
+        "incompatible_peers": state.network.incompatible_peers(),
         // The pinned route of each edge changes without touching `peers`.
         "route_plan": crate::route_plan::book().signature(),
     }))
