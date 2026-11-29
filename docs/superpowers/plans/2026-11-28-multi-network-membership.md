@@ -173,10 +173,14 @@ in `docs/subsystems/build-and-run.md`).
   completions and messages pass `x_pom.network`. A remote target is refused
   `503 network_not_routed` until 4.3.
 
-- [ ] **4.2 Combined `/v1/models`.** `list_models` (656): own models bare,
+- [x] **4.2 Combined `/v1/models`.** `list_models` (656): own models bare,
   plus `id@network` for each reachable membership, each with that network's
   capabilities and pricing from its entry nodes; unreachable or
   out-of-credit entries carry `x_pom.status`. Test.
+  Done for availability and the context window (`remote_listings`,
+  `remote_model_objects`). Not done: a remote network's prices, vision and
+  the out-of-credit status, which need that network's payment settings and
+  capabilities over the wire (with 4.3 / 4.5).
 
 - [ ] **4.3 Routing to a remote membership.** `delegation.rs::delegate_route`
   (381) and `entry_nodes` (131) take the target membership; visitor and

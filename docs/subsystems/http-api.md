@@ -881,6 +881,15 @@ also for a model the named network does not serve). A remote target answers
 `503 network_not_routed` until routing to memberships lands (plan task 4.3).
 A node with no membership resolves exactly as before.
 
+`GET /v1/models` lists the own models as before, then each remote
+membership's as `<model>@<network>` (`openai::remote_listings`) with
+`x_pom: {network, network_id, status}`. `status` is `available` while that
+network's live peers offer the model, `unreachable` for the ids it offered
+when last seen (kept in memory, not across a restart). The context window
+comes from that network's peers; `capabilities.vision` is `null` and there is
+no `pricing`, which this node does not know for another network yet.
+`GET /v1/models/{id}` answers those ids too.
+
 `GET /v1/models` and `GET /v1/models/{id}` only announce models published by
 live peers, including the local model when there is an active assignment. The
 CLI's `default_model` and the persisted deployment registry do not enter this

@@ -502,6 +502,10 @@ struct ModelObject {
     /// per token in the network's credits. Absent: free.
     #[serde(skip_serializing_if = "Option::is_none")]
     pricing: Option<serde_json::Value>,
+    /// POM extension. For a remote membership's model: `network`,
+    /// `network_id` and `status` (`available`, `unreachable`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    x_pom: Option<serde_json::Value>,
 }
 
 /// The `pricing` of `id` under `settings`, when the network charges for it.
@@ -556,7 +560,116 @@ fn model_object(
             max_completion_tokens,
         },
         pricing: None,
+        x_pom: None,
     }
+}
+
+/// One remote membership's model as `/v1/models` lists it (plan task 4.2).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RemoteListing {
+    /// `<model>@<network label>`, what a client sends back.
+    pub id: String,
+    pub model: String,
+    pub network: crate::memberships::NetworkId,
+    pub label: String,
+    pub available: bool,
+}
+
+/// The remote entries of `/v1/models`, without I/O. `live` is what each
+/// running context's peers offer now; a membership whose context offers
+/// nothing keeps the ids last seen (`last_seen`), marked unavailable, so a
+/// client sees the network is there but not answering.
+pub(crate) fn remote_listings(
+    memberships: &crate::memberships::Memberships,
+    live: &[RemoteModels],
+    last_seen: &std::collections::HashMap<crate::memberships::NetworkId, Vec<String>>,
+) -> Vec<RemoteListing> {
+    let mut out = Vec::new();
+    for m in &memberships.remote {
+        let label = memberships_label(memberships, m);
+        let now = live
+            .iter()
+            .find(|r| r.network == m.network_id)
+            .map(|r| r.ids.clone())
+            .filter(|ids| !ids.is_empty());
+        let (ids, available) = match now {
+            Some(ids) => (ids, true),
+            None => (last_seen.get(&m.network_id).cloned().unwrap_or_default(), false),
+        };
+        for model in ids {
+            out.push(RemoteListing {
+                id: format!("{model}@{label}"),
+                model,
+                network: m.network_id.clone(),
+                label: label.clone(),
+                available,
+            });
+        }
+    }
+    out
+}
+
+/// What each membership offered when last reachable.
+fn remote_last_seen(
+) -> &'static std::sync::Mutex<std::collections::HashMap<crate::memberships::NetworkId, Vec<String>>> {
+    static SEEN: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<crate::memberships::NetworkId, Vec<String>>>,
+    > = std::sync::OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+/// The remote memberships' models as model objects, each with its
+/// network's context window read from that network's peers.
+async fn remote_model_objects(state: &GatewayState, created: i64) -> Vec<ModelObject> {
+    let memberships = state.auth.read().await.memberships.clone();
+    if memberships.is_empty() {
+        return Vec::new();
+    }
+    let mut live = Vec::new();
+    let mut peers_of = std::collections::HashMap::new();
+    if let Some(registry) = crate::registry::get() {
+        for m in &memberships.remote {
+            if let Some(context) = registry.get(&m.network_id) {
+                let peers = context.alive_peers().await;
+                live.push(RemoteModels {
+                    network: m.network_id.clone(),
+                    label: memberships_label(&memberships, m),
+                    ids: model_ids_from_peers(&peers),
+                });
+                peers_of.insert(m.network_id.clone(), peers);
+            }
+        }
+    }
+    let listings = {
+        let mut seen = remote_last_seen().lock().unwrap_or_else(|e| e.into_inner());
+        for r in &live {
+            if !r.ids.is_empty() {
+                seen.insert(r.network.clone(), r.ids.clone());
+            }
+        }
+        seen.retain(|id, _| memberships.get(id).is_some());
+        remote_listings(&memberships, &live, &seen)
+    };
+    listings
+        .into_iter()
+        .map(|listing| {
+            let context_length = peers_of
+                .get(&listing.network)
+                .filter(|_| listing.available)
+                .and_then(|peers| {
+                    crate::gateway::context_length_from_peers(peers, &lookup_id(peers, &listing.model))
+                });
+            let mut model = model_object(listing.id, created, context_length, context_length, false);
+            // Vision and prices are that network's; this node does not know them yet.
+            model.capabilities = Some(json!({ "vision": null }));
+            model.x_pom = Some(json!({
+                "network": listing.label,
+                "network_id": listing.network.as_str(),
+                "status": if listing.available { "available" } else { "unreachable" },
+            }));
+            model
+        })
+        .collect()
 }
 
 /// Models this cluster can actually serve: whatever labels the peers advertise.
@@ -688,6 +801,7 @@ async fn list_models(_auth: ApiKeyAuth, State(state): State<GatewayState>) -> im
         model.pricing = pricing;
         data.push(model);
     }
+    data.extend(remote_model_objects(&state, created).await);
 
     let first_id = data.first().map(|model| model.id.clone());
     let last_id = data.last().map(|model| model.id.clone());
@@ -738,6 +852,12 @@ async fn get_model(
             vision,
         );
         model.pricing = pricing;
+        (cors_headers(), Json(model)).into_response()
+    } else if let Some(model) = remote_model_objects(&state, chrono::Utc::now().timestamp())
+        .await
+        .into_iter()
+        .find(|model| model.id == id)
+    {
         (cors_headers(), Json(model)).into_response()
     } else {
         error_response(
@@ -3777,5 +3897,44 @@ mod network_pick_tests {
     fn nothing_matching_anywhere_stays_with_the_own_networks_answer() {
         assert_eq!(pick("nope", None).unwrap(), ModelTarget::Own("nope".into()));
         assert_eq!(pick("nope@nowhere", None).unwrap(), ModelTarget::Own("nope@nowhere".into()));
+    }
+
+    #[test]
+    fn remote_models_are_listed_as_model_at_network_with_their_status() {
+        let (memberships, remotes) = setup();
+        let live = vec![remotes[0].clone()];
+        let mut seen = std::collections::HashMap::new();
+        seen.insert(NetworkId::new("cccccccccccccccccccc"), vec!["old".to_string()]);
+        let listed = remote_listings(&memberships, &live, &seen);
+        let ids: Vec<(&str, bool)> = listed.iter().map(|l| (l.id.as_str(), l.available)).collect();
+        assert_eq!(
+            ids,
+            vec![
+                ("qwen@B", true),
+                ("org/llama-70b@B", true),
+                ("shared@B", true),
+                // C answers nothing now: what it offered last, unavailable.
+                ("old@C", false),
+            ]
+        );
+        // Every listed id resolves back to its network.
+        for listing in &listed {
+            let target = pick_network(&listing.id, None, &[], |_| false, &memberships, &remotes);
+            match target {
+                Ok(ModelTarget::Remote { network, model, .. }) => {
+                    assert_eq!(network, listing.network);
+                    assert_eq!(model, listing.model);
+                }
+                // `old` is not in C's live list, so C answers not found.
+                Err(refusal) => assert_eq!(listing.model, "old", "{refusal}"),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_membership_never_seen_lists_nothing() {
+        let (memberships, _) = setup();
+        assert!(remote_listings(&memberships, &[], &Default::default()).is_empty());
     }
 }
