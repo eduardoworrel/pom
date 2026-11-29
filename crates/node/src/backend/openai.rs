@@ -1207,9 +1207,14 @@ pub(crate) async fn resolve_model(
 }
 
 /// `resolve_model`, plus the head a `<deployment_name>@<node_id>` pins.
-/// `network` is the request's `x_pom.network`. A name that resolves to a
-/// remote membership (spec 2026-11-28, plan task 4.1) is refused until that
-/// network's routing lands (4.3).
+/// `network` is the request's `x_pom.network`.
+///
+/// No transitive access (spec 2026-11-28, decision 6, plan task 4.4): a
+/// local client's request for a remote membership's model never gets here,
+/// `delegation::member_layer` hands it to that network first. What reaches a
+/// handler with a remote target came from another node - a request an entry
+/// node runs for a member (`delegation::Delegated`, which the layer passes
+/// through) - and may only use the own network.
 pub(crate) async fn resolve_model_and_head(
     state: &GatewayState,
     requested: String,
@@ -1227,9 +1232,11 @@ pub(crate) async fn resolve_model_and_head(
                 .map_err(ModelRefusal::not_found)
         }
         ModelTarget::Remote { label, model, .. } => Err(ModelRefusal {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            code: "network_not_routed",
-            message: format!("model '{model}' is served by network '{label}', which this node cannot route to yet"),
+            status: StatusCode::FORBIDDEN,
+            code: "not_transitive",
+            message: format!(
+                "model '{model}' is served by network '{label}'; a request that reached this node from another node may only use this node's own network"
+            ),
             choices: Vec::new(),
         }),
     }

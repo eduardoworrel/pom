@@ -886,8 +886,15 @@ network's key and network header, with this node's home statement; the
 answer streams back unchanged. A worker membership delegates the same way:
 this node plans nothing for another network. `503 network_unreachable`
 when that network's context is not running, `503 no_entry_node` when no
-entry node of it is in sight or answers. A request already delegated to this
-node never goes on to a membership.
+entry node of it is in sight or answers.
+
+**No transitive access** (decision 6). Only this node's own clients reach
+another network through it: a local API key (keys never leave their node) or
+the local interface. A request an entry node runs for one of its members
+(`delegation::Delegated`) passes `member_layer` untouched, and a remote
+target at the handler is refused `403 not_transitive`
+(`resolve_model_and_head`). So a visitor of network A whose entry node is
+also in B cannot use B through it.
 A node with no membership resolves exactly as before.
 
 `GET /v1/models` lists the own models as before, then each remote

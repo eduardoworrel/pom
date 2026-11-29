@@ -189,10 +189,12 @@ in `docs/subsystems/build-and-run.md`).
   `admin::post_internal_json_in`). Spend recording per network (`tap_payment`)
   is left for 4.5.
 
-- [ ] **4.4 No transitive access** (decision 6). A request that arrived by
+- [x] **4.4 No transitive access** (decision 6). A request that arrived by
   delegation (a peer caller, not a local API key or the local UI) may only
   resolve to the own network; otherwise `403 not_transitive`. Tests: an own
   visitor asking `m@B` is refused; the same request with a local key passes.
+  Done at `resolve_model_and_head` (the only place a remote target can reach
+  a handler from), tests in `delegation.rs`.
 
 - [ ] **4.5 Data separation.** Logs/audit replication, metering receipts,
   x402 ledger and Chat go to the serving network only. Tests per channel

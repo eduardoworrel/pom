@@ -1129,6 +1129,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_delegated_request_cannot_reach_a_membership_but_a_local_one_does() {
+        let state = testkit::state_with("home", vec![]).await;
+        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
+            display_name: "B".into(),
+            role: crate::memberships::RemoteRole::Visitor,
+            connection_key: "kb".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+        });
+        // An own visitor's request, run here by delegation: `m@B` is refused.
+        let refusal = crate::openai::resolve_model_and_head(&state, "m@B".into(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.status, StatusCode::FORBIDDEN);
+        assert_eq!(refusal.code, "not_transitive");
+        let refusal = crate::openai::resolve_model_and_head(&state, "m".into(), Some("B"))
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.code, "not_transitive");
+        // The same name through the member layer, from a local key, leaves
+        // for B instead (`network_unreachable` only because B is not running
+        // in this bench): covered by
+        // `a_membership_model_leaves_for_that_network_and_an_own_one_stays`.
+    }
+
+    #[tokio::test]
+    async fn a_delegated_request_passes_the_layer_untouched() {
+        let state = testkit::state_with("home", vec![]).await;
+        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
+            display_name: "B".into(),
+            role: crate::memberships::RemoteRole::Visitor,
+            connection_key: "kb".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+        });
+        let app = axum::Router::new()
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(|| async { StatusCode::IM_A_TEAPOT }),
+            )
+            .with_state(state.clone())
+            .layer(axum::middleware::from_fn_with_state(state, member_layer));
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/v1/chat/completions")
+            .body(axum::body::Body::from(r#"{"model":"m@B","messages":[]}"#))
+            .unwrap();
+        request.extensions_mut().insert(Delegated {
+            caller: crate::reqlog::Caller::operator(),
+        });
+        // Not sent on to B: it reaches the handler, which refuses it
+        // (`resolve_model_and_head`, above).
+        let answer = app.oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::IM_A_TEAPOT);
+    }
+
+    #[tokio::test]
     async fn a_charged_model_needs_the_home_network() {
         let visitor = key(43);
         let state = entry_state(&visitor, true).await;

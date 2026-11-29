@@ -1300,10 +1300,11 @@ row, the KV-cell versus logical-position split and the cause of a failed prefill
 `docs/subsystems/inference.md`, "Multimodal input".
 ## Defects noted
 
-- `prefix_reuse_lab::mid_prefill_transport_failure_does_not_corrupt_recurrent_session`
-  failed once in a full `cargo test -p node` run (2026-11-29, panic at
-  `prefix_reuse_lab.rs:1390`) and passed three runs alone: timing-sensitive
-  under load, not yet traced.
+- Two `prefix_reuse_lab` tests are timing-sensitive under load:
+  `mid_prefill_transport_failure_does_not_corrupt_recurrent_session` (panic at
+  `prefix_reuse_lab.rs:1390`) and `unknown_session_recovery_is_bounded` (at
+  1346) each failed once in a full `cargo test -p node` run (2026-11-29) and
+  passed three runs alone. Not yet traced.
 - `/health` can read a freed llama.cpp context during an unload: a node
   crashed with SIGSEGV at address 0x8 in `LlmEngine::n_ctx` called from
   `infer_server/server.rs` `health_body` right after "model memory returned",

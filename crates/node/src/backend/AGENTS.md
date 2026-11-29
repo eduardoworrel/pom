@@ -944,7 +944,8 @@ change lands in the right place.
   before generation starts; with remote memberships `pick_network` first decides which
   network serves the name (`model@network`, `x_pom.network`, a unique remote match) and
   answers a typed `ModelRefusal` (`ambiguous_model` with `choices`, `unknown_network`,
-  `network_not_routed`). `chat_completions`/`completions` -> `blocking_response` or
+  `not_transitive`: a remote target that reaches a handler came from another node, since a
+  local client's is sent on by `delegation::member_layer`, decision 6). `chat_completions`/`completions` -> `blocking_response` or
   `sse_stream`; `chat_message_json` (flat content + `tool_calls` array), `apply_scan_events_openai`
   (tool_call deltas), `chunk_json` (+ the `x_pom` extension), `cors_headers` (allow `*`).
 - `messages.rs` - Anthropic `POST /v1/messages` (+ OPTIONS) and `POST /v1/messages/count_tokens`,
