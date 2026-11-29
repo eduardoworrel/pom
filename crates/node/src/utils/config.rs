@@ -464,6 +464,11 @@ pub struct Config {
     /// a file saved before it existed: not delegated.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin_delegated: bool,
+    /// The networks this node joined besides its own, each as a visitor or a
+    /// worker (`crate::memberships`). The own network stays in the fields of
+    /// this struct and is always on.
+    #[serde(default, skip_serializing_if = "crate::memberships::Memberships::is_empty")]
+    pub memberships: crate::memberships::Memberships,
     /// This file is a local preference shell waiting for first access. It is
     /// set when leaving a network so setup can preserve machine preferences
     /// without booting the old network.
@@ -1671,6 +1676,7 @@ mod tests {
             no_iroh: false,
             validator: false,
             admin_delegated: false,
+            memberships: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -1785,6 +1791,7 @@ mod tests {
             no_iroh: false,
             validator: false,
             admin_delegated: false,
+            memberships: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -2050,6 +2057,7 @@ mod tests {
             no_iroh: false,
             validator: false,
             admin_delegated: false,
+            memberships: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,
@@ -2261,6 +2269,7 @@ mod tests {
             no_iroh: false,
             validator: false,
             admin_delegated: false,
+            memberships: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             gpus: None,

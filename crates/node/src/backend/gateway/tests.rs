@@ -4248,6 +4248,7 @@ pub(crate) mod testkit {
             no_iroh: false,
             validator: false,
             admin_delegated: false,
+            memberships: Default::default(),
             retired_tls_required: (),
             saved_at: Some(bench_dir.join("pom.json")),
             gpus: None,

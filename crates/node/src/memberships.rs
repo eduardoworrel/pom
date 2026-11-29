@@ -1,0 +1,356 @@
+//! Remote memberships: the networks this node belongs to besides its own
+//! (`docs/superpowers/specs/2026-11-28-multi-network-membership-design.md`).
+//!
+//! The node's own network is always on and keeps living in the top-level
+//! fields of `Config` (`network`, `connection_key`, the trust document at
+//! `config::admin_trust_path()`). Every other network the node joined, as a
+//! visitor or as a worker, is one [`RemoteMembership`] in
+//! `Config.memberships`, with its trust chain cached under
+//! `<project_root>/networks/<network_id>/`.
+//!
+//! A network is named by its [`NetworkId`]: the fingerprint of its trust
+//! anchor, which survives principal transfers. Names are only for display and
+//! may collide.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// A network's stable identity: its trust anchor's fingerprint.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NetworkId(pub String);
+
+impl NetworkId {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The short form the interface appends to a name that collides.
+    pub fn short(&self) -> &str {
+        let end = self.0.char_indices().nth(4).map(|(i, _)| i).unwrap_or(self.0.len());
+        &self.0[..end]
+    }
+
+    /// The network of a trust document.
+    pub(crate) fn of_document(document: &crate::admin_trust::AdminTrustDocument) -> Self {
+        Self(document.anchor.fingerprint.clone())
+    }
+}
+
+impl std::fmt::Display for NetworkId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// The role a remote network admitted this node with. The own network has no
+/// such role: there the trust chain decides (principal or admin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RemoteRole {
+    Visitor,
+    Worker,
+}
+
+impl RemoteRole {
+    pub fn profile(self) -> crate::profile::NodeProfile {
+        match self {
+            Self::Visitor => crate::profile::NodeProfile::Visitor,
+            Self::Worker => crate::profile::NodeProfile::Worker,
+        }
+    }
+
+    pub fn from_profile(profile: crate::profile::NodeProfile) -> Option<Self> {
+        match profile {
+            crate::profile::NodeProfile::Visitor => Some(Self::Visitor),
+            crate::profile::NodeProfile::Worker => Some(Self::Worker),
+            crate::profile::NodeProfile::Admin => None,
+        }
+    }
+}
+
+/// What a remote worker membership may take of this machine. `None` is no
+/// limit beyond what the own network leaves free.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembershipQuotas {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_bytes: Option<u64>,
+}
+
+/// One network this node joined besides its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteMembership {
+    pub network_id: NetworkId,
+    pub display_name: String,
+    pub role: RemoteRole,
+    /// That network's connection key: the credential its members share.
+    pub connection_key: String,
+    /// The network part of the config that network handed over at admission
+    /// (name, policies, relays). The node applies it to that context only.
+    #[serde(default)]
+    pub network: crate::config::NetworkSettings,
+    #[serde(default)]
+    pub bootstrap_nodes: Vec<String>,
+    #[serde(default)]
+    pub relay_peers: Vec<String>,
+    /// Management delegated to that network's admins (decision 5).
+    #[serde(default)]
+    pub delegated: bool,
+    #[serde(default)]
+    pub quotas: MembershipQuotas,
+    #[serde(default)]
+    pub joined_at: i64,
+}
+
+/// The networks this node joined besides its own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Memberships {
+    #[serde(default)]
+    pub remote: Vec<RemoteMembership>,
+}
+
+/// Why a join is refused before any request leaves the node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinRefusal {
+    /// The target is this node's own network.
+    OwnNetwork,
+    /// The node is already a member there, with this role. Changing role is
+    /// leave and join again.
+    AlreadyMember { role: RemoteRole },
+}
+
+impl JoinRefusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::OwnNetwork => "own_network",
+            Self::AlreadyMember { .. } => "already_member",
+        }
+    }
+}
+
+impl std::fmt::Display for JoinRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OwnNetwork => f.write_str("this is the node's own network"),
+            Self::AlreadyMember { role } => write!(
+                f,
+                "the node is already a {} of this network; leave it before joining with another role",
+                match role {
+                    RemoteRole::Visitor => "visitor",
+                    RemoteRole::Worker => "worker",
+                }
+            ),
+        }
+    }
+}
+
+impl Memberships {
+    pub fn is_empty(&self) -> bool {
+        self.remote.is_empty()
+    }
+
+    pub fn get(&self, id: &NetworkId) -> Option<&RemoteMembership> {
+        self.remote.iter().find(|m| &m.network_id == id)
+    }
+
+    pub fn get_mut(&mut self, id: &NetworkId) -> Option<&mut RemoteMembership> {
+        self.remote.iter_mut().find(|m| &m.network_id == id)
+    }
+
+    /// The rules of spec section 3, checked before a join request is sent.
+    pub fn check_join(&self, own: &NetworkId, target: &NetworkId) -> Result<(), JoinRefusal> {
+        if own == target {
+            return Err(JoinRefusal::OwnNetwork);
+        }
+        if let Some(existing) = self.get(target) {
+            return Err(JoinRefusal::AlreadyMember { role: existing.role });
+        }
+        Ok(())
+    }
+
+    /// Adds a membership the remote network approved. Refused by the same
+    /// rules as [`Self::check_join`], so an approval that raced a second join
+    /// cannot create a duplicate.
+    pub fn insert(&mut self, own: &NetworkId, membership: RemoteMembership) -> Result<(), JoinRefusal> {
+        self.check_join(own, &membership.network_id)?;
+        self.remote.push(membership);
+        Ok(())
+    }
+
+    /// Removes a membership; returns it when there was one.
+    pub fn remove(&mut self, id: &NetworkId) -> Option<RemoteMembership> {
+        let index = self.remote.iter().position(|m| &m.network_id == id)?;
+        Some(self.remote.remove(index))
+    }
+
+    /// Memberships whose management is delegated to their admins.
+    pub fn delegated_count(&self) -> usize {
+        self.remote.iter().filter(|m| m.delegated).count()
+    }
+
+    /// Decision 5: with two or more delegated memberships, remote admins may
+    /// only start model downloads on this machine.
+    pub fn delegation_limited(&self) -> bool {
+        self.delegated_count() >= 2
+    }
+
+    /// The membership a model reference names by network, matching the
+    /// display name first (case-insensitive) and the id or its short form
+    /// otherwise. `Err(names)` lists the candidates when a name is ambiguous.
+    pub fn find_by_label(&self, label: &str) -> Result<Option<&RemoteMembership>, Vec<String>> {
+        let by_name: Vec<&RemoteMembership> = self
+            .remote
+            .iter()
+            .filter(|m| m.display_name.eq_ignore_ascii_case(label))
+            .collect();
+        match by_name.len() {
+            1 => return Ok(Some(by_name[0])),
+            0 => {}
+            _ => {
+                return Err(by_name
+                    .iter()
+                    .map(|m| format!("{} ({})", m.display_name, m.network_id.short()))
+                    .collect())
+            }
+        }
+        Ok(self
+            .remote
+            .iter()
+            .find(|m| m.network_id.as_str() == label || m.network_id.short() == label))
+    }
+
+    /// The label the interface and `/v1/models` show for a membership: its
+    /// name, with the short id appended when another network shares it.
+    pub fn label(&self, own_name: &str, id: &NetworkId) -> Option<String> {
+        let membership = self.get(id)?;
+        let collides = membership.display_name.eq_ignore_ascii_case(own_name)
+            || self
+                .remote
+                .iter()
+                .filter(|m| m.display_name.eq_ignore_ascii_case(&membership.display_name))
+                .count()
+                > 1;
+        Some(if collides {
+            format!("{} ({})", membership.display_name, id.short())
+        } else {
+            membership.display_name.clone()
+        })
+    }
+}
+
+/// Where a remote membership keeps its files.
+pub fn membership_dir(id: &NetworkId) -> PathBuf {
+    membership_dir_in(&crate::config::project_root(), id)
+}
+
+pub(crate) fn membership_dir_in(root: &std::path::Path, id: &NetworkId) -> PathBuf {
+    let safe: String = id
+        .0
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    root.join("networks").join(safe)
+}
+
+/// A remote membership's cached trust chain.
+pub fn membership_trust_path(id: &NetworkId) -> PathBuf {
+    membership_dir(id).join("trust.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn membership(id: &str, name: &str, role: RemoteRole) -> RemoteMembership {
+        RemoteMembership {
+            network_id: NetworkId::new(id),
+            display_name: name.into(),
+            role,
+            connection_key: "k".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+        }
+    }
+
+    #[test]
+    fn an_old_config_without_memberships_reads_as_none() {
+        let parsed: Memberships = serde_json::from_str("{}").unwrap();
+        assert!(parsed.is_empty());
+    }
+
+    #[test]
+    fn memberships_round_trip() {
+        let mut m = Memberships::default();
+        m.remote.push(membership("abcdef", "Lab", RemoteRole::Worker));
+        let text = serde_json::to_string(&m).unwrap();
+        assert!(text.contains("\"role\":\"worker\""));
+        let back: Memberships = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, m);
+    }
+
+    #[test]
+    fn the_own_network_cannot_be_joined() {
+        let m = Memberships::default();
+        let own = NetworkId::new("own");
+        assert_eq!(m.check_join(&own, &own), Err(JoinRefusal::OwnNetwork));
+    }
+
+    #[test]
+    fn one_membership_per_network_whatever_the_role() {
+        let own = NetworkId::new("own");
+        let mut m = Memberships::default();
+        m.insert(&own, membership("b", "B", RemoteRole::Visitor)).unwrap();
+        let again = membership("b", "B", RemoteRole::Worker);
+        assert_eq!(
+            m.insert(&own, again),
+            Err(JoinRefusal::AlreadyMember { role: RemoteRole::Visitor })
+        );
+        assert_eq!(m.remote.len(), 1);
+        assert!(m.remove(&NetworkId::new("b")).is_some());
+        assert!(m.check_join(&own, &NetworkId::new("b")).is_ok());
+    }
+
+    #[test]
+    fn delegation_is_limited_from_two_delegated_memberships() {
+        let mut m = Memberships::default();
+        let mut a = membership("a", "A", RemoteRole::Worker);
+        a.delegated = true;
+        m.remote.push(a.clone());
+        assert!(!m.delegation_limited());
+        a.network_id = NetworkId::new("b");
+        m.remote.push(a);
+        assert!(m.delegation_limited());
+    }
+
+    #[test]
+    fn labels_disambiguate_colliding_names() {
+        let mut m = Memberships::default();
+        m.remote.push(membership("aaaa1111", "Lab", RemoteRole::Visitor));
+        m.remote.push(membership("bbbb2222", "lab", RemoteRole::Visitor));
+        m.remote.push(membership("cccc3333", "Home", RemoteRole::Visitor));
+        m.remote.push(membership("dddd4444", "Solo", RemoteRole::Visitor));
+        assert_eq!(m.label("Mine", &NetworkId::new("aaaa1111")).unwrap(), "Lab (aaaa)");
+        assert_eq!(m.label("home", &NetworkId::new("cccc3333")).unwrap(), "Home (cccc)");
+        assert_eq!(m.label("Mine", &NetworkId::new("dddd4444")).unwrap(), "Solo");
+        assert!(m.find_by_label("Lab").is_err());
+        assert_eq!(m.find_by_label("bbbb").unwrap().unwrap().display_name, "lab");
+        assert_eq!(m.find_by_label("solo").unwrap().unwrap().display_name, "Solo");
+        assert!(m.find_by_label("nowhere").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_membership_dir_never_escapes_the_root() {
+        let dir = membership_dir_in(std::path::Path::new("/r"), &NetworkId::new("../x/y"));
+        assert_eq!(dir, std::path::Path::new("/r/networks/___x_y"));
+    }
+}

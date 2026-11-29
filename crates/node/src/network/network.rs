@@ -6436,6 +6436,7 @@ mod tests {
             no_iroh: false,
             validator: false,
             admin_delegated: false,
+            memberships: Default::default(),
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,

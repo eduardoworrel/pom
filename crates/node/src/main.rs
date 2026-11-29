@@ -153,6 +153,7 @@ mod local_discovery_tests;
 mod macos_status;
 mod mcp;
 mod membership;
+mod memberships;
 #[path = "backend/messages.rs"]
 mod messages;
 #[path = "backend/metering.rs"]
@@ -1214,6 +1215,7 @@ fn blank_config(gateway_port: u16, p2p_port: u16) -> config::Config {
     Config {
         validator: false,
         admin_delegated: false,
+        memberships: Default::default(),
         // A new machine starts with iroh on: the hub line hides workers, but a
         // fresh network still reaches NAT-hidden visitors through relays
         // (spec 2026-11-15).
