@@ -39,7 +39,7 @@ import { PluginChips, PluginMentionList, mentionQuery, withoutMention } from "..
 import { Confirm } from "../components/Confirm";
 import { useChatMcp } from "../lib/chatMcp";
 import { CLOSE_TOOL, OPEN_TOOL, openAiTools, type McpTool, type PluginEvent } from "../lib/mcpClient";
-import type { ChatToolRun, ToolRoundResult } from "../lib/chatStore";
+import { applyPluginOps, type ChatToolRun, type PluginOps, type ToolRoundResult } from "../lib/chatStore";
 import { AgentChat } from "../components/chat/AgentChat";
 import { AgentPicker } from "../components/chat/AgentPicker";
 import { chatAgentKey } from "../lib/types";
@@ -936,6 +936,7 @@ function ChatScreen() {
     lastStreamResult,
     startStream,
     stopStream,
+    applyStreamPluginOps,
   } = useChatSessionController();
   const connection = useConnection();
   // Plugin tools through MCP: the conversation's `@` picks, events as cards.
@@ -1113,7 +1114,7 @@ function ChatScreen() {
   function pickPlugin(code: string) {
     setDraft(withoutMention(draft));
     const open = session.openPlugins ?? [];
-    if (!open.includes(code)) setOpenPlugins([...open, code]);
+    if (!open.includes(code)) changeOpenPlugins({ open: [code] });
     composer.current?.focus();
   }
 
@@ -1121,8 +1122,10 @@ function ChatScreen() {
     return new Promise((resolve) => setToolConfirm({ tool, args, resolve }));
   }
 
-  function setOpenPlugins(codes: string[]) {
-    const updated: ChatSession = { ...session, openPlugins: codes };
+  /** A chip picked or removed: through the stream when one is writing this conversation. */
+  function changeOpenPlugins(ops: PluginOps) {
+    if (applyStreamPluginOps(session.id, ops)) return;
+    const updated = applyPluginOps(session, ops);
     setSession(updated);
     if (updated.messages.length > 0) upsert(updated);
   }
@@ -1134,6 +1137,7 @@ function ChatScreen() {
     holder: { byName: Map<string, McpTool> },
     imageTools: unknown[],
     runs: ChatToolRun[],
+    streamSessionId: string,
   ): Promise<ToolRoundResult> {
     const client = mcp.client;
     const ids = calls.map((_, index) => `call_${runs.length + index}`);
@@ -1143,7 +1147,7 @@ function ChatScreen() {
       tool_calls: calls.map((call, index) => ({ id: ids[index], type: "function", function: { name: call.name, arguments: call.arguments || "{}" } })),
     }];
     let changed = false;
-    let openPlugins = sessionRef.current.openPlugins ?? [];
+    const ops: Required<PluginOps> = { open: [], close: [] };
     for (const [index, call] of calls.entries()) {
       const tool = holder.byName.get(call.name);
       let result: string;
@@ -1178,10 +1182,12 @@ function ChatScreen() {
           if (typeof code === "string" && code) {
             if (tool.name === OPEN_TOOL) {
               mcp.markOpened(code);
-              if (!openPlugins.includes(code)) openPlugins = [...openPlugins, code];
+              ops.open.push(code);
+              ops.close = ops.close.filter((item) => item !== code);
             } else {
               mcp.markClosed(code);
-              openPlugins = openPlugins.filter((item) => item !== code);
+              ops.close.push(code);
+              ops.open = ops.open.filter((item) => item !== code);
             }
           }
         }
@@ -1193,9 +1199,9 @@ function ChatScreen() {
     if (changed && client) {
       const next = openAiTools(await client.listTools());
       holder.byName = next.byName;
-      // sessionRef follows at once, so the plugin's events are taken during the stream.
-      sessionRef.current = { ...sessionRef.current, openPlugins };
-      return { messages, tools: [...imageTools, ...next.tools], sessionPatch: { openPlugins } };
+      // Shown conversation is the streaming one: follow at once, so the plugin's events are taken during the stream.
+      if (sessionRef.current.id === streamSessionId) sessionRef.current = applyPluginOps(sessionRef.current, ops);
+      return { messages, tools: [...imageTools, ...next.tools], pluginOps: ops };
     }
     return { messages };
   }
@@ -1757,7 +1763,7 @@ function ChatScreen() {
               const pluginCalls = calls.filter((call) => holder.byName.has(call.name));
               const otherCalls = calls.filter((call) => !holder.byName.has(call.name));
               if (otherCalls.length > 0 && imageTools.length > 0 && imageWorkflow) await runImageTool(otherCalls, patch, imageWorkflow, sentAttachments);
-              if (pluginCalls.length > 0) return runMcpTools(pluginCalls, patch, holder, imageTools, toolRuns);
+              if (pluginCalls.length > 0) return runMcpTools(pluginCalls, patch, holder, imageTools, toolRuns, live.id);
             },
           }
         : {}),
@@ -1913,7 +1919,7 @@ function ChatScreen() {
             )}
             <PluginChips
               codes={session.openPlugins ?? []}
-              onRemove={(code) => setOpenPlugins((session.openPlugins ?? []).filter((item) => item !== code))}
+              onRemove={(code) => changeOpenPlugins({ close: [code] })}
             />
             <Confirm
               open={toolConfirm !== null}

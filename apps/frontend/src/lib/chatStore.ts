@@ -111,8 +111,21 @@ export interface ToolRoundResult {
   messages: unknown[];
   /** The tools of the next round, when a call changed them (a plugin was opened). */
   tools?: unknown[];
-  /** Session fields the round changed (`openPlugins` after the model opened a plugin). */
-  sessionPatch?: Partial<ChatSession>;
+  /** Plugins the round opened or closed, applied to the streaming session's own `openPlugins`. */
+  pluginOps?: PluginOps;
+}
+
+/** An edit of `openPlugins`, relative to whichever session it lands on. */
+export interface PluginOps {
+  open?: string[];
+  close?: string[];
+}
+
+export function applyPluginOps(session: ChatSession, ops: PluginOps): ChatSession {
+  const closed = new Set(ops.close ?? []);
+  const next = (session.openPlugins ?? []).filter((code) => !closed.has(code));
+  for (const code of ops.open ?? []) if (!next.includes(code)) next.push(code);
+  return { ...session, openPlugins: next };
 }
 
 export type ChatRequestContent = string | ChatRequestPart[];
@@ -336,6 +349,12 @@ export interface ChatSessionController {
   lastStreamResult: ChatStreamResult | null;
   startStream: (options: StartChatStreamOptions) => void;
   stopStream: () => void;
+  /**
+   * Edits `openPlugins` of the session a stream is writing, through the
+   * stream's own copy (a plain `setSession` would be overwritten by it).
+   * False when no stream is live for that session.
+   */
+  applyStreamPluginOps: (sessionId: string, ops: PluginOps) => boolean;
 }
 
 const ChatSessionContext = createContext<ChatSessionController | null>(null);
@@ -353,6 +372,12 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   const beforeChange = useRef<((kind: "select" | "new" | "delete") => void) | null>(null);
   const activeSessionId = useRef(session.id);
   const streamAbort = useRef<AbortController | null>(null);
+  const streamOps = useRef<{ sessionId: string; apply: (ops: PluginOps) => void } | null>(null);
+  const applyStreamPluginOps = useCallback((sessionId: string, ops: PluginOps) => {
+    if (streamOps.current?.sessionId !== sessionId) return false;
+    streamOps.current.apply(ops);
+    return true;
+  }, []);
   const deletedStreamSessions = useRef(new Set<string>());
   const [streamingSessionId, setStreamingSessionId] = useState<string | null>(null);
   const [lastStreamResult, setLastStreamResult] = useState<ChatStreamResult | null>(null);
@@ -428,6 +453,15 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
         if (immediate) scheduler.flush();
       };
 
+      // The stream owns the session copy: an edit made under it goes through here.
+      const applyOps = (ops: PluginOps) => {
+        live = applyPluginOps(live, ops);
+        if (streamAbort.current !== controller) return;
+        scheduler.schedule();
+        scheduler.flush();
+      };
+      const ownOps = { sessionId: options.session.id, apply: applyOps };
+      streamOps.current = ownOps;
       try {
         // Plugin tools answer and the model writes again on the same reply:
         // each round sends the turns plus the calls and results so far.
@@ -551,12 +585,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           if (next && next.messages.length > 0 && !controller.signal.aborted) {
             extraMessages = [...extraMessages, ...next.messages];
             if (next.tools) roundTools = next.tools;
-            // The stream owns the session copy: a change made under it goes through here.
-            if (next.sessionPatch) {
-              live = { ...live, ...next.sessionPatch };
-              scheduler.schedule();
-              scheduler.flush();
-            }
+            if (next.pluginOps) applyOps(next.pluginOps);
             if (streamed.content) prefix = `${prefix}${streamed.content}\n\n`;
             continue;
           }
@@ -582,6 +611,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           if (!deletedStreamSessions.current.delete(live.id)) upsert(live);
           streamAbort.current = null;
           setStreamingSessionId(null);
+          if (streamOps.current === ownOps) streamOps.current = null;
         } else {
           scheduler.cancel();
         }
@@ -602,6 +632,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     lastStreamResult,
     startStream,
     stopStream,
+    applyStreamPluginOps,
   }), [
     sessions,
     upsert,
@@ -614,6 +645,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     lastStreamResult,
     startStream,
     stopStream,
+    applyStreamPluginOps,
   ]);
 
   return createElement(ChatSessionContext.Provider, { value }, children);

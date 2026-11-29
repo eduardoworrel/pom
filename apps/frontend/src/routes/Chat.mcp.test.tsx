@@ -30,6 +30,8 @@ const fake = vi.hoisted(() => ({
   open: new Set<string>(),
   calls: [] as Array<{ name: string; args: unknown }>,
   eventListener: null as null | ((event: PluginEvent) => void),
+  /** When set, `pom.open_plugin` waits for it. */
+  gate: null as null | Promise<void>,
 }));
 
 vi.mock("../lib/mcpClient", async (importOriginal) => {
@@ -44,7 +46,10 @@ vi.mock("../lib/mcpClient", async (importOriginal) => {
       return new FakeClient();
     }
     async plugins() {
-      return [{ code: "harness", summary: "Coding agents", tools: 2, open: fake.open.has("harness") }];
+      return [
+        { code: "harness", summary: "Coding agents", tools: 2, open: fake.open.has("harness") },
+        { code: "notes", summary: "Notes", tools: 1, open: fake.open.has("notes") },
+      ];
     }
     async listTools(): Promise<McpTool[]> {
       return fake.open.has("harness")
@@ -63,6 +68,7 @@ vi.mock("../lib/mcpClient", async (importOriginal) => {
     }
     async call(name: string, args: unknown) {
       fake.calls.push({ name, args });
+      if (name === "pom.open_plugin" && fake.gate) await fake.gate;
       const code = (args as { code?: string }).code;
       if (name === "pom.open_plugin" && code) fake.open.add(code);
       if (name === "pom.close_plugin" && code) fake.open.delete(code);
@@ -196,6 +202,7 @@ afterEach(() => {
   fake.open.clear();
   fake.calls = [];
   fake.eventListener = null;
+  fake.gate = null;
 });
 
 describe("Chat with plugin tools", () => {
@@ -279,5 +286,45 @@ describe("Chat with plugin tools", () => {
     await screen.findByText("pronto");
     expect(screen.queryByRole("button", { name: "Remover harness desta conversa" })).toBeNull();
     expect(fake.open.has("harness")).toBe(false);
+  });
+
+  it("switching conversation during a round that opens a plugin leaves the other conversation's plugins alone", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await waitFor(() => expect(fake.eventListener).not.toBeNull());
+    let release!: () => void;
+    fake.gate = new Promise<void>((resolve) => (release = resolve));
+    stream.toolCalls.push({ name: "pom__open_plugin", arguments: "{\"code\":\"harness\"}" });
+    await sendText("abre o harness");
+    await waitFor(() => expect(fake.calls.some((call) => call.name === "pom.open_plugin")).toBe(true));
+    fireEvent.click(screen.getAllByRole("button", { name: /conversa nova/i })[0]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "@no" } });
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /@notes/ }));
+    expect(await screen.findByRole("button", { name: "Remover notes desta conversa" })).toBeTruthy();
+    act(() => release());
+    const key = () => Object.keys(window.localStorage).find((name) => name.endsWith("chat.sessions"))!;
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(key()) ?? "[]") as Array<{ openPlugins?: string[]; messages: Array<{ content: string }> }>;
+      const streamed = saved.find((entry) => entry.messages.some((message) => message.content === "pronto"));
+      expect(streamed?.openPlugins).toEqual(["harness"]);
+    });
+    expect(screen.getByRole("button", { name: "Remover notes desta conversa" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remover harness desta conversa" })).toBeNull();
+  });
+
+  it("a chip removed while the answer streams stays removed", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    let release!: () => void;
+    fake.gate = new Promise<void>((resolve) => (release = resolve));
+    stream.toolCalls.push({ name: "pom__open_plugin", arguments: "{\"code\":\"notes\"}" });
+    await sendText("abre notes");
+    await waitFor(() => expect(fake.calls.some((call) => call.name === "pom.open_plugin")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Remover harness desta conversa" }));
+    act(() => release());
+    await screen.findByText("pronto");
+    expect(screen.queryByRole("button", { name: "Remover harness desta conversa" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remover notes desta conversa" })).toBeTruthy();
   });
 });
