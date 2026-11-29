@@ -2057,7 +2057,50 @@ impl Network {
         socket: UdpSocket,
         init: NetworkInit,
     ) -> Self {
-        let socket = Arc::new(socket);
+        Self::from_shared_socket(node_id, pubkey, bind_addr, broadcast_addr, Arc::new(socket), init)
+    }
+
+    /// A remote membership's context (spec 2026-11-28, plan task 2.4): the
+    /// same machine - key, ports, UDP socket - with a peers table, an
+    /// admission and a profile of its own. The own network's receive loop
+    /// hands it the messages of its network (`registry::context_for_message`);
+    /// it runs the rest of the loops with [`Network::start_attached`]. The
+    /// caller sets its admission (`with_admission`) and identity.
+    pub(crate) fn attach(&self) -> Self {
+        let mut attached = Self::from_shared_socket(
+            self.node_id.clone(),
+            self.pubkey.clone(),
+            self.bind_addr,
+            self.broadcast_addr,
+            self.socket.clone(),
+            NetworkInit {
+                bootstrap_nodes: Vec::new(),
+                inference_port: self.inference_port,
+                inference_quic_port: self.inference_quic_port,
+                gateway_port: self.gateway_port,
+                gateway_quic_port: self.gateway_quic_port,
+            },
+        );
+        attached.endpoint_id = self.endpoint_id.clone();
+        attached.set_tls(self.tls_enabled());
+        attached.set_direct_only(self.direct_only.load(Ordering::Relaxed));
+        if let Ok(name) = self.hostname.read() {
+            attached.hostname = std::sync::RwLock::new(name.clone());
+        }
+        if let Some(key) = self.announce_key.read().ok().and_then(|key| key.clone()) {
+            attached.set_announce_key(key);
+        }
+        attached
+    }
+
+    fn from_shared_socket(
+        node_id: String,
+        pubkey: String,
+        bind_addr: SocketAddr,
+        broadcast_addr: SocketAddr,
+        socket: Arc<UdpSocket>,
+        init: NetworkInit,
+    ) -> Self {
         let local_discovery =
             crate::local_discovery::LocalDiscoveryRuntime::new(socket.clone(), broadcast_addr);
         Self {
@@ -2763,7 +2806,7 @@ impl Network {
     /// announced fewer capabilities, with empty `role`/`hostname` and only when
     /// there was an assignment, so a peer that arrived over the internet through a
     /// different node saw something different from what the LAN saw.
-    fn self_announce(&self, assignment: Option<&LayerAssignment>) -> P2PMessage {
+    pub(crate) fn self_announce(&self, assignment: Option<&LayerAssignment>) -> P2PMessage {
         let mut announce = self.unsigned_announce(assignment);
         let key = self.announce_key.read().ok().and_then(|key| key.clone());
         if let Some(key) = key {
@@ -3767,6 +3810,23 @@ impl Network {
         tokio::spawn(async move {
             net_recv.receive_loop(assignment_recv).await;
         });
+        self.start_loops(assignment).await
+    }
+
+    /// Starts a remote membership's context ([`Network::attach`]): every loop
+    /// of [`Network::start`] but the receive loop, which belongs to the own
+    /// network and hands this context the messages of its network.
+    pub(crate) async fn start_attached(
+        self: Arc<Self>,
+        assignment: Arc<RwLock<Option<LayerAssignment>>>,
+    ) -> Result<()> {
+        self.start_loops(assignment).await
+    }
+
+    async fn start_loops(
+        self: Arc<Self>,
+        assignment: Arc<RwLock<Option<LayerAssignment>>>,
+    ) -> Result<()> {
 
         // Gossip / heartbeat loop
         let net_gossip = self.clone();
@@ -3913,7 +3973,14 @@ impl Network {
                             continue;
                         };
                         let context = message_context(&msg);
-                        let net = Arc::clone(self);
+                        // The message belongs to the own network or to one of
+                        // the remote memberships sharing this socket.
+                        let net = match crate::registry::get() {
+                            Some(registry) if Arc::ptr_eq(registry.own(), self) => {
+                                registry.context_for_message(&msg, src).await
+                            }
+                            _ => Arc::clone(self),
+                        };
                         let assignment = assignment.clone();
                         let panic_log = panic_log.clone();
                         tokio::spawn(async move {

@@ -169,6 +169,16 @@ dedicated or member, with iroh's hole punching), are in
   A malformed value names no network of ours. On such a call
   `auth::internal_token_for_call` wants that membership's connection key,
   never the own one.
+  Remote contexts share the machine: `Network::attach` builds one on the own
+  network's key, ports and UDP socket with its own peers table, admission and
+  profile, and `start_attached` runs every loop but the receive loop. The own
+  network's receive loop and `discovery::handle_announce` (gossip and direct
+  announces) hand each message to `registry::context_for_message`: an
+  announce goes by the `cluster_id` it claims, a peer request or heartbeat to
+  the context that knows the sender, a peer list to the one that knows its
+  address, everything else to the own network. `main.rs`'s gossip ticker also
+  publishes each remote context's announce. Still own-only: the tunnel, lobby,
+  Chat, logs and audit protocols on the endpoint (plan 2.4 remainder, 4.5).
 - `identity.rs` - the node's **only** Ed25519 key and the `node_id` (SHA256 of
   the pubkey). It lives in `<project_root>/.pom-node.key` (or `$POM_NODE_KEY`).
   The endpoint id (`secret_key`, the hex of the pubkey), the trust chain's

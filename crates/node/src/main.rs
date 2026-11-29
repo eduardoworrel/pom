@@ -1782,6 +1782,19 @@ async fn start_p2p_stack(args: P2pStackArgs) -> Result<P2pStack> {
                 if let Some(data) = data {
                     let _ = tx.send(data).await;
                 }
+                // Each remote membership announces itself on the same endpoint,
+                // claiming its own network's cluster (spec 2026-11-28).
+                if let Some(registry) = crate::registry::get() {
+                    for id in registry.remote_ids() {
+                        let Some(remote) = registry.get(&id) else { continue };
+                        if remote.is_detached() {
+                            continue;
+                        }
+                        if let Some(data) = remote.gossip_announce_bytes(None) {
+                            let _ = tx.send(data).await;
+                        }
+                    }
+                }
             }
         });
     }

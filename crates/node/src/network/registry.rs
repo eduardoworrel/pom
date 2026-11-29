@@ -69,6 +69,61 @@ impl NetworkRegistry {
         }
     }
 
+    /// The context a UDP message belongs to. The own network's receive loop
+    /// reads the shared socket and asks this for every message:
+    ///
+    /// - an announce goes to the remote membership whose trust anchors the
+    ///   `cluster_id` it claims; admission then checks it as always;
+    /// - a peer request or a heartbeat goes to the context that knows the
+    ///   sender, so no remote network answers a stranger with its peers;
+    /// - a peer list goes to the context that knows the address it came from;
+    /// - anything else (first-access LAN bootstrap) and every message no
+    ///   remote context claims belongs to the own network.
+    pub(crate) async fn context_for_message(
+        &self,
+        message: &crate::network::P2PMessage,
+        src: std::net::SocketAddr,
+    ) -> Arc<Network> {
+        use crate::network::P2PMessage;
+        let remote: Vec<Arc<Network>> =
+            self.remote.read().expect("registry lock").values().cloned().collect();
+        if remote.is_empty() {
+            return self.own.clone();
+        }
+        match message {
+            P2PMessage::Announce { cluster_id: Some(cluster), .. } => {
+                if self.own.cluster_id().as_deref() == Some(cluster.as_str()) {
+                    return self.own.clone();
+                }
+                for network in remote {
+                    if network.cluster_id().as_deref() == Some(cluster.as_str()) {
+                        return network;
+                    }
+                }
+            }
+            P2PMessage::PeerRequest { from: node } | P2PMessage::Heartbeat { node_id: node, .. } => {
+                if self.own.peers.read().await.contains_key(node) {
+                    return self.own.clone();
+                }
+                for network in remote {
+                    if network.peers.read().await.contains_key(node) {
+                        return network;
+                    }
+                }
+            }
+            P2PMessage::PeerList { .. } => {
+                let from = src.to_string();
+                for network in remote {
+                    if network.peers.read().await.values().any(|peer| peer.addr == from) {
+                        return network;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.own.clone()
+    }
+
     /// The same, read from a request's extensions.
     pub(crate) fn for_extensions(&self, extensions: &axum::http::Extensions) -> Option<Arc<Network>> {
         self.for_call(extensions.get::<CallNetwork>())
@@ -180,6 +235,71 @@ mod tests {
         assert!(registry.remove(&b_id).is_some());
         assert!(registry.for_call(Some(&named)).is_none());
         assert!(registry.remote_ids().is_empty());
+    }
+
+    fn trust(cluster: &str, seed: u8) -> Arc<crate::admin_trust::AdminTrust> {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+        let principal =
+            crate::admin_trust::AuthorityPrincipal::from_signing_key(format!("p{seed}"), format!("e{seed}"), &key);
+        Arc::new(crate::admin_trust::AdminTrust::bootstrap_primary_in_memory(cluster, principal, &key).unwrap())
+    }
+
+    fn auth() -> crate::auth::AuthState {
+        Arc::new(tokio::sync::RwLock::new(
+            serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap(),
+        ))
+    }
+
+    async fn announce(cluster: Option<&str>) -> crate::network::P2PMessage {
+        let sender = Network::testkit("n".into(), "n-pk".into(), vec![], None, None).await.unwrap();
+        let mut message = sender.self_announce(None);
+        if let crate::network::P2PMessage::Announce { cluster_id, .. } = &mut message {
+            *cluster_id = cluster.map(str::to_string);
+        }
+        message
+    }
+
+    #[tokio::test]
+    async fn udp_messages_reach_the_context_of_their_network() {
+        let own = Arc::new(
+            Network::testkit("me".into(), "me-pk".into(), vec![], None, None)
+                .await
+                .unwrap()
+                .with_admission(auth(), trust("own-net", 1)),
+        );
+        let b = Arc::new(own.attach().with_admission(auth(), trust("b-net", 2)));
+        let registry = NetworkRegistry::new(own.clone());
+        let src: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
+        // With no remote membership everything is the own network's.
+        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("b-net")).await, src).await, &own));
+        registry.insert(NetworkId::new("b"), b.clone());
+
+        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("b-net")).await, src).await, &b));
+        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("own-net")).await, src).await, &own));
+        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("other")).await, src).await, &own));
+        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(None).await, src).await, &own));
+
+        // A stranger's peer request is the own network's to answer (or not).
+        let request = crate::network::P2PMessage::PeerRequest { from: "stranger".into() };
+        assert!(Arc::ptr_eq(&registry.context_for_message(&request, src).await, &own));
+    }
+
+    #[tokio::test]
+    async fn an_attached_context_shares_the_machine_but_not_the_peers() {
+        let own = Arc::new(Network::testkit("me".into(), "me-pk".into(), vec![], None, None).await.unwrap());
+        let b = own.attach();
+        assert_eq!(b.node_id, own.node_id);
+        assert_eq!(b.bind_addr, own.bind_addr);
+        assert!(!Arc::ptr_eq(&b.peers, &own.peers));
+        // It signs its announces with the same node key.
+        let key = Arc::new(ed25519_dalek::SigningKey::from_bytes(&[3; 32]));
+        own.set_announce_key(key);
+        let signed = own.attach();
+        if let crate::network::P2PMessage::Announce { signature, .. } = signed.self_announce(None) {
+            assert!(signature.is_some());
+        } else {
+            panic!("not an announce");
+        }
     }
 
     #[tokio::test]

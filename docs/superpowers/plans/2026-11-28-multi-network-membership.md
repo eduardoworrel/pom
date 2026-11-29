@@ -91,12 +91,19 @@ in `docs/subsystems/build-and-run.md`).
   network header, and `infer_server/session_networks.rs` binds each session
   to it at prefill.
 
-- [ ] **2.4 Many `Network` instances on one endpoint.** `Network::new`
+- [~] **2.4 Many `Network` instances on one endpoint.** `Network::new`
   (`main.rs:1634`) builds the own network; a new
   `Network::attach(endpoint, membership)` builds a remote context sharing the
   UDP socket and iroh endpoint. Announces carry `network_id`; `admit_peer`
   drops announces for another network; LAN broadcast is per network. Tests
   with `Network::testkit`: two networks on loopback, no cross admission.
+  Done: `Network::attach` / `start_attached` (shared socket and key, own
+  peers and admission), UDP and gossip announces routed by `cluster_id`
+  (`registry::context_for_message`), remote contexts announcing on gossip.
+  Left: the endpoint's other protocols (tunnel accept via `live_node_of`,
+  lobby, Chat, logs, audit) still answer for the own network only; a
+  loopback test with two live receive loops needs the registry to stop being
+  a process global.
 
 - [ ] **2.5 Relay policy per connection** (spec section 6). The endpoint's
   relay map is the union allowed by all memberships

@@ -1316,12 +1316,6 @@ async fn apply_policy(
 
 /// An `Announce` that came over gossip.
 async fn handle_announce(ctx: &Ctx, sealed: &[u8]) {
-    let network = &ctx.network;
-    // Off the network (discovery off, or taken off by its operator): nothing
-    // a peer says is heard, and nobody is dialed because of it.
-    if network.is_detached() {
-        return;
-    }
     // The author is the endpoint the announce declares; its signature has to
     // verify before anything in it is believed.
     const SIGNATURE_LEN: usize = 64;
@@ -1331,6 +1325,21 @@ async fn handle_announce(ctx: &Ctx, sealed: &[u8]) {
     let Ok(message) = serde_json::from_slice::<P2PMessage>(payload) else {
         return;
     };
+    // The announce belongs to the own network or to a remote membership
+    // sharing this endpoint, by the cluster it claims (`registry`).
+    let routed = match crate::registry::get() {
+        Some(registry) if Arc::ptr_eq(registry.own(), &ctx.network) => {
+            let unspecified = std::net::SocketAddr::from(([0, 0, 0, 0], 0));
+            registry.context_for_message(&message, unspecified).await
+        }
+        _ => ctx.network.clone(),
+    };
+    let network = &routed;
+    // Off the network (discovery off, or taken off by its operator): nothing
+    // a peer says is heard, and nobody is dialed because of it.
+    if network.is_detached() {
+        return;
+    }
     let P2PMessage::Announce {
         node_id,
         deploy_id,
