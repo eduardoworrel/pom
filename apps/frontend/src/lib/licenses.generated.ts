@@ -3601,6 +3601,27 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "jiff",
+    "version": "1.0.3",
+    "license": "Unlicense OR MIT",
+    "repository": "https://github.com/BurntSushi/jiff",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "jiff-core",
+    "version": "1.0.2",
+    "license": "Unlicense OR MIT",
+    "repository": "https://github.com/BurntSushi/jiff",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "jiff-static",
+    "version": "1.0.3",
+    "license": "Unlicense OR MIT",
+    "repository": "https://github.com/BurntSushi/jiff",
+    "ecosystem": "rust"
+  },
+  {
     "name": "jni",
     "version": "0.21.1",
     "license": "MIT/Apache-2.0",
@@ -4392,6 +4413,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "pastey",
+    "version": "0.2.3",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/as1100k/pastey",
+    "ecosystem": "rust"
+  },
+  {
     "name": "pem",
     "version": "3.0.6",
     "license": "MIT",
@@ -4550,6 +4578,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "1.13.1",
     "license": "Apache-2.0 OR MIT",
     "repository": "https://github.com/taiki-e/portable-atomic",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "portable-atomic-util",
+    "version": "0.2.8",
+    "license": "Apache-2.0 OR MIT",
+    "repository": "https://github.com/taiki-e/portable-atomic-util",
     "ecosystem": "rust"
   },
   {
@@ -4715,14 +4750,14 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "rand",
-    "version": "0.9.4",
+    "version": "0.10.3",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/rust-random/rand",
     "ecosystem": "rust"
   },
   {
     "name": "rand",
-    "version": "0.10.3",
+    "version": "0.9.4",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/rust-random/rand",
     "ecosystem": "rust"
@@ -4805,6 +4840,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "ref-cast",
+    "version": "1.0.27",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/dtolnay/ref-cast",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "ref-cast-impl",
+    "version": "1.0.27",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/dtolnay/ref-cast",
+    "ecosystem": "rust"
+  },
+  {
     "name": "regex",
     "version": "1.12.3",
     "license": "MIT OR Apache-2.0",
@@ -4858,6 +4907,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "0.17.14",
     "license": "Apache-2.0 AND ISC",
     "repository": "https://github.com/briansmith/ring",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "rmcp",
+    "version": "3.12.0",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/modelcontextprotocol/rust-sdk",
     "ecosystem": "rust"
   },
   {
@@ -4987,6 +5043,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "schemars",
+    "version": "1.2.3",
+    "license": "MIT",
+    "repository": "https://github.com/GREsau/schemars",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "schemars_derive",
+    "version": "1.2.3",
+    "license": "MIT",
+    "repository": "https://github.com/GREsau/schemars",
+    "ecosystem": "rust"
+  },
+  {
     "name": "scoped-tls",
     "version": "1.0.1",
     "license": "MIT/Apache-2.0",
@@ -5087,6 +5157,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   {
     "name": "serde_derive",
     "version": "1.0.228",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/serde-rs/serde",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "serde_derive_internals",
+    "version": "0.30.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/serde-rs/serde",
     "ecosystem": "rust"
@@ -5320,6 +5397,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "0.7.3",
     "license": "Apache-2.0 OR MIT",
     "repository": "https://github.com/RustCrypto/formats/tree/master/spki",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "sse-stream",
+    "version": "0.2.6",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/4t145/sse-stream",
     "ecosystem": "rust"
   },
   {
@@ -5771,10 +5855,24 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "unicode-general-category",
+    "version": "1.1.0",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/yeslogic/unicode-general-category",
+    "ecosystem": "rust"
+  },
+  {
     "name": "unicode-ident",
     "version": "1.0.24",
     "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
     "repository": "https://github.com/dtolnay/unicode-ident",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "unicode-normalization",
+    "version": "0.1.26",
+    "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "repository": "https://github.com/unicode-rs/unicode-normalization",
     "ecosystem": "rust"
   },
   {
@@ -5947,14 +6045,14 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "wasm-streams",
-    "version": "0.4.2",
+    "version": "0.5.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/MattiasBuelens/wasm-streams",
     "ecosystem": "rust"
   },
   {
     "name": "wasm-streams",
-    "version": "0.5.0",
+    "version": "0.4.2",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/MattiasBuelens/wasm-streams",
     "ecosystem": "rust"

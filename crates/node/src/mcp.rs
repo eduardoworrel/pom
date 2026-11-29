@@ -1,0 +1,706 @@
+//! The node's MCP server at `/mcp`: installed plugins' tools (see
+//! `plugin_tools`) over MCP streamable HTTP, served by the official Rust SDK
+//! (`rmcp`). A node-minted API key opens it, as `/v1`.
+//!
+//! The context rule: a new session sees only the built-in tools
+//! (`pom.plugins`, `pom.open_plugin`, `pom.close_plugin`). Opening a plugin
+//! (the tool, `?plugins=a,b` on the `initialize` request, or calling one of its
+//! tools) adds its tools to that session and sends
+//! `notifications/tools/list_changed`. Sessions expire after 30 minutes idle.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
+
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, InitializeRequestParams,
+    InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerConfig,
+};
+// SEP-2577 deprecates MCP logging; `notifications/message` is still how the
+// protocol versions this server offers carry a plugin's events.
+#[allow(deprecated)]
+use rmcp::model::{LoggingLevel, LoggingMessageNotificationParam};
+use rmcp::service::RequestContext;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::{ErrorData, Peer, RoleServer, ServerHandler};
+use serde_json::{json, Value};
+
+use crate::gateway::GatewayState;
+use crate::plugin_tools::{self, ToolError};
+
+pub(crate) const MCP_PATH: &str = "/mcp";
+const PLUGINS_TOOL: &str = "pom.plugins";
+const OPEN_TOOL: &str = "pom.open_plugin";
+const CLOSE_TOOL: &str = "pom.close_plugin";
+/// A session nobody used for this long is closed.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+type Service = StreamableHttpService<PomMcp, LocalSessionManager>;
+
+/// The open MCP sessions of this node, shared through `GatewayState`.
+#[derive(Default)]
+pub(crate) struct McpSessions {
+    sessions: Mutex<Vec<Weak<Session>>>,
+    service: OnceLock<Service>,
+    watching: OnceLock<()>,
+}
+
+/// One session's state: the plugins it opened and its peer, for notifications.
+#[derive(Default)]
+struct Session {
+    open: Mutex<BTreeSet<String>>,
+    peer: Mutex<Option<Peer<RoleServer>>>,
+    state: OnceLock<GatewayState>,
+}
+
+impl Session {
+    fn is_open(&self, code: &str) -> bool {
+        self.open.lock().expect("mcp open set").contains(code)
+    }
+
+    /// Sends `notifications/tools/list_changed` without waiting: a send that
+    /// fails (the client left) is dropped.
+    fn list_changed(&self) {
+        if let Some(peer) = self.peer.lock().expect("mcp peer").clone() {
+            tokio::spawn(async move {
+                let _ = peer.notify_tool_list_changed().await;
+            });
+        }
+    }
+}
+
+impl McpSessions {
+    fn live(&self) -> Vec<Arc<Session>> {
+        let mut sessions = self.sessions.lock().expect("mcp sessions");
+        sessions.retain(|session| session.strong_count() > 0);
+        sessions.iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// Sends a plugin's event to every session that has the plugin open, as an
+    /// MCP `notifications/message` (`logger` = the plugin code, `data` =
+    /// `{type, payload}`). A send that fails or lags is dropped.
+    // Used by the plugin event bridge (Task 4 of the plugin tools plan).
+    #[allow(deprecated, dead_code)]
+    pub(crate) fn publish(&self, plugin: &str, kind: &str, payload: Value) {
+        for session in self.live() {
+            if !session.is_open(plugin) {
+                continue;
+            }
+            let Some(peer) = session.peer.lock().expect("mcp peer").clone() else {
+                continue;
+            };
+            let message = LoggingMessageNotificationParam::new(
+                LoggingLevel::Info,
+                json!({ "type": kind, "payload": payload.clone() }),
+            )
+            .with_logger(plugin);
+            tokio::spawn(async move {
+                #[allow(deprecated)]
+                let _ = peer.notify_logging_message(message).await;
+            });
+        }
+    }
+
+    /// rmcp's streamable HTTP service, built once; each new session gets its
+    /// own `PomMcp`.
+    fn service(self: &Arc<Self>) -> &Service {
+        self.service.get_or_init(|| {
+            let sessions = Arc::downgrade(self);
+            let mut manager = LocalSessionManager::default();
+            manager.session_config.keep_alive = Some(IDLE_TIMEOUT);
+            let mut config = StreamableHttpServerConfig::default();
+            // The route sits behind the API key and is reached by any address
+            // the node is known by, not only loopback.
+            config = config.disable_allowed_hosts();
+            StreamableHttpService::new(
+                move || {
+                    Ok(PomMcp {
+                        sessions: sessions.clone(),
+                        session: Arc::new(Session::default()),
+                    })
+                },
+                Arc::new(manager),
+                config,
+            )
+        })
+    }
+
+    /// Starts, once, the task that tells sessions with open plugins that the
+    /// plugins' tools changed.
+    fn watch(self: &Arc<Self>, state: &GatewayState) {
+        if self.watching.set(()).is_err() {
+            return;
+        }
+        let sessions = Arc::downgrade(self);
+        let mut changed = state.plugins.tools_changed();
+        tokio::spawn(async move {
+            loop {
+                match changed.recv().await {
+                    Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+                let Some(sessions) = sessions.upgrade() else { break };
+                for session in sessions.live() {
+                    if !session.open.lock().expect("mcp open set").is_empty() {
+                        session.list_changed();
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// The handler of one MCP session.
+pub(crate) struct PomMcp {
+    sessions: Weak<McpSessions>,
+    session: Arc<Session>,
+}
+
+fn tool(name: &str, description: &str, input_schema: Value, destructive: bool) -> Value {
+    let mut tool = json!({
+        "name": name,
+        "description": description,
+        "inputSchema": input_schema,
+    });
+    if destructive {
+        tool["annotations"] = json!({ "destructiveHint": true });
+    }
+    tool
+}
+
+fn code_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": { "code": { "type": "string", "description": "The plugin code, from pom.plugins" } },
+        "required": ["code"],
+    })
+}
+
+fn built_in_tools() -> Vec<Value> {
+    vec![
+        tool(
+            PLUGINS_TOOL,
+            "Lists the plugins of this node that offer tools, one summary line each. Open one with pom.open_plugin to use its tools.",
+            json!({ "type": "object", "properties": {} }),
+            false,
+        ),
+        tool(
+            OPEN_TOOL,
+            "Adds a plugin's tools to this session.",
+            code_schema(),
+            false,
+        ),
+        tool(
+            CLOSE_TOOL,
+            "Removes a plugin's tools from this session.",
+            code_schema(),
+            false,
+        ),
+    ]
+}
+
+fn text_result(text: impl Into<String>, is_error: bool) -> CallToolResult {
+    serde_json::from_value(json!({
+        "content": [{ "type": "text", "text": text.into() }],
+        "isError": is_error,
+    }))
+    .expect("a text tool result")
+}
+
+fn tool_error_text(error: &ToolError) -> String {
+    match error {
+        ToolError::NotFound => "no such tool".into(),
+        ToolError::NotRunning => "the plugin is not running".into(),
+        ToolError::Timeout => "the tool did not answer in time".into(),
+        ToolError::Failed(reason) => reason.clone(),
+    }
+}
+
+impl PomMcp {
+    fn state(&self) -> Result<&GatewayState, ErrorData> {
+        self.session
+            .state
+            .get()
+            .ok_or_else(|| ErrorData::internal_error("the session has no node state", None))
+    }
+
+    /// Opens `code` when an active plugin offers tools under it. `Ok(true)`
+    /// when the session's list changed.
+    async fn open(&self, state: &GatewayState, code: &str) -> Result<bool, String> {
+        let known = plugin_tools::groups(&state.plugins)
+            .await
+            .iter()
+            .any(|group| group.code == code);
+        if !known {
+            return Err(format!("no plugin with tools is called {code}; see pom.plugins"));
+        }
+        let added = self
+            .session
+            .open
+            .lock()
+            .expect("mcp open set")
+            .insert(code.to_owned());
+        if added {
+            self.session.list_changed();
+        }
+        Ok(added)
+    }
+
+    async fn built_in(&self, state: &GatewayState, name: &str, arguments: &Value) -> CallToolResult {
+        if name == PLUGINS_TOOL {
+            let groups = plugin_tools::groups(&state.plugins).await;
+            if groups.is_empty() {
+                return text_result("No plugin of this node offers tools.", false);
+            }
+            let lines: Vec<String> = groups
+                .iter()
+                .map(|group| {
+                    let state = if self.session.is_open(&group.code) { ", open" } else { "" };
+                    format!(
+                        "{} - {} ({} tools{state})",
+                        group.code,
+                        group.summary,
+                        group.tools.len()
+                    )
+                })
+                .collect();
+            return text_result(lines.join("\n"), false);
+        }
+        let Some(code) = arguments.get("code").and_then(Value::as_str) else {
+            return text_result("code is required", true);
+        };
+        if name == OPEN_TOOL {
+            return match self.open(state, code).await {
+                Ok(_) => text_result(format!("{code} is open: its tools are listed."), false),
+                Err(reason) => text_result(reason, true),
+            };
+        }
+        let removed = self.session.open.lock().expect("mcp open set").remove(code);
+        if removed {
+            self.session.list_changed();
+        }
+        text_result(format!("{code} is closed."), false)
+    }
+}
+
+impl ServerHandler for PomMcp {
+    fn get_info(&self) -> ServerConfig {
+        let capabilities = serde_json::from_value(json!({
+            "tools": { "listChanged": true },
+            "logging": {},
+        }))
+        .expect("server capabilities");
+        ServerConfig::new(capabilities).with_server_info(rmcp::model::Implementation::new(
+            brand::slug(),
+            env!("CARGO_PKG_VERSION"),
+        ))
+    }
+
+    /// The open-plugin set lives in the session, so only the protocol versions
+    /// that have one (an `initialize` handshake) are offered.
+    fn supported_protocol_versions(&self) -> std::borrow::Cow<'static, [ProtocolVersion]> {
+        std::borrow::Cow::Owned(vec![
+            ProtocolVersion::V_2024_11_05,
+            ProtocolVersion::V_2025_03_26,
+            ProtocolVersion::V_2025_06_18,
+            ProtocolVersion::V_2025_11_25,
+        ])
+    }
+
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        context.peer.set_peer_info(request.clone());
+        let parts = context.extensions.get::<axum::http::request::Parts>();
+        let state = parts
+            .and_then(|parts| parts.extensions.get::<GatewayState>())
+            .cloned()
+            .ok_or_else(|| ErrorData::internal_error("the session has no node state", None))?;
+        let wanted: Vec<String> = parts
+            .and_then(|parts| parts.uri.query())
+            .into_iter()
+            .flat_map(|query| url::form_urlencoded::parse(query.as_bytes()))
+            .filter(|(key, _)| key == "plugins")
+            .flat_map(|(_, value)| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|code| !code.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let offered: BTreeSet<String> = plugin_tools::groups(&state.plugins)
+            .await
+            .into_iter()
+            .map(|group| group.code)
+            .collect();
+        self.session
+            .open
+            .lock()
+            .expect("mcp open set")
+            .extend(wanted.into_iter().filter(|code| offered.contains(code)));
+        *self.session.peer.lock().expect("mcp peer") = Some(context.peer.clone());
+        if let Some(sessions) = self.sessions.upgrade() {
+            sessions.watch(&state);
+            sessions
+                .sessions
+                .lock()
+                .expect("mcp sessions")
+                .push(Arc::downgrade(&self.session));
+        }
+        let _ = self.session.state.set(state);
+        self.negotiate_initialize(&request)
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let state = self.state()?;
+        let mut tools = built_in_tools();
+        for group in plugin_tools::groups(&state.plugins).await {
+            if !self.session.is_open(&group.code) {
+                continue;
+            }
+            for declared in group.tools {
+                tools.push(tool(
+                    &format!("{}.{}", group.code, declared.name),
+                    &declared.description,
+                    declared.input_schema,
+                    declared.destructive,
+                ));
+            }
+        }
+        serde_json::from_value(json!({ "tools": tools }))
+            .map_err(|error| ErrorData::internal_error(format!("tool list: {error}"), None))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let state = self.state()?.clone();
+        let name = request.name.to_string();
+        let arguments = Value::Object(request.arguments.unwrap_or_default());
+        if matches!(name.as_str(), PLUGINS_TOOL | OPEN_TOOL | CLOSE_TOOL) {
+            return Ok(self.built_in(&state, &name, &arguments).await.into());
+        }
+        // Calling a closed plugin's tool opens the plugin.
+        if let Some((code, _)) = name.split_once('.') {
+            if !self.session.is_open(code) {
+                let _ = self.open(&state, code).await;
+            }
+        }
+        let caller = plugin_tools::Caller {
+            profile: state.auth.read().await.profile.to_string(),
+            plugin: None,
+        };
+        let result = match plugin_tools::call(&state, &name, arguments, caller).await {
+            Ok(output) => serde_json::from_value(json!({
+                "content": output.content,
+                "isError": output.is_error,
+            }))
+            .unwrap_or_else(|error| {
+                text_result(format!("the plugin returned invalid content: {error}"), true)
+            }),
+            Err(error) => text_result(tool_error_text(&error), true),
+        };
+        Ok(result.into())
+    }
+}
+
+/// `POST|GET|DELETE /mcp`: the API key is checked here, then rmcp serves the
+/// request; the node state rides in the request so the session can keep it.
+async fn mcp_route(
+    _auth: crate::auth::ApiKeyAuth,
+    axum::extract::State(state): axum::extract::State<GatewayState>,
+    mut request: axum::extract::Request,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let sessions = state.mcp.clone();
+    request.extensions_mut().insert(state);
+    sessions.service().handle(request).await.into_response()
+}
+
+pub(crate) fn routes() -> axum::Router<GatewayState> {
+    axum::Router::new().route(
+        MCP_PATH,
+        axum::routing::get(mcp_route)
+            .post(mcp_route)
+            .delete(mcp_route),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::tests::{
+        plugin_tools_install, plugin_tools_manager, plugin_tools_uninstall, REAL_HOST,
+    };
+    use rmcp::model::{ClientConfig, Tool};
+    use rmcp::service::{NotificationContext, RunningService};
+    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+    use rmcp::transport::StreamableHttpClientTransport;
+    use rmcp::{ClientHandler, RoleClient, ServiceExt};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const API_KEY: &str = "pom-mcp-test-key";
+
+    /// Counts the `tools/list_changed` notifications a client got.
+    #[derive(Clone, Default)]
+    struct Recorder {
+        changed: Arc<AtomicUsize>,
+        notify: Arc<tokio::sync::Notify>,
+    }
+
+    impl ClientHandler for Recorder {
+        fn get_info(&self) -> ClientConfig {
+            ClientConfig::default()
+        }
+
+        async fn on_tool_list_changed(&self, _context: NotificationContext<RoleClient>) {
+            self.changed.fetch_add(1, Ordering::SeqCst);
+            self.notify.notify_waiters();
+            self.notify.notify_one();
+        }
+    }
+
+    impl Recorder {
+        async fn wait_changed(&self, at_least: usize) {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while self.changed.load(Ordering::SeqCst) < at_least {
+                    self.notify.notified().await;
+                }
+            })
+            .await
+            .expect("tools/list_changed arrived");
+        }
+    }
+
+    struct Fixture {
+        base: String,
+        chat: Arc<crate::plugins::PluginRuntime>,
+        _directory: tempfile::TempDir,
+        _environment: crate::plugins::tests::RestoreEnvironment,
+        _server: tokio::task::JoinHandle<()>,
+    }
+
+    /// A node with the plugin `chat` (three tools) installed and a minted API
+    /// key, served on loopback by the gateway's routes.
+    async fn fixture(install: bool) -> Fixture {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, environment) = plugin_tools_manager(&directory).await;
+        if install {
+            plugin_tools_install(&chat).await;
+        }
+        let mut state = crate::gateway::testkit::state_with("n1", vec![]).await;
+        state.plugins = manager;
+        let api_key = crate::config::ApiKey {
+            id: "mcp-test".into(),
+            key_hash: crate::auth::api_key_hash(API_KEY),
+            key_hint: String::new(),
+            label: "mcp".into(),
+            node_id: "n1".into(),
+            origin_node_id: "n1".into(),
+            active: true,
+            created_at: String::new(),
+            user_id: String::new(),
+        };
+        state.database.insert_api_key(&api_key).unwrap();
+        state.auth.write().await.api_keys.push(api_key);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = routes().with_state(state);
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        Fixture {
+            base: format!("http://{addr}"),
+            chat,
+            _directory: directory,
+            _environment: environment,
+            _server: server,
+        }
+    }
+
+    async fn connect(
+        fixture: &Fixture,
+        query: &str,
+    ) -> (RunningService<RoleClient, Recorder>, Recorder) {
+        let recorder = Recorder::default();
+        let transport = StreamableHttpClientTransport::from_config(
+            StreamableHttpClientTransportConfig::with_uri(format!("{}/mcp{query}", fixture.base))
+                .auth_header(API_KEY),
+        );
+        let client = recorder.clone().serve(transport).await.expect("connect");
+        (client, recorder)
+    }
+
+    async fn names(client: &RunningService<RoleClient, Recorder>) -> Vec<String> {
+        client
+            .list_tools(None)
+            .await
+            .expect("tools/list")
+            .tools
+            .into_iter()
+            .map(|tool: Tool| tool.name.to_string())
+            .collect()
+    }
+
+    async fn call(
+        client: &RunningService<RoleClient, Recorder>,
+        name: &str,
+        arguments: Value,
+    ) -> CallToolResult {
+        let mut params = CallToolRequestParams::new(name.to_owned());
+        if let Value::Object(arguments) = arguments {
+            params = params.with_arguments(arguments);
+        }
+        client.call_tool(params).await.expect("tools/call")
+    }
+
+    fn text(result: &CallToolResult) -> String {
+        serde_json::to_value(&result.content).unwrap()[0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    const BUILT_IN: [&str; 3] = [PLUGINS_TOOL, OPEN_TOOL, CLOSE_TOOL];
+
+    #[tokio::test]
+    async fn initialize_returns_a_session_with_tools_list_changed() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let (client, _) = connect(&fixture, "").await;
+        let info = client.peer_info().expect("initialize result");
+        let capabilities = serde_json::to_value(&info.capabilities).unwrap();
+        assert_eq!(capabilities["tools"]["listChanged"], true);
+    }
+
+    #[tokio::test]
+    async fn a_new_session_lists_only_the_built_in_tools() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let (client, _) = connect(&fixture, "").await;
+        assert_eq!(names(&client).await, BUILT_IN);
+        plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn pom_plugins_lists_each_plugin_with_its_summary() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let (client, _) = connect(&fixture, "").await;
+        let listed = text(&call(&client, PLUGINS_TOOL, json!({})).await);
+        assert_eq!(listed, "chat - Messages (3 tools)");
+        plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn open_plugin_adds_its_tools_and_queues_list_changed() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let (client, recorder) = connect(&fixture, "").await;
+        let opened = call(&client, OPEN_TOOL, json!({"code": "chat"})).await;
+        assert_eq!(opened.is_error, Some(false), "{}", text(&opened));
+        recorder.wait_changed(1).await;
+        assert_eq!(
+            names(&client).await,
+            [
+                PLUGINS_TOOL,
+                OPEN_TOOL,
+                CLOSE_TOOL,
+                "chat.send_message",
+                "chat.failing",
+                "chat.big_reply"
+            ]
+        );
+        let unknown = call(&client, OPEN_TOOL, json!({"code": "nope"})).await;
+        assert_eq!(unknown.is_error, Some(true));
+        call(&client, CLOSE_TOOL, json!({"code": "chat"})).await;
+        recorder.wait_changed(2).await;
+        assert_eq!(names(&client).await, BUILT_IN);
+        plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn the_plugins_query_opens_at_initialize() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let (client, _) = connect(&fixture, "?plugins=chat,nope").await;
+        let listed = names(&client).await;
+        assert_eq!(listed.len(), 6, "{listed:?}");
+        assert!(listed.contains(&"chat.send_message".to_owned()));
+        plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn calling_a_closed_plugins_tool_opens_it() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let (client, recorder) = connect(&fixture, "").await;
+        let sent = call(&client, "chat.send_message", json!({"to": "ana"})).await;
+        assert_eq!(sent.is_error, Some(false), "{}", text(&sent));
+        assert!(text(&sent).contains("rpc.tools.call"), "{}", text(&sent));
+        recorder.wait_changed(1).await;
+        assert!(names(&client).await.contains(&"chat.send_message".to_owned()));
+        let failing = call(&client, "chat.failing", json!({})).await;
+        assert_eq!(failing.is_error, Some(true));
+        assert_eq!(text(&failing), "no such chat");
+        let missing = call(&client, "chat.nope", json!({})).await;
+        assert_eq!(missing.is_error, Some(true));
+        assert_eq!(text(&missing), "no such tool");
+        plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn a_request_without_an_api_key_is_401() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let response = reqwest::Client::new()
+            .post(format!("{}/mcp", fixture.base))
+            .header("accept", "application/json, text/event-stream")
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "t", "version": "1"}}}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_session_is_404() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let response = reqwest::Client::new()
+            .post(format!("{}/mcp", fixture.base))
+            .bearer_auth(API_KEY)
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-session-id", "no-such-session")
+            .header("mcp-protocol-version", "2025-06-18")
+            .json(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn a_plugin_that_stops_leaves_open_sessions_with_list_changed() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let (client, recorder) = connect(&fixture, "?plugins=chat").await;
+        assert_eq!(names(&client).await.len(), 6);
+        plugin_tools_uninstall(&fixture.chat).await;
+        recorder.wait_changed(1).await;
+        assert_eq!(names(&client).await, BUILT_IN);
+    }
+}
