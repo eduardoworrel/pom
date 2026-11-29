@@ -373,6 +373,17 @@ impl PluginHost {
         self.request("query", query).await
     }
 
+    /// [`Self::query`] with its own IPC timeout instead of `IPC_TIMEOUT`
+    /// (an MCP tool call, `plugin_tools::TOOL_IPC_TIMEOUT`).
+    pub(crate) async fn query_with_timeout(
+        &self,
+        query: Value,
+        request_timeout: Duration,
+    ) -> Result<Value> {
+        self.request_with_timeout("query", query, request_timeout)
+            .await
+    }
+
     /// The host's process id while it runs.
     pub(crate) async fn pid(&self) -> Option<u32> {
         self.process.child.lock().await.id()

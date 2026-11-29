@@ -1381,11 +1381,20 @@ mod tests {
         crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
     }
 
+    /// What the panel's own `fetch` carries in local mode.
+    fn panel_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        headers.insert("host", "127.0.0.1:8080".parse().unwrap());
+        headers.insert("origin", "http://127.0.0.1:8080".parse().unwrap());
+        headers
+    }
+
     async fn answer(state: &GatewayState, id: &str, action: &str) -> StatusCode {
         answer_as(
             state,
             Some(crate::user_session::SessionPrincipal::Operator),
-            HeaderMap::new(),
+            panel_headers(),
             id,
             action,
         )
@@ -1450,6 +1459,31 @@ mod tests {
             .await,
             StatusCode::FORBIDDEN
         );
+    }
+
+    #[tokio::test]
+    async fn a_loopback_request_without_the_panel_markers_cannot_answer() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let operator = || Some(crate::user_session::SessionPrincipal::Operator);
+        // Local mode: the gate made it the operator, but nothing shows the panel.
+        assert_eq!(
+            answer_as(&state, operator(), HeaderMap::new(), &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        let mut cross = panel_headers();
+        cross.insert("origin", "http://evil.example".parse().unwrap());
+        assert_eq!(
+            answer_as(&state, operator(), cross, &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        let mut plugin = panel_headers();
+        plugin.insert(HOST_API_TOKEN_HEADER, token.parse().unwrap());
+        assert_eq!(
+            answer_as(&state, operator(), plugin, &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(answer(&state, &id, "approve").await, StatusCode::OK);
     }
 
     #[tokio::test]

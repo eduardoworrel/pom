@@ -130,6 +130,6 @@ latest output), `open_herdr_tab {agent}`, `stop_agent {agent}`. Events:
 - The MCP library (a Rust crate such as `rmcp`, or a small hand-written
   JSON-RPC layer) and session storage.
 - Exact event card look in the Chat.
-- Timeouts and limits per call (proposal: 120 s, 1 MiB result).
+- Timeouts and limits per call: a tool call answers within 10 s (the `rpc.tools.call` IPC query also 10 s, since the plugin host serves one IPC request at a time); long work returns a handle and is polled. Results at most 1 MiB.
 - Phasing: 1) registry + `/mcp` + filter; 2) harness tools; 3) Chat
   mentions and event cards; 4) plugin-to-plugin calls.

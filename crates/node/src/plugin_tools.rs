@@ -41,8 +41,12 @@ pub(crate) enum ToolError {
     Failed(String),
 }
 
-/// The longest a tool call may take.
-const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// The longest a tool call may take, on-demand start included. A tool answers
+/// within it; long work returns a handle the agent polls.
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+/// The IPC timeout of the `rpc.tools.call` query (the host serves one IPC
+/// request at a time; other queries keep the default 3 s).
+pub(crate) const TOOL_IPC_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest serialized `content` a call may return.
 pub(crate) const MAX_RESULT_BYTES: usize = 1024 * 1024;
 
@@ -100,7 +104,7 @@ pub(crate) async fn call_plugins(
             }
         }
         plugins
-            .query_audit(code, "rpc.tools.call", query)
+            .query_audit_with_timeout(code, "rpc.tools.call", query, TOOL_IPC_TIMEOUT)
             .await
             .ok_or_else(|| ToolError::Failed("the plugin did not answer the call".into()))
     })

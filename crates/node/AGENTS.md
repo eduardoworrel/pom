@@ -546,7 +546,7 @@ release manifest (`tools`, persisted with the plugin's state): `groups` lists th
 active plugins' tools by code, and `call` resolves `<code>.<name>` (split on the
 first `.`), starts an on-demand plugin if needed and forwards the call as
 `rpc.tools.call` with `params {name, arguments}`, `profile` and, for a plugin
-caller, `caller_plugin` (120 s timeout, 1 MiB limit on the serialized content; a
+caller, `caller_plugin` (10 s timeout, the `rpc.tools.call` IPC query also 10 s through `query_audit_with_timeout` while other host queries keep 3 s; 1 MiB limit on the serialized content; a
 reply that is not `{content}` becomes one text block). `call` returns a
 `ToolOutput {content, is_error}` (the plugin's blocks verbatim and its own
 `is_error` flag); `ToolError` is only the node's side: not found, not running,

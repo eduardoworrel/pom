@@ -1283,6 +1283,7 @@ impl PluginRuntime {
             .flatten()
             .and_then(|value| serde_json::from_str(&value).ok())
             .unwrap_or_default();
+        let mut delivered = true;
         for notice_id in stale {
             let envelope = plugin_event_envelope(
                 "notification.answer",
@@ -1291,10 +1292,13 @@ impl PluginRuntime {
             );
             let request = serde_json::json!({ "operation": "host.event", "event": envelope });
             if let Err(error) = host.query(request).await {
-                tracing::debug!(plugin_code = %self.code, %error, "plugin did not accept host.event");
+                tracing::warn!(plugin_code = %self.code, %error, "expired confirmation not delivered; retried at the next host start");
+                delivered = false;
             }
         }
-        let _ = database.delete_local_setting(&key);
+        if delivered {
+            let _ = database.delete_local_setting(&key);
+        }
     }
 
     /// `host.configure`: the local OpenAI endpoint and the API key the plugin
@@ -2317,6 +2321,17 @@ impl PluginRuntime {
         operation: &str,
         query: serde_json::Value,
     ) -> Option<serde_json::Value> {
+        self.query_audit_with_timeout(operation, query, None).await
+    }
+
+    /// [`Self::query_audit`] with an explicit IPC timeout (`None`: the host's
+    /// default).
+    pub(crate) async fn query_audit_with_timeout(
+        &self,
+        operation: &str,
+        query: serde_json::Value,
+        timeout: Option<std::time::Duration>,
+    ) -> Option<serde_json::Value> {
         if !self.status().await.active {
             return None;
         }
@@ -2328,7 +2343,11 @@ impl PluginRuntime {
                 serde_json::Value::String(operation.into()),
             );
         }
-        match host.query(payload).await {
+        let result = match timeout {
+            Some(timeout) => host.query_with_timeout(payload, timeout).await,
+            None => host.query(payload).await,
+        };
+        match result {
             Ok(result) => Some(result),
             Err(error) => {
                 tracing::warn!(plugin_code = %self.code, error = %error, "plugin query failed");
@@ -3407,8 +3426,10 @@ impl Confirms {
         let Some(database) = &self.database else {
             return;
         };
-        let open: Vec<String> = self
-            .lock()
+        // The lock is held across computing and writing, so an older snapshot
+        // can never be written after a newer one.
+        let pending = self.lock();
+        let open: Vec<String> = pending
             .iter()
             .filter(|(_, pending)| pending.plugin == plugin && !pending.closed)
             .map(|(id, _)| id.clone())
@@ -3422,6 +3443,7 @@ impl Confirms {
         if let Err(error) = result {
             tracing::warn!(plugin_code = %plugin, %error, "could not save open confirmations");
         }
+        drop(pending);
     }
 
     /// At node start: every id still recorded as open was open when the node
@@ -3443,8 +3465,15 @@ impl Confirms {
             let stale_key = format!("{STALE_CONFIRMS_PREFIX}{plugin}");
             let mut stale = read(&stale_key);
             stale.extend(read(&key));
-            let _ = database.save_local_setting(&stale_key, &stale);
-            let _ = database.delete_local_setting(&key);
+            // The open key goes only once the stale list is safely written.
+            match database.save_local_setting(&stale_key, &stale) {
+                Ok(()) => {
+                    let _ = database.delete_local_setting(&key);
+                }
+                Err(error) => {
+                    tracing::warn!(plugin_code = %plugin, %error, "could not mark open confirmations stale");
+                }
+            }
         }
     }
 
@@ -4435,6 +4464,19 @@ impl PluginManager {
         self.runtime_for(code)?.query_audit(operation, query).await
     }
 
+    /// [`Self::query_audit`] with an explicit IPC timeout.
+    pub(crate) async fn query_audit_with_timeout(
+        &self,
+        code: &str,
+        operation: &str,
+        query: serde_json::Value,
+        timeout: std::time::Duration,
+    ) -> Option<serde_json::Value> {
+        self.runtime_for(code)?
+            .query_audit_with_timeout(operation, query, Some(timeout))
+            .await
+    }
+
     /// Asks every running plugin an optional operation and returns the
     /// answers by `plugin_code`, in code order.
     pub(crate) async fn query_running(&self, operation: &str) -> Vec<(String, serde_json::Value)> {
@@ -5037,12 +5079,48 @@ pub(crate) struct NoticeAnswerBody {
     pub action: String,
 }
 
+/// Whether a request comes from the panel itself, not from another process
+/// of this machine: in local mode the gate admits any loopback request as the
+/// operator, so a plugin could otherwise approve its own confirmation. A live
+/// administrative session cookie proves the panel; without one the browser's
+/// `Sec-Fetch-Site: same-origin` and a matching `Origin`
+/// (`plugin_proxy::same_origin`) are required.
+async fn panel_request(state: &crate::gateway::GatewayState, headers: &axum::http::HeaderMap) -> bool {
+    let password_hash = state
+        .auth
+        .read()
+        .await
+        .admin_access_token
+        .clone()
+        .unwrap_or_default();
+    for secure in [true, false] {
+        if let Some(session_id) = crate::auth::session_id_from_cookie(headers, secure) {
+            if state
+                .admin_sessions
+                .lock()
+                .await
+                .principal(session_id, &password_hash)
+                .is_some()
+            {
+                return true;
+            }
+        }
+    }
+    headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        == Some("same-origin")
+        && crate::plugin_proxy::same_origin(headers)
+}
+
 /// `POST /api/ui/notifications/:id/answer {action}`: the operator presses a
 /// button of a plugin notice in the bell. Only this machine's operator
 /// answers: the request must have passed the panel's administrative gate
 /// (`AdminAuth` in `gateway::state`, which marks it with
-/// `SessionPrincipal::Operator`); the connection key alone, a peer-signed or
-/// node-to-node request and a person's provider session are refused (`403`).
+/// `SessionPrincipal::Operator`) and come from the panel itself
+/// ([`panel_request`]); the connection key alone, a peer-signed or
+/// node-to-node request, a request carrying a plugin host token and a
+/// person's provider session are refused (`403`).
 /// Only the first answer counts (`409` after it, or once the notice expired;
 /// `404` once the closed entry was dropped); the plugin gets
 /// `notification.answer {notice_id, action, by: "operator"}` (`by` is fixed
@@ -5063,7 +5141,9 @@ pub(crate) async fn answer_plugin_notice(
     );
     let from_a_node = headers.contains_key(crate::auth::CONTROL_SIGNATURE_HEADER)
         || headers.contains_key(crate::auth::INTERNAL_NODE_REQUEST_HEADER);
-    if !operator || from_a_node {
+    let from_a_plugin =
+        headers.contains_key(crate::plugin_host_api::HOST_API_TOKEN_HEADER);
+    if !operator || from_a_node || from_a_plugin || !panel_request(&state, &headers).await {
         return refuse(StatusCode::FORBIDDEN, "only this machine's operator answers");
     }
     match state.plugins.answer_notice(&id, &body.action, "operator").await {
