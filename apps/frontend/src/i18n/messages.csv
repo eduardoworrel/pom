@@ -1970,7 +1970,7 @@ lobby.errorRejected,This network declined this machine recently. Try again later
 lobby.errorRole,This network is not accepting that role right now.,Esta rede não está aceitando esse papel no momento.
 lobby.errorText,The message is empty or too long (2 KB at most).,A mensagem está vazia ou longa demais (no máximo 2 KB).
 lobby.errorUnreachable,Could not reach the admin of this network. It may be offline or unreachable from here.,Não foi possível alcançar o administrador desta rede. Ele pode estar offline ou inalcançável daqui.
-lobby.joinDetail,"Joining replaces the network this machine is in now: its current network and deployments stop, and the node restarts as a member of the new one.","Entrar substitui a rede em que esta máquina está agora: a rede atual e as implantações param, e o nó reinicia como membro da nova."
+lobby.joinDetail,Joining adds this network beside yours: your own network keeps running and nothing restarts. A machine works for one network at a time; visiting and validating have no limit.,Entrar acrescenta esta rede ao lado da sua: a sua rede continua e nada reinicia. Uma máquina trabalha para uma rede por vez; visitar e validar não têm limite.
 lobby.joinFailed,Could not join the network,Não foi possível entrar na rede
 lobby.joinNow,Join now,Entrar agora
 lobby.joinTitle,Join {name}?,Entrar em {name}?
@@ -1986,7 +1986,7 @@ lobby.ramTotal,{value} RAM,{value} de RAM
 lobby.roomLobby,Lobby,Lobby
 lobby.roomNetwork,Network,Rede
 lobby.rooms,Rooms,Salas
-lobby.switchNow,Switch to this network,Trocar para esta rede
+lobby.switchNow,Join this network,Entrar nesta rede
 lobby.threadAsks,Asks to join,Pede para entrar
 lobby.threadNoRequest,no admission request yet,ainda sem pedido de admissão
 lobby.threadRequest,asks to join as {role},pede para entrar como {role}
@@ -3886,8 +3886,6 @@ networkChat.network,Network,Rede
 nav.cloud,{brand} Cloud,{brand} Cloud
 myMachine.membershipsTitle,Other networks,Outras redes
 myMachine.membershipsSubtitle,"What each network this machine joined may use here, and the credit it holds there.","O que cada rede em que esta máquina entrou pode usar aqui, e o crédito que ela tem lá."
-myMachine.delegationLimited,Two or more networks manage this machine: their admins can only download models here.,Duas ou mais redes gerenciam esta máquina: os admins delas só podem baixar modelos aqui.
-myMachine.quotaVram,VRAM limit (GiB),Limite de VRAM (GiB)
 myMachine.quotaDisk,Disk limit (GiB),Limite de disco (GiB)
 myMachine.quotaNone,No limit,Sem limite
 myMachine.membershipDelegated,Let this network's admins manage this machine,Deixar os admins desta rede gerenciarem esta máquina
@@ -3906,3 +3904,13 @@ lobby.errorProtocol,"This network runs a release that cannot work with this mach
 participants.incompatibleTitle,Machines on another release,Máquinas em outra versão
 participants.incompatibleDetail,"They announce another network protocol, so this network does not admit them until they update.","Elas anunciam outro protocolo de rede, então esta rede não as admite até que atualizem."
 participants.incompatibleRow,{name} · {version} · protocol {protocol},{name} · {version} · protocolo {protocol}
+lobby.errorAlreadyWorker,"This machine already works for another network. A machine works for one network at a time: leave that one first, or ask to join as a visitor or validator.","Esta máquina já trabalha para outra rede. Uma máquina trabalha para uma rede por vez: saia daquela primeiro, ou peça para entrar como visitante ou validador."
+lobby.errorOwnMembers,"Your own network has other members, so this machine keeps serving it and cannot work for another network. You can still join as a visitor or validator.","A sua rede tem outros membros, então esta máquina continua servindo-a e não pode trabalhar para outra rede. Ainda dá para entrar como visitante ou validador."
+lobby.unloadOwnTitle,Stop serving your own network?,Parar de servir a sua rede?
+lobby.unloadOwnDetail,Your own network is serving a model on this machine. Working for {name} unloads it: your network stays on but serves no model until you leave {name}.,"A sua rede está servindo um modelo nesta máquina. Trabalhar para {name} o descarrega: a sua rede continua ligada, mas não serve modelo até você sair de {name}."
+lobby.unloadOwnConfirm,Unload and join,Descarregar e entrar
+memberships.serving,serving,servindo
+memberships.role.validator,Validator,Validador
+myMachine.membershipsSubtitleWorking,This machine works for one of these networks: your own network serves no model until you leave it.,Esta máquina trabalha para uma destas redes: a sua rede não serve modelo até você sair dela.
+deploy.servingElsewhereTitle,This machine works for {name},Esta máquina trabalha para {name}
+deploy.servingElsewhereDetail,"A machine serves one network at a time, so your own network deploys no model while this machine works for {name}. Leave {name} from the networks icon to deploy here again.","Uma máquina serve uma rede por vez, então a sua rede não implanta modelo enquanto esta máquina trabalha para {name}. Saia de {name} pelo ícone de redes para implantar aqui de novo."

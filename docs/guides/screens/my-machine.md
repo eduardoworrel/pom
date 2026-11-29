@@ -32,12 +32,12 @@ On a worker: whether the network's admins may download models and manage plugins
 
 ## Other networks
 
-When this machine is in networks besides its own, **Other networks** lists them. For a network where it is a worker, set the most VRAM and disk that network may take here (empty is no limit) and whether that network's admins may manage this machine; **Save** applies it at once. Every network shows the credit left there and what was spent, with a total below. What this machine earned as a worker is not recorded on it yet.
+When this machine is in networks besides its own, **Other networks** lists them. A machine works for one network at a time: either its own, or one network it joined as a worker, marked **serving**. For that network and for any network where it is a validator, set the most disk the models it brings may take here (empty is no limit); only the network it works for may also manage this machine. **Save** applies it at once. Every network shows the credit left there and what was spent, with a total below. What this machine earned as a worker is not recorded on it yet.
 
 ![Other networks on My machine: limits and delegation for a worker network, credit for a visitor one.](../images/en/my-machine-networks.webp)
 
-:::note Two networks managing this machine
-When two or more networks manage this machine, their admins can only download models here; plugins and files stay with you.
+:::note Working for another network
+While this machine works for another network, your own network stays on but serves no model, and its Deploy screen says so. Leave that network to serve your own again.
 :::
 
 :::warn Leave network

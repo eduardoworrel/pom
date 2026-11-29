@@ -1,8 +1,8 @@
 /**
  * My Machine's networks panel (plan task 6.5): for each network this machine
- * joined, its VRAM and disk quotas, the delegation of this machine's
- * management to that network's admins, and the credit it holds there, with a
- * total. Saved through `PUT /api/ui/memberships/{id}`, applied by the node at
+ * joined, the disk limit for the models it brings (worker and validators),
+ * the delegation of this machine's management to the one network it works
+ * for, and the credit it holds there, with a total. Saved through `PUT /api/ui/memberships/{id}`, applied by the node at
  * once. Earnings as a worker are not recorded on this machine yet: shown as
  * unknown, never as zero.
  */
@@ -35,18 +35,17 @@ function MembershipRow({ membership }: { membership: RemoteMembershipView }) {
   const { t } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [vram, setVram] = useState(gib(membership.quotas.vram_bytes));
   const [disk, setDisk] = useState(gib(membership.quotas.disk_bytes));
   const [delegated, setDelegated] = useState(membership.delegated);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    setVram(gib(membership.quotas.vram_bytes));
     setDisk(gib(membership.quotas.disk_bytes));
     setDelegated(membership.delegated);
-  }, [membership.quotas.vram_bytes, membership.quotas.disk_bytes, membership.delegated]);
+  }, [membership.quotas.disk_bytes, membership.delegated]);
+  // Disk limits apply to whatever brings models here (the worker and
+  // validators); delegation only to the one network this machine works for.
   const worker = membership.role === "worker";
   const changed =
-    quotaBytes(vram) !== membership.quotas.vram_bytes ||
     quotaBytes(disk) !== membership.quotas.disk_bytes ||
     delegated !== membership.delegated;
 
@@ -54,7 +53,7 @@ function MembershipRow({ membership }: { membership: RemoteMembershipView }) {
     setSaving(true);
     try {
       await api.put(`/api/ui/memberships/${encodeURIComponent(membership.network_id)}`, {
-        quotas: { vram_bytes: quotaBytes(vram), disk_bytes: quotaBytes(disk) },
+        quotas: { disk_bytes: quotaBytes(disk) },
         delegated,
       });
       await queryClient.invalidateQueries({ queryKey: keys.memberships });
@@ -71,22 +70,18 @@ function MembershipRow({ membership }: { membership: RemoteMembershipView }) {
     <li data-testid={`membership-${membership.network_id}`} className="grid gap-3 border-t border-line px-5 py-4 first:border-t-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-fg">{membership.label}</p>
-        <p className="text-xs text-muted">{t(`memberships.role.${membership.role}`)} · {t(`memberships.state.${membership.state}`)}</p>
+        <p className="text-xs text-muted">{t(`memberships.role.${membership.validator ? "validator" : membership.role}`)}{membership.serving ? ` · ${t("memberships.serving")}` : ""} · {t(`memberships.state.${membership.state}`)}</p>
       </div>
       {worker && (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1 text-xs text-muted">
-            {t("myMachine.quotaVram")}
-            <input data-testid={`quota-vram-${membership.network_id}`} inputMode="decimal" value={vram} placeholder={t("myMachine.quotaNone")} onChange={(e) => setVram(e.target.value)} className="h-8 rounded-md border border-line bg-raised px-2 text-sm text-fg" />
-          </label>
-          <label className="grid gap-1 text-xs text-muted">
             {t("myMachine.quotaDisk")}
             <input data-testid={`quota-disk-${membership.network_id}`} inputMode="decimal" value={disk} placeholder={t("myMachine.quotaNone")} onChange={(e) => setDisk(e.target.value)} className="h-8 rounded-md border border-line bg-raised px-2 text-sm text-fg" />
           </label>
-          <label className="flex items-center gap-2 text-xs text-fg sm:col-span-2">
+          {membership.serving && <label className="flex items-center gap-2 text-xs text-fg sm:col-span-2">
             <input type="checkbox" data-testid={`delegated-${membership.network_id}`} checked={delegated} onChange={(e) => setDelegated(e.target.checked)} />
             {t("myMachine.membershipDelegated")}
-          </label>
+          </label>}
         </div>
       )}
       <dl className="grid grid-cols-3 gap-2 text-xs">
@@ -116,7 +111,7 @@ export function MembershipsPanel() {
     <Panel data-testid="memberships-panel">
       <PanelHeader
         title={t("myMachine.membershipsTitle")}
-        subtitle={memberships.data?.delegation_limited ? t("myMachine.delegationLimited") : t("myMachine.membershipsSubtitle")}
+        subtitle={t(memberships.data?.worker_network_id ? "myMachine.membershipsSubtitleWorking" : "myMachine.membershipsSubtitle")}
       />
       <ul>
         {remote.map((m) => <MembershipRow key={m.network_id} membership={m} />)}

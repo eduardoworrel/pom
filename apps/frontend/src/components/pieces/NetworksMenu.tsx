@@ -62,11 +62,14 @@ export function NetworksMenu() {
     }
   };
 
-  const row = (name: string, role: string, state: string, peers: number, testId: string, action?: React.ReactNode) => (
+  const row = (name: string, role: string, state: string, peers: number, testId: string, action?: React.ReactNode, serving = false) => (
     <li key={testId} data-testid={testId} data-state={state} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-fg/5">
       <span className={clsx("h-2 w-2 shrink-0 rounded-full", STATE_TONE[state] ?? "bg-faint")} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[0.8rem] font-medium text-fg">{name}</div>
+        <div className="truncate text-[0.8rem] font-medium text-fg">
+          {name}
+          {serving && <span data-testid={`${testId}-serving`} className="ml-1.5 rounded-full bg-lime/15 px-1.5 py-0.5 text-[0.6rem] text-lime">{t("memberships.serving")}</span>}
+        </div>
         <div className="truncate text-[0.66rem] text-muted">
           {t(`memberships.role.${role}`)} · {t(`memberships.state.${state}`)} · {t("memberships.peers", { count: peers })}
         </div>
@@ -102,11 +105,11 @@ export function NetworksMenu() {
           >
             <p className="px-2 pb-1 text-[0.72rem] font-semibold uppercase tracking-wide text-muted">{t("memberships.title")}</p>
             <ul className="grid gap-0.5">
-              {row(data.own.name || t("memberships.ownNetwork"), data.own.role, data.own.state, data.own.peers, "network-own")}
+              {row(data.own.name || t("memberships.ownNetwork"), data.own.role, data.own.state, data.own.peers, "network-own", undefined, !data.worker_network_id)}
               {data.remote.map((m) =>
                 row(
                   m.label,
-                  m.role,
+                  m.validator ? "validator" : m.role,
                   m.state,
                   m.peers,
                   `network-${m.network_id}`,
@@ -120,6 +123,7 @@ export function NetworksMenu() {
                   >
                     <LogOut className="h-3.5 w-3.5" />
                   </button>,
+                  m.serving,
                 ),
               )}
             </ul>

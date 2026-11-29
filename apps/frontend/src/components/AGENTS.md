@@ -254,7 +254,8 @@ Per-file list:
   stays mounted. Without the provider (tests) the dock navigates instead) and
   `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
 - `MembershipsPanel.tsx` - My Machine's other networks panel (plan task
-  6.5): quotas, delegation, credit per membership and a total.
+  6.5): disk limit, delegation (serving worker only), credit per membership
+  and a total.
 - `pieces/NetworksMenu.tsx` - the top bar's networks icon (plan task 6.2),
   drawn only with at least one membership: the own network and each joined
   network with role, link state and peers (`useMemberships`), and Leave with

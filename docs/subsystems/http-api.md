@@ -906,14 +906,20 @@ runtime, context, config, trust chain and Chat. Every route - deploy,
 apply, unload, status, `/api/ui/node` - answers as a single-network member
 of that network would, with that network's role checks.
 
-**Quotas and no preemption** (plan tasks 5.1, 5.2). `POST /api/ui/apply`
-on a membership's runtime refuses a slice whose weights exceed that
-membership's `quotas.vram_bytes` (`409 membership_quota_exceeded`). On the
-own network it refuses a slice that does not fit the free VRAM plus what the
-own slice it replaces releases while remote memberships' slices are loaded
-(`409 remote_slices_in_the_way`, `slices: [{network_id, model, start_layer,
-end_layer}]`); nothing unloads by itself. `POST /api/ui/memberships/{id}/unload`
-(LocalOnly) unloads that membership's slice; the membership stays.
+**One serving network** (spec `2026-11-29-single-network-workers-design.md`).
+A machine serves layers for one network: its own, or the one remote worker
+membership (`role: worker`, `validator: false`). While that membership
+exists, `POST /api/ui/apply` on the own network is refused with
+`409 serving_elsewhere` (`network_id` of the worker membership) and the own
+slice journal is not restored at start. `POST /api/ui/network/join` takes
+`unload_own: bool`; a worker join is refused with `409 already_a_worker` (one
+exists), `own_network_has_members` (the own network has a live peer or a
+vouched member) or `own_network_serving` (the own runtime serves and
+`unload_own` is not set); with it, the own runtime stops before the
+membership starts. Visitor and validator joins have no limit; only the
+worker membership gets a runtime and an inference port.
+`POST /api/ui/memberships/{id}/unload` (LocalOnly) stops serving it; the
+membership stays.
 
 **Network protocol** (`p2p-network.md`, "Network protocol"). `/health` and
 `/api/ui/node` carry `network_protocol`; `/api/ui/cluster` carries
@@ -925,17 +931,18 @@ protocol is refused with `incompatible_protocol`.
 `LocalOnly` whatever the method (rule prefix `/api/ui/memberships`).
 `GET /api/ui/memberships` returns `{own: {network_id, name, role, state,
 peers}, remote: [{network_id, name, label, role, state, peers, delegated,
-quotas, inference_port, joined_at, metered, loaded, credit: {balance_micro,
-spent_micro}, earnings_micro}], delegation_limited}`. `state` is
+validator, serving, quotas: {disk_bytes}, inference_port, joined_at, metered,
+loaded, credit: {balance_micro, spent_micro}, earnings_micro}],
+worker_network_id}`. `state` is
 `connected`, `connecting` (context up, no peers) or `unreachable` (no
 running context); the own network is `connected` or `alone`. A banned
 membership ends at once, so it never lists. `credit` comes from
 `x402_spend` against that network's principal (last reported balance,
 total charged); `earnings_micro` is `null`, earnings as a worker are not
 tracked locally. `PUT /api/ui/memberships/{id}` takes `{quotas?,
-delegated?}`, saves `pom.json` and copies quotas, delegation and the
-delegation limit into every running membership context at once (`404
-not_a_member`). `DELETE /api/ui/memberships/{id}` leaves it, as
+delegated?}`, saves `pom.json` and copies quotas and delegation into the
+running membership context at once (`404 not_a_member`; delegation on
+anything but the worker membership is `409 not_the_worker_network`). `DELETE /api/ui/memberships/{id}` leaves it, as
 `POST /api/ui/network/leave`; the own network's id gets `409 own_network`.
 A download a membership's admin starts is tagged with that network
 (`networks/<id>/files.json`, `memberships::tag_file_in`) and refused past its

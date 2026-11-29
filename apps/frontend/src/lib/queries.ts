@@ -942,7 +942,11 @@ export interface RemoteMembershipView {
   state: "connected" | "connecting" | "unreachable";
   peers: number;
   delegated: boolean;
-  quotas: { vram_bytes?: number; disk_bytes?: number };
+  /** Admitted as a validator there: re-runs sampled work, serves no slice. */
+  validator: boolean;
+  /** The one network this machine works for (serves its layers). */
+  serving: boolean;
+  quotas: { disk_bytes?: number };
   inference_port: number | null;
   joined_at: number;
   metered: boolean;
@@ -954,7 +958,8 @@ export interface RemoteMembershipView {
 export interface MembershipsView {
   own: { network_id: string; name: string; role: string; state: "connected" | "alone"; peers: number };
   remote: RemoteMembershipView[];
-  delegation_limited: boolean;
+  /** The network this machine works for, if any; then the own one serves no model. */
+  worker_network_id: string | null;
 }
 
 /** The own network and the memberships; the operator's own view only. */

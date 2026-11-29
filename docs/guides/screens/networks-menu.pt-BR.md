@@ -17,7 +17,7 @@ O ícone de redes na barra superior aparece quando esta máquina está numa rede
 ### Estado
 **conectada** quando as máquinas da rede estão à vista, **conectando** enquanto esta máquina chega até elas, **inacessível** quando aquela rede não está rodando aqui. Enquanto alguma rede não está conectada, o ícone aparece riscado com um ponto âmbar.
 ### Papel
-O que esta máquina é naquela rede: worker (serve camadas lá) ou visitante (pergunta aos modelos daquela rede).
+O que esta máquina é naquela rede: worker (serve camadas lá), validadora (refaz trabalho amostrado lá) ou visitante (pergunta aos modelos daquela rede). A única rede que a máquina serve, a sua ou a para qual trabalha, aparece marcada **servindo**.
 ### Máquinas
 Quantas máquinas daquela rede esta máquina vê.
 ### Sair

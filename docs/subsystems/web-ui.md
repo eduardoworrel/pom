@@ -220,10 +220,14 @@ disabled) and sends `model@network`; the network Chat gets a network choice
 that reads and posts with `?network_id=` (plan task 6.3). The Networks
 screen's menu and dock entry is "<brand> Cloud" (`nav.cloud`, plan task 6.4):
 joining, the joined networks and leaving them live there. My Machine lists
-the joined networks (`components/MembershipsPanel.tsx`, plan task 6.5): VRAM
-and disk quotas and the delegation per worker membership, credit left and
-spent per network and a total; earnings are not recorded locally and show as
-unknown. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+the joined networks (`components/MembershipsPanel.tsx`, plan task 6.5): disk
+limit for the worker and validator memberships, delegation for the one
+network the machine works for (marked "serving", also in the networks icon),
+credit left and spent per network and a total; earnings are not recorded
+locally and show as unknown. A machine serves one network: while it works for
+another, the Deploy screen shows a notice instead of the studio, and a worker
+join that would unload the own slice asks first (spec
+`2026-11-29-single-network-workers-design.md`). Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash
 Access Key, credited on the desktop), a random photo of a category

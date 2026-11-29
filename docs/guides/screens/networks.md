@@ -15,7 +15,7 @@ POM Cloud (Networks, in earlier releases) is the directory: your own network sit
 
 ## Several networks at once
 
-Your own network is always on. Joining another network adds it beside yours: nothing restarts, and this machine keeps serving its own network while it serves the new one. It can be in several networks at the same time, as a worker in some and a visitor in others. The networks icon in the top bar lists them and leaves any of them; My Machine sets what each one may use here.
+Your own network is always on. Joining another network adds it beside yours, and nothing restarts. A machine works for one network at a time: joining one as a worker stops your own network from serving (you are asked first, and refused while your own network has other members, since it keeps serving them). As a visitor or a validator it can join any number of networks. The networks icon in the top bar lists them and leaves any of them; My Machine sets what each one may use here.
 
 ## Reading a row
 

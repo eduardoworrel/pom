@@ -17,7 +17,7 @@ vi.mock("../../lib/api", () => ({ api: { del: (path: string) => del(path) } }));
 const own = { network_id: "own1", name: "Home", role: "admin", state: "connected" as const, peers: 2 };
 const remote = (id: string, state: "connected" | "connecting" | "unreachable") => ({
   network_id: id, name: id, label: id, role: "worker", state, peers: state === "connected" ? 3 : 0,
-  delegated: false, quotas: {}, inference_port: 18000, joined_at: 0, metered: false, loaded: null,
+  delegated: false, validator: false, serving: false, quotas: {}, inference_port: 18000, joined_at: 0, metered: false, loaded: null,
   credit: { balance_micro: null, spent_micro: 0 }, earnings_micro: null,
 });
 
@@ -37,13 +37,13 @@ describe("NetworksMenu", () => {
   });
 
   it("is not drawn with the own network alone", () => {
-    view = { own, remote: [], delegation_limited: false };
+    view = { own, remote: [], worker_network_id: null };
     mount();
     expect(screen.queryByTestId("topbar-networks")).toBeNull();
   });
 
   it("lists the own network and each membership with its state", () => {
-    view = { own, remote: [remote("lab", "connected"), remote("far", "unreachable")], delegation_limited: false };
+    view = { own, remote: [remote("lab", "connected"), remote("far", "unreachable")], worker_network_id: null };
     mount();
     fireEvent.click(screen.getByTestId("topbar-networks"));
     expect(screen.getByTestId("network-own").textContent).toMatch(/Home/);
@@ -51,8 +51,16 @@ describe("NetworksMenu", () => {
     expect(screen.getByTestId("network-far").getAttribute("data-state")).toBe("unreachable");
   });
 
+  it("marks the network this machine works for", () => {
+    view = { own, remote: [{ ...remote("lab", "connected"), serving: true }], worker_network_id: "lab" };
+    mount();
+    fireEvent.click(screen.getByTestId("topbar-networks"));
+    expect(screen.getByTestId("network-lab-serving")).toBeTruthy();
+    expect(screen.queryByTestId("network-own-serving")).toBeNull();
+  });
+
   it("leaves a membership after confirming", async () => {
-    view = { own, remote: [remote("lab", "connected")], delegation_limited: false };
+    view = { own, remote: [remote("lab", "connected")], worker_network_id: null };
     mount();
     fireEvent.click(screen.getByTestId("topbar-networks"));
     fireEvent.click(screen.getByTestId("network-leave-lab"));

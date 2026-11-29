@@ -575,6 +575,7 @@ mod leave_membership_tests {
             quotas: Default::default(),
             joined_at: 0,
             inference_port: None,
+            validator: false,
         }
     }
 

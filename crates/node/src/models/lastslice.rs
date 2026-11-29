@@ -189,6 +189,7 @@ fn force_disable_at(p: &Path) -> Result<()> {
         .with_context(|| format!("could not create the lock {}", disable_path(p).display()))
 }
 
+#[cfg(test)]
 pub fn auto_resume_disabled() -> bool {
     auto_resume_disabled_at(&path())
 }
@@ -211,6 +212,7 @@ pub(crate) fn begin_new_attempt_at(p: &Path, cfg: &NodeConfig) -> Result<u32> {
 }
 
 /// Records the resume of a deployment that survived a restart.
+#[cfg(test)]
 pub fn resume_attempt(cfg: &NodeConfig) -> Result<u32> {
     resume_attempt_at(&path(), cfg)
 }
@@ -237,6 +239,7 @@ pub const fn should_resume(attempts: u32) -> bool {
 }
 
 /// Reads the recorded slice without consuming the journal.
+#[cfg(test)]
 pub fn inspect() -> LastSlice {
     inspect_at(&path())
 }

@@ -170,6 +170,7 @@ fn migrate_into_memberships_at(
         quotas: Default::default(),
         joined_at: chrono::Utc::now().timestamp(),
         inference_port: None,
+        validator: false,
     };
     if config.memberships.get(&foreign_id).is_none() {
         config

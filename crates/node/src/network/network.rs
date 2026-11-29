@@ -2103,6 +2103,7 @@ impl Network {
     /// hands it the messages of its network (`registry::context_for_message`);
     /// it runs the rest of the loops with [`Network::start_attached`]. The
     /// caller sets its admission (`with_admission`) and identity.
+    #[cfg(test)]
     pub(crate) fn attach(&self) -> Self {
         self.attach_with_inference_port(self.inference_port)
     }
@@ -6678,7 +6679,6 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
-            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,

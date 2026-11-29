@@ -14,6 +14,10 @@ use crate::network_lobby::{self, LobbyCard, LobbyRequest};
 pub struct LobbyQuery {
     /// `pk:` key of the principal publishing the network.
     pub key: String,
+    /// On a worker join: the operator confirmed the own slice is unloaded
+    /// (single-network workers spec, decision 9.2).
+    #[serde(default)]
+    pub unload_own: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -427,6 +431,12 @@ pub(crate) fn spawn_admission_poller(state: GatewayState) {
     });
 }
 
+/// Whether the own network has members besides this machine: a live peer,
+/// or a member its admins vouched for.
+async fn own_network_has_members(state: &GatewayState) -> bool {
+    state.network.peer_count().await > 0 || !state.admin_trust.vouches().is_empty()
+}
+
 /// `POST /api/ui/network/join` - join the network under `key`, whose admin
 /// approved this machine. The own network is untouched: the grant becomes a
 /// remote membership in `pom.json`, its trust chain is kept under
@@ -551,16 +561,31 @@ pub(super) async fn join_network(
         relay_peers,
         // Admin delegation is this machine's own consent, the choice its
         // operator made when asking: never what the grant says.
-        delegated: request.admin_delegated && role == crate::memberships::RemoteRole::Worker,
+        // Only the network this machine works for may manage it.
+        delegated: request.admin_delegated
+            && role == crate::memberships::RemoteRole::Worker
+            && !grant.validator,
         quotas: Default::default(),
         joined_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0),
         inference_port: None,
+        validator: grant.validator && role == crate::memberships::RemoteRole::Worker,
+    };
+    // A machine serves one network (single-network workers spec, section 3).
+    let own_serving = state.runtime.config().await.is_some();
+    let context = crate::memberships::JoinContext {
+        own_has_members: own_network_has_members(&state).await,
+        own_serving,
+        unload_own: query.unload_own,
     };
     let mut config = state.auth.write().await;
-    if let Err(refusal) = config.memberships.check_join(&own_id, &target_id) {
+    if let Err(refusal) = config.memberships.check_join(&own_id, &target_id).and_then(|()| {
+        config
+            .memberships
+            .check_worker_join(membership.role, membership.validator, context)
+    }) {
         return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
     }
     let trust_path = crate::memberships::membership_trust_path(&target_id);
@@ -583,8 +608,12 @@ pub(super) async fn join_network(
     }
     let mut updated = config.clone();
     let mut membership = membership;
-    membership.inference_port =
-        Some(updated.memberships.next_inference_port(updated.inference_port_or_default()));
+    // Only the network this machine works for gets a runtime and a port.
+    let serves = membership.role == crate::memberships::RemoteRole::Worker && !membership.validator;
+    if serves {
+        membership.inference_port =
+            Some(updated.memberships.next_inference_port(updated.inference_port_or_default()));
+    }
     if let Err(refusal) = updated.memberships.insert(&own_id, membership.clone()) {
         return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
     }
@@ -597,6 +626,12 @@ pub(super) async fn join_network(
     }
     *config = updated.clone();
     drop(config);
+    // The operator confirmed it: the own network stops serving, so this
+    // machine serves the network it now works for (decision 9.2).
+    if serves && own_serving {
+        info!("unloading the own network's slice: this machine now works for {}", membership.display_name);
+        state.runtime.stop().await;
+    }
     if let Some(registry) = crate::registry::get() {
         if let Err(error) = crate::registry::start_membership(registry, &updated, &membership).await {
             warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "joined, but the context did not start: {error:#}");

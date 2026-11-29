@@ -78,8 +78,6 @@ impl RemoteRole {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MembershipQuotas {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vram_bytes: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_bytes: Option<u64>,
 }
 
@@ -167,25 +165,6 @@ pub fn disk_quota_refusal(quotas: &MembershipQuotas, used: u64, incoming: u64) -
     })
 }
 
-/// Why a membership's deploy does not fit its quota (plan task 5.1).
-pub fn vram_quota_refusal(quotas: &MembershipQuotas, slice_bytes: u64) -> Option<String> {
-    let limit = quotas.vram_bytes?;
-    (slice_bytes > limit).then(|| {
-        format!(
-            "membership_quota_exceeded: the slice needs {:.1} GiB of weights and this network's VRAM quota on this machine is {:.1} GiB",
-            slice_bytes as f64 / 1_073_741_824.0,
-            limit as f64 / 1_073_741_824.0
-        )
-    })
-}
-
-/// Whether an own-network slice of `needed` bytes is kept out by remote
-/// slices: it does not fit the free VRAM plus what the own slice it replaces
-/// releases (plan task 5.2).
-pub fn blocked_by_remote(needed: u64, free: u64, own_loaded: u64) -> bool {
-    needed > free.saturating_add(own_loaded)
-}
-
 /// One network this node joined besides its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemoteMembership {
@@ -214,6 +193,12 @@ pub struct RemoteMembership {
     /// membership saved before, which gets one at start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_port: Option<u16>,
+    /// Admitted as a validator of that network (validators spec, 1): a worker
+    /// that re-runs sampled work and serves no slice. Any number of validator
+    /// memberships may coexist; only one plain worker membership may
+    /// (single-network workers spec, section 2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub validator: bool,
 }
 
 /// The networks this node joined besides its own.
@@ -231,6 +216,26 @@ pub enum JoinRefusal {
     /// The node is already a member there, with this role. Changing role is
     /// leave and join again.
     AlreadyMember { role: RemoteRole },
+    /// A worker join while the node already works for another network
+    /// (single-network workers spec, section 3): it serves one network.
+    AlreadyAWorker { network: String },
+    /// A worker join while the own network has members besides this machine:
+    /// the admin of a populated network keeps serving it (decision 9.4).
+    OwnNetworkHasMembers,
+    /// A worker join while the own network serves a slice, without the
+    /// operator's confirmation that it is unloaded (decision 9.2).
+    OwnNetworkServing,
+}
+
+/// What a worker join is checked against that `Memberships` cannot see.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct JoinContext {
+    /// The own network has members besides this machine.
+    pub own_has_members: bool,
+    /// The own runtime serves a slice now.
+    pub own_serving: bool,
+    /// The operator confirmed the own slice is unloaded to join.
+    pub unload_own: bool,
 }
 
 impl JoinRefusal {
@@ -238,6 +243,9 @@ impl JoinRefusal {
         match self {
             Self::OwnNetwork => "own_network",
             Self::AlreadyMember { .. } => "already_member",
+            Self::AlreadyAWorker { .. } => "already_a_worker",
+            Self::OwnNetworkHasMembers => "own_network_has_members",
+            Self::OwnNetworkServing => "own_network_serving",
         }
     }
 }
@@ -253,6 +261,16 @@ impl std::fmt::Display for JoinRefusal {
                     RemoteRole::Visitor => "visitor",
                     RemoteRole::Worker => "worker",
                 }
+            ),
+            Self::AlreadyAWorker { network } => write!(
+                f,
+                "this machine already works for network '{network}'; a machine serves one network, leave it first"
+            ),
+            Self::OwnNetworkHasMembers => f.write_str(
+                "this machine's own network has other members; it keeps serving them and cannot work for another network",
+            ),
+            Self::OwnNetworkServing => f.write_str(
+                "this machine's own network is serving a model; confirm that it is unloaded to work for another network",
             ),
         }
     }
@@ -282,11 +300,68 @@ impl Memberships {
         Ok(())
     }
 
+    /// The one membership this machine works for: a worker that is not a
+    /// validator (single-network workers spec, section 2).
+    pub fn worker(&self) -> Option<&RemoteMembership> {
+        self.remote
+            .iter()
+            .find(|m| m.role == RemoteRole::Worker && !m.validator)
+    }
+
+    /// A development state from before the rule: keeps the first plain
+    /// worker membership and turns every other one into a visitor (spec
+    /// section 7). Returns the names it changed.
+    pub fn keep_one_worker(&mut self) -> Vec<String> {
+        let mut seen = false;
+        let mut changed = Vec::new();
+        for m in &mut self.remote {
+            if m.role == RemoteRole::Worker && !m.validator {
+                if seen {
+                    m.role = RemoteRole::Visitor;
+                    m.inference_port = None;
+                    m.delegated = false;
+                    changed.push(m.display_name.clone());
+                }
+                seen = true;
+            }
+        }
+        changed
+    }
+
+    /// The rules a worker join adds (spec section 3). A visitor or validator
+    /// join passes: any number of those may coexist.
+    pub fn check_worker_join(
+        &self,
+        role: RemoteRole,
+        validator: bool,
+        context: JoinContext,
+    ) -> Result<(), JoinRefusal> {
+        if role != RemoteRole::Worker || validator {
+            return Ok(());
+        }
+        if let Some(existing) = self.worker() {
+            return Err(JoinRefusal::AlreadyAWorker { network: existing.display_name.clone() });
+        }
+        if context.own_has_members {
+            return Err(JoinRefusal::OwnNetworkHasMembers);
+        }
+        if context.own_serving && !context.unload_own {
+            return Err(JoinRefusal::OwnNetworkServing);
+        }
+        Ok(())
+    }
+
     /// Adds a membership the remote network approved. Refused by the same
     /// rules as [`Self::check_join`], so an approval that raced a second join
     /// cannot create a duplicate.
     pub fn insert(&mut self, own: &NetworkId, membership: RemoteMembership) -> Result<(), JoinRefusal> {
         self.check_join(own, &membership.network_id)?;
+        // A second worker that raced the first is refused here too.
+        if membership.role == RemoteRole::Worker && !membership.validator {
+            if let Some(existing) = self.worker() {
+                return Err(JoinRefusal::AlreadyAWorker { network: existing.display_name.clone() });
+            }
+        }
         self.remote.push(membership);
         Ok(())
     }
@@ -304,32 +379,23 @@ impl Memberships {
     /// Gives every membership without a port one (memberships saved before
     /// 5.0). Returns whether any changed.
     pub fn assign_inference_ports(&mut self, own_port: u16) -> bool {
-        let mut changed = false;
-        for index in 0..self.remote.len() {
-            if self.remote[index].inference_port.is_none() {
-                let port = self.next_inference_port(own_port);
-                self.remote[index].inference_port = Some(port);
-                changed = true;
-            }
-        }
-        changed
+        // Only the network this machine works for has an inference server.
+        let Some(index) = self
+            .remote
+            .iter()
+            .position(|m| m.role == RemoteRole::Worker && !m.validator && m.inference_port.is_none())
+        else {
+            return false;
+        };
+        let port = self.next_inference_port(own_port);
+        self.remote[index].inference_port = Some(port);
+        true
     }
 
     /// Removes a membership; returns it when there was one.
     pub fn remove(&mut self, id: &NetworkId) -> Option<RemoteMembership> {
         let index = self.remote.iter().position(|m| &m.network_id == id)?;
         Some(self.remote.remove(index))
-    }
-
-    /// Memberships whose management is delegated to their admins.
-    pub fn delegated_count(&self) -> usize {
-        self.remote.iter().filter(|m| m.delegated).count()
-    }
-
-    /// Decision 5: with two or more delegated memberships, remote admins may
-    /// only start model downloads on this machine.
-    pub fn delegation_limited(&self) -> bool {
-        self.delegated_count() >= 2
     }
 
     /// The membership a model reference names by network, matching the
@@ -410,7 +476,7 @@ mod tests {
         assert_eq!(owner_of_in(&root, &[b.clone(), c.clone()], &path), Some(b.clone()));
         assert_eq!(owned_bytes_in(&root, &b), 5 << 30);
         assert_eq!(owned_bytes_in(&root, &c), 0);
-        let quotas = MembershipQuotas { vram_bytes: None, disk_bytes: Some(8 << 30) };
+        let quotas = MembershipQuotas { disk_bytes: Some(8 << 30) };
         assert!(disk_quota_refusal(&quotas, owned_bytes_in(&root, &b), 2 << 30).is_none());
         assert!(disk_quota_refusal(&quotas, owned_bytes_in(&root, &b), 4 << 30).is_some());
         // A file gone from disk no longer counts.
@@ -422,46 +488,17 @@ mod tests {
     }
 
     #[test]
-    fn an_own_slice_is_blocked_only_when_remote_slices_leave_too_little() {
-        let gib = 1u64 << 30;
-        // 6 GiB free, the own slice it replaces frees 4: an 8 GiB slice fits.
-        assert!(!blocked_by_remote(8 * gib, 6 * gib, 4 * gib));
-        assert!(blocked_by_remote(11 * gib, 6 * gib, 4 * gib));
-    }
-
-    #[test]
-    fn a_slice_over_the_vram_quota_is_refused() {
-        let gib = 1u64 << 30;
-        let quotas = MembershipQuotas { vram_bytes: Some(8 * gib), disk_bytes: None };
-        assert!(vram_quota_refusal(&quotas, 8 * gib).is_none());
-        let refusal = vram_quota_refusal(&quotas, 9 * gib).unwrap();
-        assert!(refusal.starts_with("membership_quota_exceeded"));
-        assert!(vram_quota_refusal(&MembershipQuotas::default(), 100 * gib).is_none());
-    }
-
-    #[test]
-    fn each_membership_gets_its_own_inference_port() {
+    fn only_the_worker_membership_gets_an_inference_port() {
         let mut memberships = Memberships::default();
-        for (index, id) in ["a", "b", "c"].iter().enumerate() {
-            memberships.remote.push(RemoteMembership {
-                network_id: NetworkId::new(*id),
-                display_name: id.to_string(),
-                role: RemoteRole::Worker,
-                connection_key: String::new(),
-                network: Default::default(),
-                bootstrap_nodes: vec![],
-                relay_peers: vec![],
-                delegated: false,
-                quotas: Default::default(),
-                joined_at: 0,
-                inference_port: (index == 1).then_some(8182),
-            });
-        }
+        memberships.remote.push(membership("v", "V", RemoteRole::Visitor));
+        let mut validator = membership("x", "X", RemoteRole::Worker);
+        validator.validator = true;
+        memberships.remote.push(validator);
+        memberships.remote.push(membership("c", "C", RemoteRole::Worker));
         assert!(memberships.assign_inference_ports(8181));
-        let ports: Vec<_> = memberships.remote.iter().map(|m| m.inference_port.unwrap()).collect();
-        assert_eq!(ports, vec![8183, 8182, 8184]);
+        let ports: Vec<_> = memberships.remote.iter().map(|m| m.inference_port).collect();
+        assert_eq!(ports, vec![None, None, Some(8182)]);
         assert!(!memberships.assign_inference_ports(8181));
-        assert_eq!(memberships.next_inference_port(8181), 8185);
     }
 
     use super::*;
@@ -479,6 +516,7 @@ mod tests {
             quotas: Default::default(),
             joined_at: 0,
             inference_port: None,
+            validator: false,
         }
     }
 
@@ -521,15 +559,52 @@ mod tests {
     }
 
     #[test]
-    fn delegation_is_limited_from_two_delegated_memberships() {
+    fn a_machine_works_for_one_network_and_visits_or_validates_any() {
+        let own = NetworkId::new("own");
+        let free = JoinContext::default();
         let mut m = Memberships::default();
-        let mut a = membership("a", "A", RemoteRole::Worker);
-        a.delegated = true;
-        m.remote.push(a.clone());
-        assert!(!m.delegation_limited());
-        a.network_id = NetworkId::new("b");
-        m.remote.push(a);
-        assert!(m.delegation_limited());
+        assert!(m.check_worker_join(RemoteRole::Worker, false, free).is_ok());
+        m.insert(&own, membership("c", "C", RemoteRole::Worker)).unwrap();
+        assert_eq!(m.worker().unwrap().display_name, "C");
+        assert_eq!(
+            m.check_worker_join(RemoteRole::Worker, false, free),
+            Err(JoinRefusal::AlreadyAWorker { network: "C".into() })
+        );
+        assert!(m.check_worker_join(RemoteRole::Worker, true, free).is_ok());
+        assert!(m.check_worker_join(RemoteRole::Visitor, false, free).is_ok());
+        let mut validator = membership("v", "V", RemoteRole::Worker);
+        validator.validator = true;
+        m.insert(&own, validator).unwrap();
+        assert!(m.insert(&own, membership("d", "D", RemoteRole::Worker)).is_err());
+        assert_eq!(m.worker().unwrap().display_name, "C");
+    }
+
+    #[test]
+    fn a_development_state_with_two_workers_keeps_the_first() {
+        let mut m = Memberships::default();
+        m.remote.push(membership("c", "C", RemoteRole::Worker));
+        m.remote.push(membership("d", "D", RemoteRole::Worker));
+        assert_eq!(m.keep_one_worker(), vec!["D".to_string()]);
+        assert_eq!(m.worker().unwrap().display_name, "C");
+        assert_eq!(m.get(&NetworkId::new("d")).unwrap().role, RemoteRole::Visitor);
+        assert!(m.keep_one_worker().is_empty());
+    }
+
+    #[test]
+    fn a_worker_join_respects_the_own_network() {
+        let m = Memberships::default();
+        let populated = JoinContext { own_has_members: true, ..Default::default() };
+        assert_eq!(
+            m.check_worker_join(RemoteRole::Worker, false, populated),
+            Err(JoinRefusal::OwnNetworkHasMembers)
+        );
+        let serving = JoinContext { own_serving: true, ..Default::default() };
+        assert_eq!(
+            m.check_worker_join(RemoteRole::Worker, false, serving),
+            Err(JoinRefusal::OwnNetworkServing)
+        );
+        let confirmed = JoinContext { own_serving: true, unload_own: true, ..Default::default() };
+        assert!(m.check_worker_join(RemoteRole::Worker, false, confirmed).is_ok());
     }
 
     #[test]

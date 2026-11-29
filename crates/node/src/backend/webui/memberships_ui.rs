@@ -79,6 +79,9 @@ pub(super) async fn list_memberships(
             "state": link_state(running, peers),
             "peers": peers,
             "delegated": membership.delegated,
+            "validator": membership.validator,
+            // The one network this machine works for (single-network workers).
+            "serving": membership.role == crate::memberships::RemoteRole::Worker && !membership.validator,
             "quotas": membership.quotas,
             "inference_port": membership.inference_port,
             "joined_at": membership.joined_at,
@@ -97,7 +100,7 @@ pub(super) async fn list_memberships(
             "peers": own_peers,
         },
         "remote": remote,
-        "delegation_limited": config.memberships.delegation_limited(),
+        "worker_network_id": config.memberships.worker().map(|m| m.network_id.as_str().to_string()),
     }))
     .into_response()
 }
@@ -133,6 +136,14 @@ pub(super) async fn update_membership(
         membership.quotas = quotas;
     }
     if let Some(delegated) = update.delegated {
+        // Only the network this machine works for may manage it.
+        if delegated && (membership.role != crate::memberships::RemoteRole::Worker || membership.validator) {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({ "reason": "not_the_worker_network", "error": "only the network this machine works for can manage it" })),
+            )
+                .into_response();
+        }
         membership.delegated = delegated;
     }
     let saved = membership.clone();
@@ -150,7 +161,6 @@ pub(super) async fn update_membership(
         "network_id": saved.network_id.as_str(),
         "quotas": saved.quotas,
         "delegated": saved.delegated,
-        "delegation_limited": updated.memberships.delegation_limited(),
     }))
     .into_response()
 }
@@ -161,7 +171,6 @@ async fn apply_to_contexts(own: &crate::config::Config) {
     let Some(registry) = crate::registry::get() else {
         return;
     };
-    let limited = own.memberships.delegation_limited();
     for membership in &own.memberships.remote {
         let Some((auth, _)) = registry
             .get(&membership.network_id)
@@ -172,7 +181,6 @@ async fn apply_to_contexts(own: &crate::config::Config) {
         let mut config = auth.write().await;
         config.admin_delegated = membership.delegated;
         config.serving_quotas = membership.quotas;
-        config.serving_delegation_limited = limited;
     }
 }
 

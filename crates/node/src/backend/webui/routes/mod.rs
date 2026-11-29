@@ -759,10 +759,6 @@ pub(crate) fn route_scope(method: &Method, path: &str) -> RouteScope {
 pub(crate) struct RemoteManagement {
     pub(crate) profile: crate::profile::NodeProfile,
     pub(crate) admin_delegated: bool,
-    /// Decision 5 (plan task 5.4): with two or more delegated memberships,
-    /// delegation keeps model downloads only - the plugin surface stays the
-    /// local operator's.
-    pub(crate) delegation_limited: bool,
 }
 
 impl RemoteManagement {
@@ -775,7 +771,6 @@ impl RemoteManagement {
     fn delegated(self) -> bool {
         self.profile == crate::profile::NodeProfile::Worker
             && self.admin_delegated
-            && !self.delegation_limited
     }
 }
 
@@ -881,47 +876,15 @@ mod policy_tests {
     const DELEGATED_WORKER: RemoteManagement = RemoteManagement {
         profile: crate::profile::NodeProfile::Worker,
         admin_delegated: true,
-        delegation_limited: false,
     };
     const WITHHELD_WORKER: RemoteManagement = RemoteManagement {
         profile: crate::profile::NodeProfile::Worker,
         admin_delegated: false,
-        delegation_limited: false,
     };
     const ADMIN_NODE: RemoteManagement = RemoteManagement {
         profile: crate::profile::NodeProfile::Admin,
         admin_delegated: false,
-        delegation_limited: false,
     };
-    const LIMITED_WORKER: RemoteManagement = RemoteManagement {
-        profile: crate::profile::NodeProfile::Worker,
-        admin_delegated: true,
-        delegation_limited: true,
-    };
-
-    #[test]
-    fn a_worker_delegated_to_several_networks_keeps_downloads_only() {
-        let plugin = node_to_node_scope(
-            &Method::POST,
-            "/api/ui/plugins/activate",
-            RouteScope::LocalOnly,
-            LIMITED_WORKER,
-        );
-        assert_eq!(plugin, RouteScope::LocalOnly);
-        let download = node_to_node_scope(
-            &Method::POST,
-            "/api/ui/model-provider/downloads",
-            RouteScope::ServingMember,
-            LIMITED_WORKER,
-        );
-        assert_eq!(download, RouteScope::AnyAdmin);
-        // One delegated network keeps the whole plugin surface.
-        assert_eq!(
-            node_to_node_scope(&Method::POST, "/api/ui/plugins/activate", RouteScope::LocalOnly, DELEGATED_WORKER),
-            RouteScope::AnyAdmin
-        );
-    }
-
     #[test]
     fn another_node_needs_an_admin_to_download_or_rescan_here() {
         let post = |path: &str| {

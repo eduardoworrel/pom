@@ -1421,6 +1421,7 @@ mod registry_membership_tests {
             quotas: Default::default(),
             joined_at: 0,
             inference_port: None,
+            validator: false,
         });
         let b = crate::registry::CallNetwork(crate::memberships::NetworkId::new("b"));
         // A membership runtime's config takes its own network's key.
@@ -1878,7 +1879,6 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
-            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -1963,7 +1963,6 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
-            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,

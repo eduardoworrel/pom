@@ -972,11 +972,6 @@ impl NodeRuntime {
         self.assignment.clone()
     }
 
-    /// The journal this runtime keeps its slice in.
-    pub(crate) fn last_slice_path(&self) -> &std::path::Path {
-        &self.last_slice_path
-    }
-
     /// Brings back the slice its journal recorded, as a start after a
     /// restart: serving, idle or a pending attempt within its budget.
     pub(crate) async fn restore_recorded_slice(&self) {

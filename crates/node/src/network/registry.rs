@@ -303,10 +303,10 @@ pub(crate) fn membership_config(
     config.relay_peers = membership.relay_peers.clone();
     config.profile = membership.role.profile();
     config.admin_delegated = membership.delegated;
+    config.validator = membership.validator;
     config.memberships = Default::default();
     config.serving_network = Some(membership.network_id.clone());
     config.serving_quotas = membership.quotas;
-    config.serving_delegation_limited = own.memberships.delegation_limited();
     // Its inference server is its own (plan task 5.0).
     if membership.inference_port.is_some() {
         config.inference_port = membership.inference_port;
@@ -346,6 +346,7 @@ fn attach_with_trust(
     let port = membership.inference_port.or(own.inference_port);
     let attached = own.attach_with_inference_port(port).with_admission(auth, trust.clone());
     attached.set_profile(membership.role.profile());
+    attached.set_validator(membership.validator);
     attached.set_policy_principal_pubkey(trust.current_primary().pubkey);
     attached.set_trust_version(trust.chain_version());
     Ok(Arc::new(attached))
@@ -366,7 +367,10 @@ pub(crate) async fn start_membership(
     let assignment = Arc::new(tokio::sync::RwLock::new(None));
     context.clone().start_attached(assignment.clone()).await?;
     registry.insert(membership.network_id.clone(), context.clone());
-    if let Some((auth, _)) = context.admission_parts() {
+    // Only the network this machine works for gets a runtime (single-network
+    // workers spec, section 2): visitors and validators serve no slice.
+    let serves = membership.role == crate::memberships::RemoteRole::Worker && !membership.validator;
+    if let Some((auth, _)) = context.admission_parts().filter(|_| serves) {
         let journal = crate::lastslice::path_for_membership(
             &crate::config::Config::config_path(),
             Some(&membership.network_id),
@@ -570,6 +574,7 @@ mod tests {
             quotas: Default::default(),
             joined_at: 1,
             inference_port: None,
+            validator: false,
         }
     }
 

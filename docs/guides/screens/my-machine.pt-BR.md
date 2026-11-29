@@ -32,12 +32,12 @@ Num worker: se os admins da rede podem baixar modelos e gerenciar plugins nesta 
 
 ## Outras redes
 
-Quando esta máquina está em redes além da sua, **Outras redes** as lista. Numa rede em que ela é worker, defina o máximo de VRAM e de disco que aquela rede pode ocupar aqui (vazio é sem limite) e se os admins dela podem gerenciar esta máquina; **Salvar** aplica na hora. Toda rede mostra o crédito restante lá e o que foi gasto, com um total abaixo. O que esta máquina ganhou como worker ainda não é registrado nela.
+Quando esta máquina está em redes além da sua, **Outras redes** as lista. Uma máquina trabalha para uma rede por vez: a sua, ou uma rede em que entrou como worker, marcada **servindo**. Para essa rede e para qualquer rede em que ela é validadora, defina o máximo de disco que os modelos que ela traz podem ocupar aqui (vazio é sem limite); só a rede para a qual ela trabalha pode também gerenciar esta máquina. **Salvar** aplica na hora. Toda rede mostra o crédito restante lá e o que foi gasto, com um total abaixo. O que esta máquina ganhou como worker ainda não é registrado nela.
 
 ![Outras redes em Minha máquina: limites e delegação de uma rede em que é worker, crédito de uma em que é visitante.](../images/pt-BR/my-machine-networks.webp)
 
-:::note Duas redes gerenciando esta máquina
-Quando duas ou mais redes gerenciam esta máquina, os admins delas só podem baixar modelos aqui; plugins e arquivos ficam com você.
+:::note Trabalhando para outra rede
+Enquanto esta máquina trabalha para outra rede, a sua rede continua ligada mas não serve modelo, e a tela de Implantar avisa isso. Saia daquela rede para servir a sua de novo.
 :::
 
 :::warn Sair da rede

@@ -15,7 +15,7 @@ POM Cloud (Redes, nas versões anteriores) é o diretório: a sua própria rede 
 
 ## Várias redes ao mesmo tempo
 
-A sua própria rede está sempre ligada. Entrar em outra rede a acrescenta ao lado da sua: nada reinicia, e esta máquina continua servindo a sua rede enquanto serve a nova. Ela pode estar em várias redes ao mesmo tempo, como worker em algumas e visitante em outras. O ícone de redes na barra superior lista essas redes e sai de qualquer uma; Minha Máquina define o que cada uma pode usar aqui.
+A sua própria rede está sempre ligada. Entrar em outra rede a acrescenta ao lado da sua, e nada reinicia. Uma máquina trabalha para uma rede por vez: entrar numa como worker faz a sua rede parar de servir (você é perguntado antes, e é recusado enquanto a sua rede tem outros membros, pois ela continua servindo a eles). Como visitante ou validadora, ela pode entrar em quantas redes quiser. O ícone de redes na barra superior lista essas redes e sai de qualquer uma; Minha Máquina define o que cada uma pode usar aqui.
 
 ## Lendo uma linha
 

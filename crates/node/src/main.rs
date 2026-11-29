@@ -998,9 +998,15 @@ async fn async_main(
             crate::webui::standby::discard();
             info!("the own network is back from standby; the other network is now a membership");
         }
-        // Memberships saved before each had its own inference port get one.
+        // A machine serves one network: a development state with several
+        // worker memberships keeps the first (single-network workers spec).
+        let demoted = config.memberships.keep_one_worker();
+        if !demoted.is_empty() {
+            warn!("a machine works for one network; now a visitor in: {}", demoted.join(", "));
+        }
+        // The worker membership saved before it had an inference port gets one.
         let own_port = config.inference_port_or_default();
-        if config.memberships.assign_inference_ports(own_port) {
+        if config.memberships.assign_inference_ports(own_port) || !demoted.is_empty() {
             config.save()?;
         }
     }
@@ -1234,7 +1240,6 @@ fn blank_config(gateway_port: u16, p2p_port: u16) -> config::Config {
         memberships: Default::default(),
         serving_network: None,
         serving_quotas: Default::default(),
-        serving_delegation_limited: false,
         // A new machine starts with iroh on: the hub line hides workers, but a
         // fresh network still reaches NAT-hidden visitors through relays
         // (spec 2026-11-15).
@@ -2265,7 +2270,13 @@ async fn start_node(
     // intent: the node comes back serving what it served. The journal is not
     // consumed before the attempt is persisted again, because a native crash can
     // happen between the read and the start of the load.
-    node_runtime.restore_recorded_slice().await;
+    // While the machine works for another network the own one serves no
+    // slice (single-network workers spec, section 2).
+    if app_config.memberships.worker().is_none() {
+        node_runtime.restore_recorded_slice().await;
+    } else {
+        info!("the own slice is not restored: this machine works for another network");
+    }
     crate::registry::restore_membership_slices().await;
 
     gateway_task.await??;

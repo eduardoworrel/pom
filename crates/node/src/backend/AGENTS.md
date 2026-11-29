@@ -509,6 +509,12 @@ boundary.
   `node.rs::peer_of` finds the peer. `transfer::servable_path` serves a path outside the
   shard folder only when it is in the node's sidecar inventory, and a finished
   download invalidates the receiver's catalog.
+- One serving network (spec `2026-11-29-single-network-workers-design.md`):
+  `webui/lobby.rs::join_network` checks `Memberships::check_worker_join`
+  (`already_a_worker`, `own_network_has_members`, `own_network_serving`) and
+  stops the own runtime on `unload_own`; `webui/jobs_apply.rs` refuses an own
+  apply with `serving_elsewhere`; `metering_verify::does_not_fit` voids a
+  re-execution that would not fit beside the serving slice.
 - `webui/memberships_ui.rs` - the local operator's memberships routes
   (plan task 6.1): list with link state and credit, `PUT` quotas and
   delegation (applied to running contexts), `DELETE` to leave.

@@ -489,10 +489,6 @@ pub struct Config {
     /// That membership's quotas, beside `serving_network` (plan task 5.1).
     #[serde(skip)]
     pub serving_quotas: crate::memberships::MembershipQuotas,
-    /// Two or more memberships are delegated (decision 5, plan task 5.4):
-    /// that network's admins may only start model downloads here.
-    #[serde(skip)]
-    pub serving_delegation_limited: bool,
     /// This file is a local preference shell waiting for first access. It is
     /// set when leaving a network so setup can preserve machine preferences
     /// without booting the old network.
@@ -1728,7 +1724,6 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
-            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -1846,7 +1841,6 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
-            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -2115,7 +2109,6 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
-            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,
@@ -2330,7 +2323,6 @@ mod tests {
             memberships: Default::default(),
             serving_network: None,
             serving_quotas: Default::default(),
-            serving_delegation_limited: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,

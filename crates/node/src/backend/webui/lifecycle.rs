@@ -366,22 +366,6 @@ pub(super) async fn unload_membership(
     Json(json!({ "unloaded": unloaded, "network_id": id.as_str() })).into_response()
 }
 
-/// The remote memberships' loaded slices, for the no-preemption check.
-pub(super) async fn remote_loaded_slices() -> Vec<(crate::memberships::NetworkId, crate::runtime::NodeConfig)> {
-    let mut out = Vec::new();
-    if let Some(registry) = crate::registry::get() {
-        for id in registry.remote_ids() {
-            if let Some(cfg) = match registry.runtime(&id) {
-                Some(runtime) => runtime.config().await,
-                None => None,
-            } {
-                out.push((id, cfg));
-            }
-        }
-    }
-    out
-}
-
 #[derive(Debug, Default, serde::Deserialize)]
 pub(super) struct LeaveMembershipRequest {
     /// The remote membership to leave: its network id or its label.
