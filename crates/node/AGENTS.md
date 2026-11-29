@@ -430,7 +430,11 @@ another plugin's tool through `plugin_tools::call` with `caller_plugin` set
 `main` also serves it on `<project root>/.pom-host-api.sock` (0600,
 `spawn_unix_server`), named to plugins as `host_api.socket_path`. Each install state keeps the release's `sandbox` declaration
 (`PluginStatus.sandbox`, the running artifact's: a development build wins);
-`sandbox_enforced` stays `false` until `pom-plugin-host` applies it. The same states keep the release's `tools` section
+`sandbox_enforced` is `true` once the running host reported a level. An install
+starts the new host through `start_host_in` with the release's own `sandbox`,
+because `start_host` reads the stored state, which still names the previous
+artifact at that point (a fresh GitHub install used to run unsandboxed until the
+node restarted). The same states keep the release's `tools` section
 (`enterprise_protocol::PluginTools`, from the release manifest, the GitHub manifest or the development source's `manifest.json`/`release/manifest.json`); install and the
 development rebuild refuse a section that fails `PluginTools::validate`. `PluginManager::acp_agents` merges the live `acp_agent`
 services with the ones saved under `plugin_acp_agents:<code>` for stopped
@@ -563,7 +567,11 @@ gate's pipeline/public list so a harness key reaches it),
 puts the `GatewayState` in the request extensions and hands the request to the
 one `StreamableHttpService` kept in `GatewayState.mcp` (`McpSessions`). Each
 session is a `PomMcp` handler with its own open-plugin set and peer: a new
-session lists only `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`;
+session lists only `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`,
+`pom.plugin_tools {code}` (describes a plugin's tools and schemas, opens
+nothing) and `pom.call {tool, arguments}` (runs `<code>.<name>` through the
+same `run_plugin_tool` as a direct call, without opening the plugin; `pom.*`
+refused), for clients that do not refresh tools on `list_changed`;
 opening a plugin (the tool, `?plugins=a,b` on `initialize`, or calling one of
 its tools) adds its `<code>.<name>` tools and sends `tools/list_changed`, as
 does `tools_changed` for every session with an open plugin. Tool and node

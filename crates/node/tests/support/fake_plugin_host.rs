@@ -46,6 +46,9 @@ fn main() {
         .open(&log_path)
         .expect("open the fake host log");
     writeln!(log, "POM_PLUGIN_DB={database_path}").expect("write the plugin database path");
+    // Whether the node started this host inside a sandbox policy.
+    let sandbox = std::env::var("POM_PLUGIN_SANDBOX").map(|_| "set").unwrap_or("unset");
+    writeln!(log, "POM_PLUGIN_SANDBOX={sandbox}").expect("write the sandbox marker");
 
     loop {
         let Some(request) = read_frame(&mut reader).expect("ler frame IPC") else {

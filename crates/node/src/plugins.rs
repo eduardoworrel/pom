@@ -1179,8 +1179,21 @@ impl PluginRuntime {
         &self,
         path: &std::path::Path,
     ) -> anyhow::Result<crate::plugin_host::PluginHost> {
+        let declared = self.installed_sandbox().await;
+        self.start_host_in(path, declared).await
+    }
+
+    /// Starts the host of an artifact whose install state is not stored yet:
+    /// `start_host` reads the sandbox from the stored state, which during an
+    /// install still names the previous artifact (or none), so the new release
+    /// must hand in its own.
+    async fn start_host_in(
+        &self,
+        path: &std::path::Path,
+        declared: Option<enterprise_protocol::PluginSandbox>,
+    ) -> anyhow::Result<crate::plugin_host::PluginHost> {
         let database_path = self.plugin_database_path();
-        let sandbox = match self.installed_sandbox().await {
+        let sandbox = match declared {
             Some(sandbox) if !sandbox_switched_off() => {
                 let context = self
                     .host_context
@@ -1865,7 +1878,10 @@ impl PluginRuntime {
                     previous.plugin_path.as_ref().map(std::path::PathBuf::from)
                 }),
             };
-        let host = match self.start_host(&path).await {
+        let host = match self
+            .start_host_in(&path, manifest.manifest.sandbox.clone())
+            .await
+        {
             Ok(host) => host,
             Err(error) => {
                 if let Some(previous_path) = previous_path.as_deref().filter(|path| path.is_file())
@@ -2991,7 +3007,10 @@ impl PluginRuntime {
         if let Some(host) = self.host.lock().await.take() {
             let _ = host.stop().await;
         }
-        let host = self.start_host(&path).await.map_err(|error| {
+        let host = self
+            .start_host_in(&path, manifest.manifest.sandbox.clone())
+            .await
+            .map_err(|error| {
             LicenseClientError::new(LicenseErrorCode::ServerError, error.to_string())
         })?;
         *self.host.lock().await = Some(host);
@@ -3113,7 +3132,7 @@ impl PluginRuntime {
                 ));
             }
         }
-        let host = match self.start_host(&path).await {
+        let host = match self.start_host_in(&path, installed.sandbox.clone()).await {
             Ok(host) => host,
             Err(error) => {
                 if let Some(old_path) = old_path.as_deref().filter(|path| path.is_file()) {
@@ -3255,7 +3274,7 @@ impl PluginRuntime {
                 ));
             }
         }
-        let host = match self.start_host(&path).await {
+        let host = match self.start_host_in(&path, sandbox.clone()).await {
             Ok(host) => host,
             Err(error) => {
                 if let Some(old_path) = old_path.as_deref().filter(|path| path.is_file()) {
@@ -8554,6 +8573,78 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_github_install_starts_its_host_inside_the_release_sandbox() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let _environment = RestoreEnvironment::capture(&[
+            "POM_HOME",
+            "POM_PLUGIN_HOST",
+            "POM_FAKE_HOST_LOG",
+            "POM_FAKE_HOST_UPSTREAM",
+            "POM_FAKE_HOST_READY_ERROR",
+        ]);
+        let host_log = directory.path().join("host.log");
+        let data_dir = directory.path().join("data");
+        std::fs::create_dir(&data_dir).expect("create persistent directory");
+        std::env::set_var("POM_HOME", directory.path());
+        std::env::set_var("POM_PLUGIN_HOST", fake_host_binary());
+        std::env::set_var("POM_FAKE_HOST_LOG", &host_log);
+        std::env::remove_var("POM_FAKE_HOST_UPSTREAM");
+        std::env::remove_var("POM_FAKE_HOST_READY_ERROR");
+        let database =
+            Arc::new(crate::db::PomDb::open(data_dir.join("pom.db")).expect("open POM database"));
+        let service = Arc::new(MockLicenseService::new());
+        let manager =
+            PluginManager::test_manager_with_database(&["public_plugin"], service, database);
+        let runtime = manager.runtime_for("public_plugin").expect("runtime");
+
+        let bytes = b"public release artifact".to_vec();
+        let sandbox = enterprise_protocol::PluginSandbox::default();
+        let manifest: crate::plugin_github::GithubPluginManifest =
+            serde_json::from_value(serde_json::json!({
+                "schema": 1, "plugin_code": "public_plugin", "release_id": "v1.0.0",
+                "version": "1.0.0", "os": "linux", "arch": "x86_64", "plugin_abi": 1,
+                "asset": "plugin.so",
+                "sha256": format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes))),
+                "size": bytes.len(), "sandbox": sandbox,
+            }))
+            .expect("release manifest");
+        let repository = crate::plugin_github::GithubRepository {
+            id: "r".into(),
+            repository_url: "https://github.com/o/p".into(),
+            manifest_path: "release/manifest.json".into(),
+            manifest: serde_json::from_value(serde_json::json!({
+                "schema": 1, "plugin_code": "public_plugin", "display_name": "Public",
+                "plugin_abi": 1, "feature_set": [], "artifacts": {}
+            }))
+            .unwrap(),
+            ui_manifest: None,
+            releases: vec![],
+            description: Default::default(),
+            screenshot_urls: vec![],
+            checked_at: String::new(),
+            check_error: None,
+        };
+        runtime
+            .install_public_github_release(
+                &repository,
+                crate::plugin_github::DownloadedRelease { manifest, bytes },
+            )
+            .await
+            .expect("install the GitHub release");
+
+        let status = runtime.status().await;
+        assert!(status.active && status.public_install);
+        assert_eq!(status.sandbox, Some(sandbox));
+        let log = std::fs::read_to_string(&host_log).expect("host log");
+        assert_eq!(
+            log.lines().filter(|line| line.starts_with("POM_PLUGIN_SANDBOX=")).last(),
+            Some("POM_PLUGIN_SANDBOX=set"),
+            "the freshly installed release runs inside its sandbox: {log}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_local_development_install_runs_without_granting_or_deactivating_a_license() {
         let _serial = REAL_HOST.lock().await;
         let directory = tempfile::tempdir().expect("tempdir");
@@ -8596,6 +8687,12 @@ pub(crate) mod tests {
         assert!(status.active, "the local plugin host should be ready");
         assert!(status.development_install);
         assert_eq!(status.sandbox, Some(sandbox), "the screen reads the declared sandbox");
+        let log = std::fs::read_to_string(&host_log).expect("host log");
+        assert_eq!(
+            log.lines().filter(|line| line.starts_with("POM_PLUGIN_SANDBOX=")).last(),
+            Some("POM_PLUGIN_SANDBOX=set"),
+            "the first install starts its host inside the declared sandbox: {log}"
+        );
         let saved = database
             .local_setting_json("plugin_dev_install:local_plugin")
             .expect("development install lookup")

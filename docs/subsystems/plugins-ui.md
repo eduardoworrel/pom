@@ -430,7 +430,10 @@ takes longer starts in the background, returns a handle and is polled by a
 second tool. The serialized result is at most 1 MiB. The agent side is `/mcp`
 (`http-api.md`); the first providers are the harness plugin (six tools, with
 `notify_user`/`ask_user` confirmations) and openmausbot (six tools, calling
-and called). Code: `crates/node/src/plugin_tools.rs`, `mcp.rs`.
+and called). Clients that do not reread the tool list after `list_changed`
+use the built-ins `pom.plugin_tools {code}` (descriptions and input schemas,
+opens nothing) and `pom.call {tool, arguments}` (runs `<code>.<name>` without
+opening the plugin). Code: `crates/node/src/plugin_tools.rs`, `mcp.rs`.
 
 The same release manifest may carry a `sandbox` section
 (`PluginManifest.sandbox`, `enterprise_protocol::sandbox`): `network`
@@ -454,7 +457,10 @@ isolated yet.
 
 On Linux and macOS the node resolves the declaration into a policy
 (`plugins::sandbox_launch`) and `pom-plugin-host` applies it before loading the
-plugin (`crates/plugin-host/AGENTS.md`): Landlock and seccomp on Linux, a
+plugin (`crates/plugin-host/AGENTS.md`). An install or update (GitHub,
+licensed or development rebuild) starts the new host with the new release's
+own declaration (`start_host_in`), before its install state is stored; a
+restart reads it back from that stored state. Landlock and seccomp on Linux, a
 Seatbelt profile through `sandbox_init` on macOS (level `baseline`, no PID
 namespace; a `TMPDIR` too long for engine sockets moves to
 `/private/tmp/pom-<code>` instead of `/dev/shm`). What changes for a sandboxed
