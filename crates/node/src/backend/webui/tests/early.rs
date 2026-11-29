@@ -555,3 +555,61 @@ mod transport_tests {
         assert_eq!(body["restart_needed"], true);
     }
 }
+
+#[cfg(test)]
+mod leave_membership_tests {
+    use super::*;
+    use crate::gateway::testkit::{body_of, state_with};
+    use crate::memberships::{NetworkId, RemoteMembership, RemoteRole};
+
+    fn membership(id: &str, name: &str) -> RemoteMembership {
+        RemoteMembership {
+            network_id: NetworkId::new(id),
+            display_name: name.into(),
+            role: RemoteRole::Visitor,
+            connection_key: "k".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn leaving_a_remote_membership_keeps_the_own_network_and_the_others() {
+        let state = state_with("me", vec![]).await;
+        {
+            let mut config = state.auth.write().await;
+            config.memberships.remote.push(membership("bbbb", "B"));
+            config.memberships.remote.push(membership("cccc", "C"));
+        }
+        let resp = leave_membership(&state, "B").await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = body_of(resp).await;
+        assert_eq!(body["restart"], false);
+        assert_eq!(body["network_id"], "bbbb");
+        let config = state.auth.read().await.clone();
+        assert_eq!(config.memberships.remote.len(), 1);
+        assert_eq!(config.memberships.remote[0].network_id.as_str(), "cccc");
+        // Saved, not only in memory.
+        let saved: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(config.saved_at.as_ref().unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved["memberships"]["remote"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_own_network_and_a_stranger_cannot_be_left_as_memberships() {
+        let state = state_with("me", vec![]).await;
+        let own = NetworkId::of_document(&state.admin_trust.document());
+        let resp = leave_membership(&state, own.as_str()).await;
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(body_of(resp).await["reason"], "own_network");
+        let resp = leave_membership(&state, "nobody").await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert_eq!(body_of(resp).await["reason"], "not_a_member");
+    }
+}

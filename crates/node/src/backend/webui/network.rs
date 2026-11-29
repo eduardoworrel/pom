@@ -415,7 +415,14 @@ pub(crate) async fn notify_principal_of_departure(state: &GatewayState) {
     // needs neither side to have admitted the other, which is exactly the
     // case of a node that joined and was never seen as a peer: without it
     // the principal kept the approval and the node could walk back in.
-    let Some(key) = crate::pkarr_node::PkarrNode::public_key_uri_from_hex(&primary.pubkey) else {
+    notify_departure_over_lobby(&primary.pubkey).await;
+}
+
+/// The departure notice by the principal's key, over the lobby connection:
+/// it needs no admission on either side. Also how a remote membership tells
+/// its network's principal it is leaving (plan task 3.2).
+pub(crate) async fn notify_departure_over_lobby(primary_pubkey: &str) {
+    let Some(key) = crate::pkarr_node::PkarrNode::public_key_uri_from_hex(primary_pubkey) else {
         return;
     };
     let Ok(client) = crate::network_lobby::client().await else {

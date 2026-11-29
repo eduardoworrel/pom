@@ -311,7 +311,26 @@ pub(super) async fn leave_network(
 pub(super) async fn leave_network_and_reset(
     _auth: ConnectionAuth,
     State(state): State<GatewayState>,
+    body: Option<Json<LeaveMembershipRequest>>,
 ) -> Response {
+    // A remote membership leaves on its own, without a restart (plan 3.2).
+    // An older interface sends no body: with no standby and one remote
+    // membership, that is the network it means.
+    let named = body.and_then(|Json(b)| b.network_id).filter(|id| !id.trim().is_empty());
+    let named = match named {
+        Some(id) => Some(id),
+        None if !super::standby::in_standby() => {
+            let config = state.auth.read().await;
+            match config.memberships.remote.as_slice() {
+                [only] => Some(only.network_id.as_str().to_string()),
+                _ => None,
+            }
+        }
+        None => None,
+    };
+    if let Some(id) = named {
+        return leave_membership(&state, &id).await;
+    }
     // A node's own network is inherent to it and is never dropped. Leaving
     // only means something for a network the node joined.
     let own_network =
@@ -401,6 +420,79 @@ pub(super) async fn leave_network_and_reset(
         tracing::error!("respawn after leaving the network failed, the node stays up: {error}");
     });
     Json(json!({ "left": true, "restored_own_network": restored, "restart": true })).into_response()
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+pub(super) struct LeaveMembershipRequest {
+    /// The remote membership to leave: its network id or its label.
+    #[serde(default)]
+    pub network_id: Option<String>,
+}
+
+/// Leaves one remote membership (plan task 3.2): its principal is told, its
+/// context leaves the registry and forgets its peers, and its entry leaves
+/// `pom.json`. The own network keeps serving and nothing restarts. The kept
+/// trust chain and this machine's API keys stay.
+pub(super) async fn leave_membership(state: &GatewayState, named: &str) -> Response {
+    let own_id = crate::memberships::NetworkId::of_document(&state.admin_trust.document());
+    let mut config = state.auth.write().await;
+    let id = if own_id.as_str() == named {
+        own_id.clone()
+    } else {
+        match config.memberships.find_by_label(named) {
+            Ok(Some(found)) => found.network_id.clone(),
+            Ok(None) => crate::memberships::NetworkId::new(named),
+            Err(choices) => {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "reason": "ambiguous_network",
+                        "error": "more than one membership has that name",
+                        "choices": choices,
+                    })),
+                )
+                    .into_response()
+            }
+        }
+    };
+    if id == own_id {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "reason": "own_network",
+                "error": "this is this machine's own network; it cannot be left",
+            })),
+        )
+            .into_response();
+    }
+    let mut updated = config.clone();
+    let Some(membership) = updated.memberships.remove(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "reason": "not_a_member", "error": "this machine is not a member of that network" })),
+        )
+            .into_response();
+    };
+    if let Err(error) = updated.save() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "reason": "config_not_saved", "error": format!("{error:#}") })),
+        )
+            .into_response();
+    }
+    *config = updated;
+    drop(config);
+    if let Some(context) = crate::registry::get().and_then(|registry| registry.remove(&id)) {
+        context.detach().await;
+    }
+    // Best effort, as for the own network: the principal forgets this
+    // machine and rotates that network's key.
+    let trust_path = crate::memberships::membership_trust_path(&id);
+    if let Ok(trust) = crate::admin_trust::AdminTrust::load(&trust_path) {
+        super::network::notify_departure_over_lobby(&trust.current_primary().pubkey).await;
+    }
+    info!(network = %membership.display_name, "left a remote membership; the own network is untouched");
+    Json(json!({ "left": true, "restart": false, "network_id": id.as_str() })).into_response()
 }
 
 /// Deadline of a forwarded `/api/ui/apply`: the peer client's
@@ -705,11 +797,28 @@ pub(super) async fn release_slice(
     }
 }
 
-/// Announce again and go looking for the bootstrap nodes.
+/// Announce again and go looking for the bootstrap nodes. With a
+/// `network_id`, the remote membership's context does it (plan task 3.2);
+/// without one, the own network.
 pub(super) async fn rejoin_network(
     _auth: ConnectionAuth,
     State(state): State<GatewayState>,
+    body: Option<Json<LeaveMembershipRequest>>,
 ) -> Response {
+    if let Some(id) = body.and_then(|Json(b)| b.network_id).filter(|id| !id.trim().is_empty()) {
+        let id = crate::memberships::NetworkId::new(id.trim());
+        let Some(context) = crate::registry::get().and_then(|registry| registry.get(&id)) else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "reason": "not_a_member", "error": "no running context for that network" })),
+            )
+                .into_response();
+        };
+        return match context.rejoin(None).await {
+            Ok(()) => Json(json!({ "detached": false, "network_id": id.as_str() })).into_response(),
+            Err(e) => bad_request(format!("could not return to the network: {e}")),
+        };
+    }
     let assignment = state.local_assignment.read().await.clone();
     match state.network.rejoin(assignment.as_ref()).await {
         Ok(()) => Json(json!({ "detached": false })).into_response(),

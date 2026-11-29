@@ -318,9 +318,16 @@ last):
   it (`visitor_target`). The deploy survey leaves such peers out, and `launch` and add-node
   refuse them as targets (`reason: "visitor_target"`).
 - **Leaving and the own network** (`p2p-network.md` 6.1). `POST
-  /api/ui/network/leave` leaves a network this node joined and restores its
-  own from standby (`restored_own_network` in the answer); on the node's own
-  network it answers `409` with `reason: "own_network"`. `GET /api/ui/connection`
+  /api/ui/network/leave` (`{network_id}`, an id or a membership's name)
+  leaves one remote membership without a restart (`{left, restart: false,
+  network_id}`): its principal is told over the lobby, its context leaves the
+  registry and forgets its peers, its entry leaves `pom.json`; the kept trust
+  chain and the API keys stay. With no body and exactly one membership, that
+  one is meant. `409 own_network` for the own network, `404 not_a_member`,
+  `409 ambiguous_network` when two memberships share the name. A node still in
+  standby (a migration that has not run) keeps the old path, which restores
+  its own network and restarts. `POST /api/ui/rejoin` takes the same optional
+  `{network_id}` to make that membership announce again. `GET /api/ui/connection`
   (local operator only) says where this node stands on its way into its network:
   `{phase, since, last_error, peers, admin_in_sight}`, with `phase` one of `standalone` (an admin, or off
   the network), `discovering` (no admin of the network heard yet),

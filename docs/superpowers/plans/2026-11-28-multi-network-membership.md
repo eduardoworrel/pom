@@ -129,13 +129,18 @@ in `docs/subsystems/build-and-run.md`).
   registry to stop being a process global. The grant's `validator` flag is
   not kept per membership yet (5.x).
 
-- [ ] **3.2 Leave without restart.** `lifecycle.rs::leave_network` (281)
+- [x] **3.2 Leave without restart.** `lifecycle.rs::leave_network` (281)
   and `leave_network_and_reset` (311): leaving a remote membership removes
   it from the registry, closes its connections, drops its files' ownership
   tag (files stay unless the operator deletes them), keeps the API keys.
   Leaving the own network is no longer offered (it is always on); the reset
   path stays for the own network only. `rejoin_network` (709) works per
   membership. Tests.
+  Done in `lifecycle.rs::leave_membership` (body `{network_id}` on
+  `/api/ui/network/leave`, and on `/api/ui/rejoin`). The files' ownership tag
+  waits for 5.3, which introduces it. A left context forgets its peers and
+  stops announcing, but its loop tasks keep ticking idle until the process
+  ends: they have no stop signal yet.
 
 - [ ] **3.3 Ban per membership.** A revocation from B removes only B.
   Test.
