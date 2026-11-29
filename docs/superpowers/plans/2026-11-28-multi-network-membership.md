@@ -307,10 +307,14 @@ in `docs/subsystems/build-and-run.md`).
   name with an own one is no longer dropped as a head alias. Also the
   network Chat's network choice (`routes/NetworkChat.tsx`, `?network_id=`).
 
-- [ ] **6.4 "<brand> Cloud".** The dock's network entry
+- [x] **6.4 "<brand> Cloud".** The dock's network entry
   (`systemApps.tsx`, `nav.network`) gets a new key `nav.cloud` whose text
   interpolates the brand name; `messages.csv`, both locales, the equivalence
   test. Join/leave screens move under it.
+  Done: the entry is the Networks screen's (`nav.publicNetworks` ->
+  `nav.cloud`, `/public-networks`), where joining already lived; My Network
+  (`nav.network`) stays this machine's own network. `formatMessage` now gives
+  every message `{brand}`.
 
 - [ ] **6.5 My Machine.** Quotas per membership, the delegation checkbox per
   membership, earnings per membership and a total per credit unit
