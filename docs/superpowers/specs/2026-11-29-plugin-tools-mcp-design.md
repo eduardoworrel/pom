@@ -1,0 +1,133 @@
+# Plugin tools over MCP - design
+
+Date: 2026-11-29. Status: proposed.
+
+## Intent
+
+Any agent - the POM Chat, an external harness such as Claude Code or
+opencode, or another plugin - can call what the plugins installed on a
+machine offer, and hear what they report, through one standard door. The
+POM Chat is only one caller among others. The harness plugin is the first
+plugin to offer tools: talk to its pi and opencode agents, open a tab in
+herdr, send a message to an agent and follow the work in progress, so one
+chat can coordinate several agents.
+
+## Goals
+
+- The node serves MCP (Model Context Protocol, streamable HTTP) at `/mcp`.
+- A plugin offers tools; the node lists them and forwards each call to it.
+- A plugin's tools reach the model's context only when that plugin is
+  mentioned (`@harness`) or the model opens it - never all at once.
+- A plugin can push an event (an agent finished, a build failed) that MCP
+  clients hear as a notification.
+- Plugin-to-plugin calls go through the same registry.
+
+## Non-goals
+
+- Tools across machines (a plugin on another node). Later, on top of the
+  peer calls that exist.
+- MCP resources and prompts. Tools and notifications only.
+- A plugin running its own MCP server (approach B, rejected).
+
+## Anti-goals
+
+- A context flooded with every installed plugin's tools.
+- A door that bypasses the node's authentication or the sandbox.
+- A change that breaks released POM or released plugins.
+
+## Constraints
+
+- Compatibility policy: released POM refuses unknown fields in a plugin's
+  release manifest, so tools are **not declared in the manifest**; the node
+  asks a running plugin for them (below). A released plugin that does not
+  answer simply offers no tools.
+- Plugins are a process boundary: a call reaches a plugin only through
+  `pom-plugin-host` and the existing C ABI operations.
+- `/v1` routes accept only API keys minted by this node; `/mcp` follows the
+  same rule.
+
+## Approaches
+
+- **A. MCP server in the node, tools offered by the plugins (chosen).** One
+  protocol every agent already speaks; authentication, filtering and
+  notifications live in one place; reuses the plugin RPC and messages.
+  Costs the MCP session and notification work in the node.
+- B. One MCP server per plugin, aggregated by the node. Rejected: one more
+  listening port per plugin inside the sandbox, auth and filtering spread
+  out, and the node ends up a proxy anyway.
+- C. Extend POM's own `/v1/pom/tools` without MCP. Rejected: external agents
+  would need an adapter, against "any agent calls".
+
+## Design
+
+### Plugin side (two new operations, one new host route)
+
+Built on the existing `rpc.<op>` path (`/api/ui/plugins/<code>/rpc/<op>`
+already reaches a plugin's `rpc.<op>` through the host):
+
+- `rpc.tools.list` -> `{ summary, tools: [{ name, description, input_schema }] }`.
+  `summary` is one line saying what the plugin can do (shown while closed).
+  Tool names are short and local (`send_message`); the node exposes them as
+  `<code>.<name>` (`harness.send_message`).
+- `rpc.tools.call` `{ name, arguments }` -> `{ content: [...], is_error? }`
+  (MCP content blocks: text, or an image/resource link).
+- `POST /api/plugin-host/event` `{ type, payload }` (host token, payload
+  <= 64 KiB): the node fans it out to MCP sessions that opened that plugin, as
+  `notifications/message` with `{ plugin, type, payload }`. The existing
+  `plugin.message` (plugin to plugin) stays as it is.
+
+The node reads `tools.list` when the plugin's host becomes ready and again
+on update; an error or unknown operation means "no tools".
+
+### Node side
+
+- `crates/node/src/mcp.rs`: the `/mcp` route (streamable HTTP: JSON-RPC over
+  POST, SSE for server messages), `initialize`, `tools/list`, `tools/call`,
+  `notifications/tools/list_changed`, `notifications/message`. Bearer auth
+  with a node-minted API key, as `/v1`.
+- A tool registry (`plugin_tools.rs`) keyed by `plugin_code`, filled from
+  `tools.list`, cleared when a plugin stops.
+- **Per-session filter (the context rule).** A new session sees only:
+  - `pom.plugins` - lists installed plugins with tools, one `summary` line each;
+  - `pom.open_plugin {code}` / `pom.close_plugin {code}` - adds or removes
+    that plugin's tools in this session and sends `tools/list_changed`.
+
+  A client that wants a plugin open from the start passes it on the URL
+  (`/mcp?plugins=harness`). Calling `harness.x` while closed opens it.
+- Plugin-to-plugin: a plugin calls the same tools through host_api
+  (`POST /api/plugin-host/tools/call {name, arguments}`), no MCP session needed.
+
+### POM Chat
+
+- The Chat becomes an MCP client of its own node. Typing `@harness` (with
+  autocomplete from `pom.plugins`) opens that plugin for the conversation;
+  the open set is saved per chat session.
+- Without a mention only `pom.plugins` and `pom.open_plugin` are sent, so the
+  model can still discover a plugin when the user asks in words.
+- Events from open plugins appear as small cards in the conversation.
+- `/v1/pom/tools` (image tools) keeps working; its tools join the registry as
+  the built-in `image` group.
+
+### Harness tools (first plugin)
+
+Kept few (about six): `list_agents`, `start_agent {kind: pi|opencode, task}`,
+`send_message {agent, text}`, `read_agent {agent, since?}` (status and the
+latest output), `open_herdr_tab {agent}`, `stop_agent {agent}`. Events:
+`agent.finished`, `agent.needs_input`, `agent.failed`.
+
+## Security
+
+- `/mcp` and `tools/call` require a node-minted API key; profiles keep their
+  rules (a tool call runs as the plugin, inside its sandbox).
+- A plugin's tool runs in that plugin; the node never runs tool code.
+- A tool marked `destructive: true` in `tools.list` asks for confirmation in
+  the POM Chat (other clients follow MCP's own annotations).
+
+## Left to the builder
+
+- The MCP library (a Rust crate such as `rmcp`, or a small hand-written
+  JSON-RPC layer) and session storage.
+- Exact event card look in the Chat.
+- Timeouts and limits per call (proposal: 120 s, 1 MiB result).
+- Phasing: 1) registry + `/mcp` + filter; 2) harness tools; 3) Chat
+  mentions and event cards; 4) plugin-to-plugin calls.
