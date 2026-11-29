@@ -449,6 +449,26 @@ impl PomDb {
         })
     }
 
+    /// Turn the `/mcp` permission of an existing active key on or off. Returns
+    /// the updated row, or `None` for an unknown or revoked key.
+    pub fn set_api_key_plugin_tools(&self, id: &str, enabled: bool) -> Result<Option<ApiKey>> {
+        self.with_write("set API key plugin tools", |connection| {
+            let changed = connection.execute(
+                "UPDATE api_keys SET plugin_tools = ? WHERE id = ? AND active = 1",
+                params![enabled as i64, id],
+            )?;
+            if changed == 0 {
+                return Ok(None);
+            }
+            let key = connection.query_row(
+                &format!("SELECT {API_KEY_COLUMNS} FROM api_keys WHERE id = ?"),
+                params![id],
+                api_key_from_row,
+            )?;
+            Ok(Some(key))
+        })
+    }
+
     /// Revoke once, retaining both the inactive key and the first audit event.
     /// `key_or_id` is the tracking id or, for an operator holding it, the
     /// secret itself (matched by hash).

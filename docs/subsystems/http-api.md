@@ -1141,7 +1141,9 @@ tool-call loop against POM; the gateway never runs a tool inside
 versions 2024-11-05 to 2025-11-25) that serves the tools active plugins
 declare in their release manifest. Only this machine's operator opens it
 (`PluginToolsAuth`): an active key this node minted with the plugin-tools
-permission (`POST /admin/api-keys {plugin_tools: true}`; the list returns
+permission (`POST /admin/api-keys {plugin_tools: true}` at creation, or `POST
+/admin/api-keys/:id/plugin-tools {enabled}` on an existing active key - 404
+for an unknown or revoked one, the updated row comes back; the list returns
 `plugin_tools` on every key, off for keys from before the flag), or the
 operator's panel session (a live session cookie naming the operator, or a
 loopback request in local mode - the password header alone is refused - and

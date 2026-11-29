@@ -12,6 +12,7 @@ import { LocaleProvider } from "../i18n/provider";
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   keys: [] as unknown[],
+  refetch: vi.fn(),
 }));
 
 vi.mock("../lib/api", async (original) => ({
@@ -20,7 +21,7 @@ vi.mock("../lib/api", async (original) => ({
 }));
 vi.mock("../lib/queries", async (original) => ({
   ...(await original<typeof import("../lib/queries")>()),
-  useApiKeys: () => ({ data: mocks.keys, isLoading: false, isError: false, isFetching: false, refetch: vi.fn() }),
+  useApiKeys: () => ({ data: mocks.keys, isLoading: false, isError: false, isFetching: false, refetch: mocks.refetch }),
   useNode: () => ({ data: { node_id: "n1" } }),
   useCluster: () => ({ data: { peers: [] } }),
 }));
@@ -85,5 +86,32 @@ describe("ApiKeysTable", () => {
     mocks.keys = [issued(true), { ...issued(false), id: "other", label: "models" }];
     mount();
     expect(screen.getAllByTestId("key-plugin-tools")).toHaveLength(1);
+  });
+
+  it("turns the plugin tools on for an existing key and refreshes the list", async () => {
+    mocks.keys = [issued(false)];
+    mocks.post.mockResolvedValue({ ...issued(true) });
+    mount();
+    const toggle = screen.getByTestId("key-plugin-tools-toggle") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith("/admin/api-keys/k/plugin-tools", { enabled: true }));
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
+  });
+
+  it("turns the plugin tools off for a key that has them", async () => {
+    mocks.keys = [issued(true)];
+    mocks.post.mockResolvedValue({ ...issued(false) });
+    mount();
+    const toggle = screen.getByTestId("key-plugin-tools-toggle") as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith("/admin/api-keys/k/plugin-tools", { enabled: false }));
+  });
+
+  it("offers no toggle on a revoked key", () => {
+    mocks.keys = [{ ...issued(true), active: false }];
+    mount();
+    expect(screen.queryByTestId("key-plugin-tools-toggle")).toBeNull();
   });
 });

@@ -202,7 +202,10 @@ Per-file list:
   list owns the bounded `overflow-y-auto` region, active `aria-pressed` state,
   delete action and localized new-conversation button.
 - `ApiKeysTable.tsx` - the full-bleed API keys table. Every key belongs to the
-  node that minted it and works there only, so there is no node picker.
+  node that minted it and works there only, so there is no node picker. Each
+  active key has a "Plugin tools" checkbox that posts
+  `/admin/api-keys/:id/plugin-tools` and refetches the list, so keys minted
+  before the permission existed can open `/mcp`.
 - `DeploymentLogDock.tsx` - the Dashboard's cluster console for any admin,
   with no plugin: a collapsed bar that expands upwards to half the area and
   reads the core's live tail (`useClusterConsole`, `/api/ui/cluster-console`).

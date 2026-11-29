@@ -1007,7 +1007,9 @@ change lands in the right place.
   the two-sided outcome are `docs/subsystems/file-transfer.md`.
 - `admin.rs` - `admin_routes()`: `GET /admin/nodes`, `POST /admin/nodes/:id/block` + `/unblock`,
   `DELETE /admin/nodes/:id`, `POST /admin/regenerate-key`, `GET+POST /admin/api-keys`,
-  `DELETE /admin/api-keys/:key`, `GET /admin/transfer-offers` (the same offers as
+  `DELETE /admin/api-keys/:key`, `POST /admin/api-keys/:key/plugin-tools {enabled}` (turns the
+  `/mcp` permission on or off for an existing active key; 404 for an unknown or revoked one;
+  `PomDb::set_api_key_plugin_tools`), `GET /admin/transfer-offers` (the same offers as
   `transfer.rs::list_offers`), `GET /admin/slots` (local `/health` view of KV snapshots plus
   `prefix_auto_cache` index stats when Phase 3 is on) and
   `POST /admin/slots/:name?action=save|restore|erase` (the deployment-wide KV snapshot via

@@ -38,6 +38,7 @@ pub fn admin_routes() -> Router<crate::gateway::GatewayState> {
         .route("/admin/regenerate-key", post(regenerate_key))
         .route("/admin/api-keys", get(list_api_keys).post(generate_api_key))
         .route("/admin/api-keys/:key", delete(revoke_api_key))
+        .route("/admin/api-keys/:key/plugin-tools", post(set_plugin_tools))
         .route("/admin/transfer-offers", get(transfer_offers))
         .route("/admin/slots", get(list_slots))
         .route("/admin/slots/:name", post(slot_action))
@@ -1647,6 +1648,43 @@ async fn revoke_api_key(
     Json(json!({ "revoked": existed })).into_response()
 }
 
+#[derive(Debug, Deserialize)]
+struct PluginToolsRequest {
+    enabled: bool,
+}
+
+/// Turn the plugin-tools permission (`/mcp`) on or off for an existing key.
+/// `404` for an unknown or revoked key; returns the row as the list does.
+async fn set_plugin_tools(
+    _auth: ConnectionAuth,
+    State(state): State<crate::gateway::GatewayState>,
+    Path(id): Path<String>,
+    Json(req): Json<PluginToolsRequest>,
+) -> impl IntoResponse {
+    match state.database.set_api_key_plugin_tools(&id, req.enabled) {
+        Ok(Some(mut key)) => {
+            let _ = refresh_api_key_snapshot(&state).await;
+            if key.id.is_empty() {
+                key.id = crate::auth::api_key_identity(&key);
+            }
+            Json(key).into_response()
+        }
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "no active API key with this id" })),
+        )
+            .into_response(),
+        Err(error) => {
+            tracing::error!("could not update the API key: {error}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "could not update the API key" })),
+            )
+                .into_response()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1737,6 +1775,87 @@ mod tests {
         };
         assert_eq!(flag("harness"), true);
         assert_eq!(flag("models"), false);
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_can_be_turned_on_and_off_for_an_existing_key() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        state.auth.write().await.profile = NodeProfile::Admin;
+        let secret = "sk-pom-toggle-secret";
+        state
+            .database
+            .insert_api_key(&ApiKey {
+                id: "toggle".into(),
+                key_hash: crate::auth::api_key_hash(secret),
+                key_hint: crate::auth::api_key_hint(secret),
+                label: "old".into(),
+                node_id: "eu".into(),
+                origin_node_id: "eu".into(),
+                active: true,
+                created_at: "2026-01-01T00:00:00Z".into(),
+                user_id: String::new(),
+                plugin_tools: false,
+            })
+            .unwrap();
+        let toggle = |id: &'static str, enabled: bool| {
+            admin_routes().with_state(state.clone()).oneshot(
+                Request::post(format!("/admin/api-keys/{id}/plugin-tools"))
+                    .header("authorization", "Bearer chave")
+                    .header("content-type", "application/json")
+                    .body(Body::from(format!(r#"{{"enabled":{enabled}}}"#)))
+                    .unwrap(),
+            )
+        };
+        let open_mcp = || async {
+            let response = crate::mcp::routes()
+                .with_state(state.clone())
+                .oneshot(
+                    Request::post("/mcp")
+                        .header("host", "127.0.0.1")
+                        .header("accept", "application/json, text/event-stream")
+                        .header("content-type", "application/json")
+                        .header("x-api-key", secret)
+                        .body(Body::from(
+                            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                                "protocolVersion": "2025-06-18", "capabilities": {},
+                                "clientInfo": {"name": "t", "version": "1"}}})
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap_or_default();
+            (status, String::from_utf8_lossy(&bytes).into_owned())
+        };
+
+        let (status, body) = open_mcp().await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+        let response = toggle("toggle", true).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let row = crate::gateway::testkit::body_of(response).await;
+        assert_eq!(row["id"], "toggle");
+        assert_eq!(row["plugin_tools"], true);
+        let (status, body) = open_mcp().await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let response = toggle("toggle", false).await.unwrap();
+        let row = crate::gateway::testkit::body_of(response).await;
+        assert_eq!(row["plugin_tools"], false);
+        let (status, body) = open_mcp().await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert!(body.contains("plugin_tools_not_allowed"), "{body}");
+
+        let response = toggle("nope", true).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        state.database.revoke_api_key("toggle", "eu").unwrap();
+        let response = toggle("toggle", true).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

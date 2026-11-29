@@ -1906,6 +1906,11 @@ keys.openaiAccess,"OpenAI-compatible routes (/v1), so chat works without creatin
 keys.pluginToolsBadge,plugin tools,ferramentas de plugins
 keys.pluginToolsHint,"Lets a harness run the tools of this machine's plugins at /mcp, with this machine's data. Leave it off for a key handed out only to use the models.","Permite que um harness rode as ferramentas dos plugins desta máquina em /mcp, com os dados desta máquina. Deixe desligado numa chave entregue só para usar os modelos."
 keys.pluginToolsOption,Can call this machine's plugin tools,Pode chamar as ferramentas de plugins desta máquina
+keys.pluginToolsFailed,Could not change the plugin tools permission,Não foi possível alterar a permissão de ferramentas de plugins
+keys.pluginToolsOff,"Plugin tools turned off for {label}","Ferramentas de plugins desligadas para {label}"
+keys.pluginToolsOn,"Plugin tools turned on for {label}","Ferramentas de plugins ligadas para {label}"
+keys.pluginToolsToggle,"Plugin tools for {label}","Ferramentas de plugins para {label}"
+keys.pluginToolsToggleLabel,Plugin tools,Ferramentas de plugins
 keys.purpose,Purpose,Para que serve
 keys.purposeHint,Appears on the Logs screen for every request.,Aparece na tela de Logs em todas as requisições.
 keys.purposePlaceholder,"opencode, dashboard, CI...","opencode, painel, CI..."
