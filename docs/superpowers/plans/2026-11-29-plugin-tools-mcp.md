@@ -143,3 +143,31 @@
 - [ ] **Step 3: Implement**: the Chat merges MCP tools with the existing `/v1/pom/tools` image tools in the same tool-call loop; names with `.` are sent to the model as `harness__send_message` and mapped back (OpenAI names forbid `.`).
 - [ ] **Step 4: Run** the tests and `npm run build` - PASS.
 - [ ] **Step 5: Commit** `chat: plugin tools through MCP with @mentions and event cards`.
+
+### Task 8: OpenMausBot both ways (plugin repo `pom-plugin-openmausbot`)
+
+OpenMausBot already speaks MCP (connectors, the `openmausbot mcp` verb) and
+has a headless CLI (`run`, `wait`, `send`, `events`, `team`), so both
+directions need no new POM contract:
+
+- **Harness to OpenMausBot:** OpenMausBot offers tools; a harness agent (or
+  any MCP client) calls them.
+- **OpenMausBot to harness:** the plugin registers the node's `/mcp?plugins=harness`
+  as an MCP connector in OpenMausBot's config, with a node-minted API key, so
+  its bots call `harness.*` tools. The plugin also keeps one MCP session open
+  with `harness` and posts `agent.finished` / `agent.needs_input` /
+  `agent.failed` into the room that started that agent.
+
+**Files:**
+- Modify: `release/manifest.json` (`tools`), `src/lib.rs` (`rpc.tools.call`), `src/installer.rs` (POM MCP connector in OpenMausBot's config), new `src/pom_mcp.rs` (rmcp client session to the node, event relay), `tests/`
+
+**Interfaces:**
+- Consumes: `/mcp` (Task 3), harness tools and events (Task 6), `POST /api/plugin-host/event` (Task 4).
+- Produces tools: `list_bots {}`, `list_rooms {}`, `send {bot, text, room?}` (OpenMausBot's `send`), `run {bot, task}` -> `{run_id}` (`run` without waiting), `read_room {room, since?}` -> `{messages, cursor}`, `wait_run {run_id, timeout_s?: max 110}`. Summary: `"Talk to a team of AI bots in OpenMausBot rooms."` Events: `room.message` `{room, bot, text}` for messages addressed to the caller.
+- Ruling: the node API key for the connector is minted by the plugin through host_api at configure time; if no such route exists, the operator pastes one in the plugin preferences (`pom_api_key`, secret) - decide in implementation and note it.
+
+- [ ] **Step 1: Failing tests**: Rust `tools_call_send_runs_the_cli_with_bot_and_text` (fake CLI on PATH), `the_installer_writes_the_pom_mcp_connector` (config contains the `/mcp?plugins=harness` URL and the bearer), `a_harness_event_is_posted_to_its_room` (fake MCP server emitting `notifications/message` with `{plugin:"harness",type:"agent.finished",payload:{agent}}` and a recorded agent->room map).
+- [ ] **Step 2: Run** `cargo test` - FAIL.
+- [ ] **Step 3: Implement** with the CLI for each tool (TMPDIR kept in the child env), `rmcp` client for the session, agent->room map kept in the plugin's data folder.
+- [ ] **Step 4: Run** - PASS; on the dev node: a bot asks for a coding task, `harness.start_agent` runs, the finish lands in the room.
+- [ ] **Step 5: Commit** in the plugin repo `tools: OpenMausBot over MCP, both ways`.

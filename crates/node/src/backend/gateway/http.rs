@@ -114,6 +114,7 @@ pub(crate) async fn start_gateway_with_ready(
         )
         .merge(crate::openai::routes())
         .merge(crate::chat_tools::routes())
+        .merge(crate::mcp::routes())
         .merge(crate::messages::routes())
         .merge(crate::webui::routes())
         .merge(crate::transfer::routes())

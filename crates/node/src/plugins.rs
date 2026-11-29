@@ -6384,7 +6384,7 @@ pub(crate) mod tests_support {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 
     #[test]
     fn the_stored_machine_id_is_the_same_across_restarts() {
@@ -7801,9 +7801,9 @@ mod tests {
     /// Logs/Statistics stay mute indefinitely until the next full restart.
     /// Tests that start a real host change `POM_PLUGIN_HOST` and the fake host's
     /// log, process-wide variables: they run one at a time.
-    static REAL_HOST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static REAL_HOST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-    struct RestoreEnvironment(Vec<(String, Option<std::ffi::OsString>)>);
+    pub(crate) struct RestoreEnvironment(Vec<(String, Option<std::ffi::OsString>)>);
 
     impl RestoreEnvironment {
         fn capture(keys: &[&str]) -> Self {
@@ -7948,7 +7948,7 @@ mod tests {
     }
 
     /// A manager whose plugin `chat` runs the fake host with declared tools.
-    async fn plugin_tools_manager(
+    pub(crate) async fn plugin_tools_manager(
         directory: &tempfile::TempDir,
     ) -> (Arc<PluginManager>, Arc<PluginRuntime>, RestoreEnvironment) {
         let environment = RestoreEnvironment::capture(&[
@@ -7974,6 +7974,19 @@ mod tests {
         );
         let chat = manager.runtime_for("chat").expect("runtime");
         (manager, chat, environment)
+    }
+
+    /// Installs `runtime` with the declared tools, for tests outside this module.
+    pub(crate) async fn plugin_tools_install(runtime: &PluginRuntime) {
+        runtime
+            .install_development_artifact(b"tools build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+    }
+
+    /// Uninstalls `runtime`, for tests outside this module.
+    pub(crate) async fn plugin_tools_uninstall(runtime: &PluginRuntime) {
+        runtime.deactivate().await.expect("uninstall");
     }
 
     fn plugin_tools_caller(plugin: Option<&str>) -> crate::plugin_tools::Caller {

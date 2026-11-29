@@ -1135,6 +1135,23 @@ tool-call loop against POM; the gateway never runs a tool inside
   `response_format` `b64_json` or `url`) runs a built-in workflow and answers
   `{created, data}`.
 
+### `/mcp`: installed plugins' tools over MCP
+
+`GET`/`POST`/`DELETE /mcp` is an MCP server (streamable HTTP, protocol
+versions 2024-11-05 to 2025-11-25) that serves the tools active plugins
+declare in their release manifest. It needs a key this node minted
+(`ApiKeyAuth`, like `/v1`): without one it is 401, with an invalid one 403; an
+unknown or expired `Mcp-Session-Id` is 404. Sessions expire after 30 minutes
+idle. A new session lists only `pom.plugins` (one line per plugin with tools:
+code, summary, tool count), `pom.open_plugin {code}` and
+`pom.close_plugin {code}`; opening a plugin adds its tools, named
+`<code>.<name>`, and sends `notifications/tools/list_changed`. `?plugins=a,b`
+on the `initialize` request opens those plugins, and calling a closed plugin's
+tool opens it. A tool's failure, or the node's (no such tool, plugin not
+running, timeout), is a result with `isError: true` and the reason as text. A
+plugin's events reach the sessions that have it open as
+`notifications/message`. Code: `crates/node/src/mcp.rs`.
+
 ### Token budgets, checked before the pipeline
 
 `/v1/chat/completions`, `/v1/completions`, `/v1/messages`, `/api/generate` and

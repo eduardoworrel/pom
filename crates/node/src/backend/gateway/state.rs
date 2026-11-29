@@ -473,6 +473,8 @@ pub struct GatewayState {
     /// Manager of the independent plugins (license, process host per
     /// plugin, own update). See `crate::plugins`.
     pub(crate) plugins: Arc<crate::plugins::PluginManager>,
+    /// The MCP sessions open at `/mcp` and their open plugins. See `crate::mcp`.
+    pub(crate) mcp: Arc<crate::mcp::McpSessions>,
     /// Detection/installation of the release of the `pom` binary itself. A product
     /// boundary separate from the plugins on purpose - see `crate::pom_core_update`.
     pub(crate) pom_core_update: Arc<crate::pom_core_update::PomCoreUpdater>,

@@ -4314,6 +4314,7 @@ pub(crate) mod testkit {
             ),
             audit: crate::reqlog::AuditLog::new(database.clone()),
             plugins,
+            mcp: Default::default(),
             pom_core_update,
             database,
             gateway_port: 8080,

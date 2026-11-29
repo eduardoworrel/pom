@@ -207,6 +207,7 @@ mod plugin_session;
 #[path = "inference/plugin_stage_link.rs"]
 mod plugin_stage_link;
 mod plugin_tools;
+mod mcp;
 mod plugin_ui;
 #[path = "plugins.rs"]
 mod plugins;
@@ -2154,6 +2155,7 @@ async fn start_node(
         runtime: node_runtime.clone(),
         audit,
         plugins: plugins.clone(),
+        mcp: Default::default(),
         pom_core_update: pom_core_update.clone(),
         database: database.clone(),
         gateway_port,

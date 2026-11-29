@@ -543,6 +543,23 @@ reply that is not `{content}` becomes one text block). `call` returns a
 timeout, failed. `PluginManager::tools_changed()` fires on activation,
 deactivation, update, installation and a failed heartbeat (which may stop the host).
 
+`src/mcp.rs` is the node's MCP server at `/mcp` (`GET`/`POST`/`DELETE`, merged
+in `gateway/http.rs`), built on the official Rust SDK `rmcp` (streamable HTTP,
+`LocalSessionManager`, 30 min idle expiry). `mcp_route` checks `ApiKeyAuth`,
+puts the `GatewayState` in the request extensions and hands the request to the
+one `StreamableHttpService` kept in `GatewayState.mcp` (`McpSessions`). Each
+session is a `PomMcp` handler with its own open-plugin set and peer: a new
+session lists only `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`;
+opening a plugin (the tool, `?plugins=a,b` on `initialize`, or calling one of
+its tools) adds its `<code>.<name>` tools and sends `tools/list_changed`, as
+does `tools_changed` for every session with an open plugin. Tool and node
+errors are `isError` results with the reason text; `destructive` becomes
+`annotations.destructiveHint`. `McpSessions::publish(plugin, kind, payload)`
+sends a `notifications/message` (`logger` = plugin, `data {type, payload}`) to
+the sessions that have the plugin open; failed sends are dropped. Only the
+protocol versions with an `initialize` handshake (up to 2025-11-25) are
+offered, since the open set lives in the session.
+
 `src/plugin_ui.rs` is the interface provided by plugins: it validates the
 `pom-plugin-ui/v1` manifest a plugin returns in the `query` operation's
 `ui.manifest` (`PluginUiManifest::parse`, `validate_catalog` for the i18n
