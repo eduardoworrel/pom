@@ -531,6 +531,16 @@ to one plugin). The `GatewayState` exposes the `PluginManager` to the backend,
 queries to the `enterprise` plugin specifically. Both sides of the IPC use the
 shared limit `enterprise_protocol::MAX_IPC_FRAME_BYTES` of 16 MiB.
 
+`src/plugin_tools.rs` is the registry of the MCP tools plugins declare in their
+release manifest (`tools`, persisted with the plugin's state): `groups` lists the
+active plugins' tools by code, and `call` resolves `<code>.<name>` (split on the
+first `.`), starts an on-demand plugin if needed and forwards the call as
+`rpc.tools.call` with `params {name, arguments}`, `profile` and, for a plugin
+caller, `caller_plugin` (120 s timeout, 1 MiB limit on the serialized content; a
+reply that is not `{content}` becomes one text block, `is_error` becomes
+`ToolError::Failed`). `PluginManager::tools_changed()` fires on activation,
+deactivation, update, installation and a failed heartbeat (which may stop the host).
+
 `src/plugin_ui.rs` is the interface provided by plugins: it validates the
 `pom-plugin-ui/v1` manifest a plugin returns in the `query` operation's
 `ui.manifest` (`PluginUiManifest::parse`, `validate_catalog` for the i18n

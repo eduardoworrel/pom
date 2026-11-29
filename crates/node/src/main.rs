@@ -206,6 +206,7 @@ mod plugin_services;
 mod plugin_session;
 #[path = "inference/plugin_stage_link.rs"]
 mod plugin_stage_link;
+mod plugin_tools;
 mod plugin_ui;
 #[path = "plugins.rs"]
 mod plugins;

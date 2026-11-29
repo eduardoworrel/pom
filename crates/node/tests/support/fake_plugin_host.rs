@@ -109,6 +109,13 @@ fn main() {
                     ("ui.upstream", Some(upstream)) => {
                         json!({"id": id, "ok": true, "result": upstream, "error": null})
                     }
+                    // A tool whose reply is larger than the node accepts.
+                    ("rpc.tools.call", _)
+                        if payload["params"]["name"] == "big_reply" =>
+                    {
+                        let text = "x".repeat(1024 * 1024 + 16);
+                        json!({"id": id, "ok": true, "result": {"content": [{"type": "text", "text": text}]}, "error": null})
+                    }
                     // Plugin RPC: echo what the node forwarded.
                     (op, _) if op.starts_with("rpc.") => {
                         json!({"id": id, "ok": true, "result": {
@@ -116,6 +123,7 @@ fn main() {
                             "params": payload.get("params").cloned().unwrap_or(Value::Null),
                             "profile": payload.get("profile").cloned().unwrap_or(Value::Null),
                             "node_id": payload.get("node_id").cloned().unwrap_or(Value::Null),
+                            "caller_plugin": payload.get("caller_plugin").cloned().unwrap_or(Value::Null),
                         }, "error": null})
                     }
                     _ => {

@@ -1022,6 +1022,9 @@ pub(crate) struct PluginRuntime {
     /// This plugin's secret for the node's loopback API (`crate::plugin_host_api`),
     /// new at every start of the node and handed over in `host.configure`.
     host_api_token: String,
+    /// Set by the manager: fired when what this plugin offers as MCP tools may
+    /// have changed (activation, deactivation, update, license stop).
+    tools_changed: std::sync::OnceLock<tokio::sync::broadcast::Sender<()>>,
 }
 
 /// What the node hands to each plugin host through the `host.configure` operation.
@@ -1102,6 +1105,7 @@ impl PluginRuntime {
             on_demand: std::sync::atomic::AtomicBool::new(on_demand),
             lifecycle_override: std::sync::atomic::AtomicU8::new(lifecycle_override),
             host_api_token: hex::encode(rand::random::<[u8; 32]>()),
+            tools_changed: std::sync::OnceLock::new(),
         }
     }
 
@@ -1234,6 +1238,34 @@ impl PluginRuntime {
             .as_ref()
             .filter(|installed| installed.fingerprint == self.fingerprint)
             .and_then(|installed| installed.sandbox.clone())
+    }
+
+    fn notify_tools_changed(&self) {
+        if let Some(sender) = self.tools_changed.get() {
+            let _ = sender.send(());
+        }
+    }
+
+    /// The MCP tools the artifact that runs declares (see `installed_sandbox`).
+    pub(crate) async fn installed_tools(&self) -> Option<enterprise_protocol::PluginTools> {
+        if let Some(development) = self
+            .development_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+        {
+            return development.tools.clone();
+        }
+        if let Some(persisted) = self.persisted.lock().await.as_ref() {
+            return persisted.tools.clone();
+        }
+        self.public_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+            .and_then(|installed| installed.tools.clone())
     }
 
     /// `host.configure`: the local OpenAI endpoint and the API key the plugin
@@ -1739,6 +1771,12 @@ impl PluginRuntime {
     /// and starts the host. Single entry point used both in production and in
     /// this module's tests.
     async fn activate_and_install(&self, license_key: &str) -> Result<(), LicenseClientError> {
+        let result = self.activate_and_install_inner(license_key).await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn activate_and_install_inner(&self, license_key: &str) -> Result<(), LicenseClientError> {
         let _guard = self.update_lock.lock().await;
         self.activate(license_key).await?;
         let result = self.install_pending_activation().await;
@@ -2001,6 +2039,12 @@ impl PluginRuntime {
     }
 
     async fn deactivate(&self) -> Result<(), LicenseClientError> {
+        let result = self.deactivate_inner().await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn deactivate_inner(&self) -> Result<(), LicenseClientError> {
         let public_install = self.public_install.lock().await.clone();
         let development_install = self.development_install.lock().await.clone();
         let status_snapshot = self.status.read().await.clone();
@@ -2531,6 +2575,15 @@ impl PluginRuntime {
     }
 
     pub(crate) async fn heartbeat(&self, nonce: &str) -> Result<(), LicenseClientError> {
+        let result = self.heartbeat_inner(nonce).await;
+        if result.is_err() {
+            // A refused lease can stop the host.
+            self.notify_tools_changed();
+        }
+        result
+    }
+
+    async fn heartbeat_inner(&self, nonce: &str) -> Result<(), LicenseClientError> {
         let persisted = self.persisted.lock().await.clone().ok_or_else(|| {
             LicenseClientError::new(LicenseErrorCode::LeaseUnknown, "No local lease.")
         })?;
@@ -2830,6 +2883,15 @@ impl PluginRuntime {
         &self,
         requested_release_id: &str,
     ) -> Result<(), LicenseClientError> {
+        let result = self.apply_update_inner(requested_release_id).await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn apply_update_inner(
+        &self,
+        requested_release_id: &str,
+    ) -> Result<(), LicenseClientError> {
         let _guard = self.update_lock.lock().await;
         let status = self.status().await;
         if !status.active {
@@ -2915,6 +2977,18 @@ impl PluginRuntime {
     }
 
     async fn install_public_github_release(
+        &self,
+        repository: &crate::plugin_github::GithubRepository,
+        downloaded: crate::plugin_github::DownloadedRelease,
+    ) -> Result<(), LicenseClientError> {
+        let result = self
+            .install_public_github_release_inner(repository, downloaded)
+            .await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn install_public_github_release_inner(
         &self,
         repository: &crate::plugin_github::GithubRepository,
         downloaded: crate::plugin_github::DownloadedRelease,
@@ -3068,6 +3142,19 @@ impl PluginRuntime {
     /// feature list stays empty and the license state remains
     /// `NeedsActivation`.
     async fn install_development_artifact(
+        &self,
+        bytes: &[u8],
+        sandbox: Option<enterprise_protocol::PluginSandbox>,
+        tools: Option<enterprise_protocol::PluginTools>,
+    ) -> Result<String, LicenseClientError> {
+        let result = self
+            .install_development_artifact_inner(bytes, sandbox, tools)
+            .await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn install_development_artifact_inner(
         &self,
         bytes: &[u8],
         sandbox: Option<enterprise_protocol::PluginSandbox>,
@@ -3254,6 +3341,7 @@ pub(crate) struct PluginManager {
     github_repositories: StdRwLock<HashMap<String, crate::plugin_github::GithubRepository>>,
     github_repositories_lock: Mutex<()>,
     events: PluginEventHub,
+    tools_changed: tokio::sync::broadcast::Sender<()>,
 }
 
 /// The largest `payload` of a plugin-to-plugin message.
@@ -3485,8 +3573,10 @@ impl PluginManager {
             github_repositories: StdRwLock::new(github_repositories),
             github_repositories_lock: Mutex::new(()),
             events: PluginEventHub::default(),
+            tools_changed: tokio::sync::broadcast::channel(16).0,
         });
         for runtime in manager.runtime_values() {
+            let _ = runtime.tools_changed.set(manager.tools_changed.clone());
             if restore_on_boot {
                 tokio::spawn({
                     let runtime = runtime.clone();
@@ -3700,6 +3790,7 @@ impl PluginManager {
             self.database.clone(),
             self.host_context.clone(),
         ));
+        let _ = runtime.tools_changed.set(self.tools_changed.clone());
         runtimes.insert(code.to_owned(), runtime.clone());
         drop(runtimes);
         runtime.spawn_heartbeat_supervisor();
@@ -4047,6 +4138,27 @@ impl PluginManager {
             Some(runtime) => runtime.ingest_event(event).await,
             None => Err("unknown plugin on this node".into()),
         }
+    }
+
+    /// Fired when what plugins offer as MCP tools may have changed: an
+    /// activation, deactivation, update or license stop.
+    pub(crate) fn tools_changed(&self) -> tokio::sync::broadcast::Receiver<()> {
+        self.tools_changed.subscribe()
+    }
+
+    /// The tools each active plugin declares, by code (see `plugin_tools`).
+    pub(crate) async fn active_tools(&self) -> Vec<(String, enterprise_protocol::PluginTools)> {
+        let mut found = Vec::new();
+        for runtime in self.runtime_values() {
+            if !runtime.status().await.active {
+                continue;
+            }
+            if let Some(tools) = runtime.installed_tools().await {
+                found.push((runtime.code.clone(), tools));
+            }
+        }
+        found.sort_by(|left, right| left.0.cmp(&right.0));
+        found
     }
 
     pub(crate) async fn query_audit(
@@ -7807,6 +7919,162 @@ mod tests {
             "a plugin that is not installed gets nothing"
         );
         receiver.deactivate().await.expect("uninstall");
+    }
+
+    fn plugin_tools_declared() -> enterprise_protocol::PluginTools {
+        enterprise_protocol::PluginTools {
+            summary: "Messages".into(),
+            list: vec![
+                enterprise_protocol::PluginTool {
+                    name: "send_message".into(),
+                    description: "Sends one".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                    destructive: false,
+                },
+                enterprise_protocol::PluginTool {
+                    name: "big_reply".into(),
+                    description: "Too much".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                    destructive: false,
+                },
+            ],
+        }
+    }
+
+    /// A manager whose plugin `chat` runs the fake host with declared tools.
+    async fn plugin_tools_manager(
+        directory: &tempfile::TempDir,
+    ) -> (Arc<PluginManager>, Arc<PluginRuntime>, RestoreEnvironment) {
+        let environment = RestoreEnvironment::capture(&[
+            "POM_HOME",
+            "POM_PLUGIN_HOST",
+            "POM_FAKE_HOST_LOG",
+            "POM_FAKE_HOST_UPSTREAM",
+            "POM_FAKE_HOST_READY_ERROR",
+        ]);
+        let data_dir = directory.path().join("data");
+        std::fs::create_dir(&data_dir).expect("create persistent directory");
+        std::env::set_var("POM_HOME", directory.path());
+        std::env::set_var("POM_PLUGIN_HOST", fake_host_binary());
+        std::env::set_var("POM_FAKE_HOST_LOG", directory.path().join("host.log"));
+        std::env::remove_var("POM_FAKE_HOST_UPSTREAM");
+        std::env::remove_var("POM_FAKE_HOST_READY_ERROR");
+        let database =
+            Arc::new(crate::db::PomDb::open(data_dir.join("pom.db")).expect("open POM database"));
+        let manager = PluginManager::test_manager_with_database(
+            &["chat", "idle"],
+            Arc::new(MockLicenseService::new()),
+            database,
+        );
+        let chat = manager.runtime_for("chat").expect("runtime");
+        (manager, chat, environment)
+    }
+
+    fn plugin_tools_caller(plugin: Option<&str>) -> crate::plugin_tools::Caller {
+        crate::plugin_tools::Caller {
+            profile: "admin".into(),
+            plugin: plugin.map(str::to_owned),
+        }
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_only_active_plugins_offer_tools() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        assert!(crate::plugin_tools::groups(&manager).await.is_empty());
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let groups = crate::plugin_tools::groups(&manager).await;
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].code, "chat");
+        assert_eq!(groups[0].summary, "Messages");
+        assert_eq!(groups[0].tools[0].name, "send_message");
+        chat.deactivate().await.expect("uninstall");
+        assert!(crate::plugin_tools::groups(&manager).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_a_call_reaches_rpc_tools_call_with_name_and_arguments() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let blocks = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.send_message",
+            serde_json::json!({"to": "ana"}),
+            plugin_tools_caller(Some("agenda")),
+        )
+        .await
+        .expect("call");
+        // A plain JSON reply is one text block: the fake host echoes the query.
+        let [block] = blocks.as_slice() else { panic!("one block: {blocks:?}") };
+        let echoed: serde_json::Value =
+            serde_json::from_str(block["text"].as_str().expect("text")).expect("json");
+        assert_eq!(echoed["operation"], "rpc.tools.call");
+        assert_eq!(
+            echoed["params"],
+            serde_json::json!({"name": "send_message", "arguments": {"to": "ana"}})
+        );
+        assert_eq!(echoed["profile"], "admin");
+        assert_eq!(echoed["caller_plugin"], "agenda");
+        let plain = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.send_message",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await
+        .expect("call");
+        assert!(plain[0]["text"].as_str().unwrap().contains("\"caller_plugin\":null"));
+        chat.deactivate().await.expect("uninstall");
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_a_reply_over_1_mib_is_an_error_and_an_unknown_tool_is_not_found() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let big = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.big_reply",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await;
+        assert!(matches!(big, Err(crate::plugin_tools::ToolError::Failed(_))), "{big:?}");
+        for name in ["chat.nope", "nochat.send_message", "idle.send_message", "send_message"] {
+            let result = crate::plugin_tools::call_plugins(
+                &manager,
+                name,
+                serde_json::json!({}),
+                plugin_tools_caller(None),
+            )
+            .await;
+            assert_eq!(result, Err(crate::plugin_tools::ToolError::NotFound), "{name}");
+        }
+        chat.deactivate().await.expect("uninstall");
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_deactivating_fires_tools_changed() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        let mut changed = manager.tools_changed();
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        changed.try_recv().expect("installing fires it");
+        chat.deactivate().await.expect("uninstall");
+        changed.try_recv().expect("deactivating fires it");
     }
 
     #[tokio::test]
