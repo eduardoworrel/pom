@@ -4,15 +4,15 @@
 
 **Goal:** Plugins declare tools in their release manifest; the node serves them over MCP at `/mcp` with a per-session "open plugin" filter, forwards calls to the plugin and fans out plugin events; the POM Chat and the harness plugin are the first client and the first provider.
 
-**Architecture:** A `tools` section joins `PluginSandbox`'s neighbours in the manifest types (`crates/enterprise-protocol`), is persisted with the plugin state and feeds a registry (`crates/node/src/plugin_tools.rs`). `crates/node/src/mcp.rs` is a hand-written MCP streamable-HTTP server (JSON-RPC on POST, SSE on GET) authenticated by `crate::auth::ApiKeyAuth`; a call becomes `rpc.tools.call` through `PluginManager::query_audit`, the path `plugin_ui::plugin_rpc` already uses.
+**Architecture:** A `tools` section joins `PluginSandbox`'s neighbours in the manifest types (`crates/enterprise-protocol`), is persisted with the plugin state and feeds a registry (`crates/node/src/plugin_tools.rs`). `crates/node/src/mcp.rs` is an MCP streamable-HTTP server built on the official Rust SDK `rmcp` (its `ServerHandler` and streamable HTTP service mounted in axum) authenticated by `crate::auth::ApiKeyAuth`; a call becomes `rpc.tools.call` through `PluginManager::query_audit`, the path `plugin_ui::plugin_rpc` already uses.
 
-**Tech Stack:** Rust (axum, serde_json, tokio broadcast), React/TypeScript (the Chat), Node.js (the harness launcher).
+**Tech Stack:** Rust (axum, `rmcp` 3.12 with the `server` and `transport-streamable-http-server` features), React/TypeScript with `@modelcontextprotocol/sdk` 1.32.2 (the Chat's client), Node.js (the harness launcher).
 
 **Spec:** `docs/superpowers/specs/2026-11-29-plugin-tools-mcp-design.md`
 
 ## Global Constraints
 
-- MCP protocol version `2025-06-18`, streamable HTTP, session header `Mcp-Session-Id`. No new MCP crate: hand-written JSON-RPC (my call, keeps the dependency set and the surface small).
+- MCP through the official SDKs, never hand-written protocol code: `rmcp = "3.12"` (node), `@modelcontextprotocol/sdk` `1.32.2` (Chat). Protocol version, session header and SSE are whatever the SDK negotiates; tests assert through the SDK client, not raw JSON. Run `npm run licenses` after adding them.
 - Exposed tool name: `<plugin_code>.<name>`; local names match `^[a-z][a-z0-9_]{0,47}$`.
 - Built-in tools: `pom.plugins`, `pom.open_plugin {code}`, `pom.close_plugin {code}`.
 - `/mcp?plugins=a,b` opens those plugins at `initialize`; calling a closed plugin's tool opens it.
@@ -76,7 +76,7 @@
 - Produces: `pub(crate) fn routes() -> axum::Router<GatewayState>` with `POST /mcp`, `GET /mcp` (SSE), `DELETE /mcp`; `pub(crate) struct McpSessions` in `GatewayState` with `fn publish(&self, plugin: &str, kind: &str, payload: Value)` (used by Task 4).
 
 - [ ] **Step 1: Failing tests** with `gateway::testkit` and a minted API key:
-  - `initialize_returns_a_session_and_the_protocol_version` (`Mcp-Session-Id` header, `protocolVersion == "2025-06-18"`, `capabilities.tools.listChanged == true`);
+  - `initialize_returns_a_session_with_tools_list_changed` (an `rmcp` client over streamable HTTP connects; `capabilities.tools.listChanged == true`);
   - `a_new_session_lists_only_the_built_in_tools` (exactly `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`);
   - `pom_plugins_lists_each_plugin_with_its_summary`;
   - `open_plugin_adds_its_tools_and_queues_list_changed`;
@@ -85,7 +85,7 @@
   - `a_request_without_an_api_key_is_401`; `an_unknown_session_is_404`;
   - `a_plugin_that_stops_leaves_open_sessions_with_list_changed`.
 - [ ] **Step 2: Run** `cargo test -p node mcp::` - FAIL.
-- [ ] **Step 3: Implement**: JSON-RPC methods `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`; per session `{open: BTreeSet<String>, tx: mpsc::Sender<Value>(64)}` (full channel drops, Review Focus); sessions expire after 30 min idle; tool errors map to `result.isError = true` with the reason text; `destructive` goes out as `annotations.destructiveHint`.
+- [ ] **Step 3: Implement** an `rmcp::ServerHandler` (`get_info` with tools `list_changed`, `list_tools`, `call_tool`) served by rmcp's streamable HTTP service in axum behind `ApiKeyAuth`; per session state `{open: BTreeSet<String>}` plus the session's peer for `notify_tool_list_changed` / `notify_logging_message` (sends that fail or lag are dropped, Review Focus); sessions expire after 30 min idle; tool errors map to `result.isError = true` with the reason text; `destructive` goes out as `annotations.destructiveHint`.
 - [ ] **Step 4: Run** - PASS.
 - [ ] **Step 5: Commit** `node: MCP server at /mcp with per-session plugin tools`.
 
@@ -136,7 +136,7 @@
 
 **Interfaces:**
 - Consumes: `/mcp` (Task 3).
-- Produces: `class McpClient { static connect(key: string, plugins: string[]): Promise<McpClient>; listTools(): Promise<McpTool[]>; call(name: string, args: unknown): Promise<McpResult>; open(code: string): Promise<void>; close(code: string): Promise<void>; onEvent(fn: (e: PluginEvent) => void): () => void; onToolsChanged(fn: () => void): () => void; dispose(): void }`.
+- Produces (a thin wrapper over `@modelcontextprotocol/sdk` `Client` + `StreamableHTTPClientTransport`): `class McpClient { static connect(key: string, plugins: string[]): Promise<McpClient>; listTools(): Promise<McpTool[]>; call(name: string, args: unknown): Promise<McpResult>; open(code: string): Promise<void>; close(code: string): Promise<void>; onEvent(fn: (e: PluginEvent) => void): () => void; onToolsChanged(fn: () => void): () => void; dispose(): void }`.
 
 - [ ] **Step 1: Failing tests** (jsdom, fetch mocked): `mcpClient.test.ts` - `connect sends initialize with the plugins query and keeps the session id`, `listTools after open includes harness.*`; `Chat.mcp.test.tsx` - `typing @ lists plugins from pom.plugins`, `picking harness saves it in the session and sends its tools`, `without a mention only the built-in tools are sent`, `a destructive tool asks for confirmation before calling`, `an event from an open plugin renders a card`.
 - [ ] **Step 2: Run** `npx vitest run src/lib/mcpClient.test.ts src/routes/Chat.mcp.test.tsx` - FAIL.
