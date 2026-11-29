@@ -96,9 +96,9 @@
 
 **Interfaces:**
 - Consumes: `McpSessions::publish` (Task 3), `plugin_tools::call` (Task 2).
-- Produces: `POST /api/plugin-host/event {type, payload}` -> `202`; `POST /api/plugin-host/tools/call {name, arguments}` -> `{content, is_error?}`.
+- Produces: `POST /api/plugin-host/event {type, payload, notify?: {title, body?, level?}}` -> `202`; when `notify` is present the node also shows it to the operator through the same path as `POST /api/plugin-host/notify` (the bell / Notification Center), so the plugin decides per event whether the person is notified; `POST /api/plugin-host/tools/call {name, arguments}` -> `{content, is_error?}`.
 
-- [ ] **Step 1: Failing tests**: `an_event_reaches_sessions_that_opened_the_plugin_only` (as `notifications/message` with `params.data == {plugin, type, payload}`); `an_event_over_64_kib_is_413`; `a_plugin_calls_another_plugins_tool` (`Caller.plugin == Some(caller_code)`); `a_plugin_cannot_call_its_own_tools_through_host_api` (409, avoids self loops).
+- [ ] **Step 1: Failing tests**: `an_event_reaches_sessions_that_opened_the_plugin_only` (as `notifications/message` with `params.data == {plugin, type, payload}`); `an_event_over_64_kib_is_413`; `a_plugin_calls_another_plugins_tool` (`Caller.plugin == Some(caller_code)`); `a_plugin_cannot_call_its_own_tools_through_host_api` (409, avoids self loops); `an_event_with_notify_also_reaches_the_notification_center` and `an_event_without_notify_does_not`.
 - [ ] **Step 2: Run** `cargo test -p node plugin_host_api` - FAIL.
 - [ ] **Step 3: Implement** with `caller_code` for the host token.
 - [ ] **Step 4: Run** - PASS.
@@ -120,9 +120,9 @@
 
 **Interfaces:**
 - Produces tools: `list_agents {}`, `start_agent {kind: "pi"|"opencode", task: string, name?: string}`, `send_message {agent, text}`, `read_agent {agent, since?: number}` -> `{status, output, cursor}`, `open_herdr_tab {agent}`, `stop_agent {agent}` (`destructive: true`). Summary: `"Run and follow coding agents (pi, opencode) in herdr tabs."`
-- Events through `POST /api/plugin-host/event`: `agent.finished`, `agent.needs_input`, `agent.failed` with `{agent, name, summary}`.
+- Events through `POST /api/plugin-host/event`: `agent.finished`, `agent.needs_input`, `agent.failed` with `{agent, name, summary}`. The agent decides whether the person is notified: each harness agent gets a `notify_user {title, body?, level?}` tool (pi extension / opencode tool provided by the launcher) and its call becomes an event with `notify`; besides that, `agent.needs_input` and `agent.failed` always carry `notify`, `agent.finished` only when the agent did not call `notify_user` in its last turn.
 
-- [ ] **Step 1: Failing tests**: Rust `tools_call_forwards_to_the_launcher_and_wraps_text` (fake launcher port); node `tests/agents-api.test.mjs`: `start then read returns the pane output`, `send_message writes to the agent pane`, `stop removes the agent`, `an exit posts agent.finished`.
+- [ ] **Step 1: Failing tests**: Rust `tools_call_forwards_to_the_launcher_and_wraps_text` (fake launcher port); node `tests/agents-api.test.mjs`: `start then read returns the pane output`, `send_message writes to the agent pane`, `stop removes the agent`, `an exit posts agent.finished`, `notify_user from an agent posts an event with notify`, `needs_input carries notify`.
 - [ ] **Step 2: Run** `cargo test` and `node --test tests/` - FAIL.
 - [ ] **Step 3: Implement**: launcher loopback routes `/agents` (GET list, POST start), `/agents/:id/message`, `/agents/:id/output?since=`, `/agents/:id/focus`, `DELETE /agents/:id`, built on the existing herdr workspace helpers; output read from the herdr pane; the Rust side maps each tool to one route and keeps TMPDIR in any child env.
 - [ ] **Step 4: Run** - PASS; rebuild on the dev node and call through `curl -H "Authorization: Bearer <key>" .../mcp` (initialize, open harness, `harness.list_agents`).
