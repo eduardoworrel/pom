@@ -1056,6 +1056,27 @@ impl Codec for LobbyCodec {
 
 // ── Candidate side ───────────────────────────────────────────────────────────
 
+/// Development only (`POM_DEV_MODE=1`): `POM_LOBBY_DIAL` maps publisher keys
+/// to endpoint addresses (`<pk:key>=<ip:port>,...`), skipping the pkarr
+/// lookup, so two nodes sealed from the internet can join each other in a
+/// live test. Ignored outside development mode.
+pub(crate) fn dev_dial_override(key: &str) -> Option<EndpointAddr> {
+    if !crate::pom_dev_mode_enabled() {
+        return None;
+    }
+    let table = std::env::var(crate::brand::env_var("LOBBY_DIAL")).ok()?;
+    dial_override_from(&table, key)
+}
+
+fn dial_override_from(table: &str, key: &str) -> Option<EndpointAddr> {
+    let addr = table.split(',').find_map(|entry| {
+        let (k, a) = entry.trim().split_once('=')?;
+        (k.trim() == key).then(|| a.trim().to_string())
+    })?;
+    let id = crate::pkarr_node::endpoint_id_from_uri(key)?;
+    Some(crate::p2p::endpoint_addr(id, &[addr]))
+}
+
 /// How long a resolved publisher address is reused before asking pkarr again.
 const DIAL_CACHE_TTL: Duration = Duration::from_secs(60);
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(8);
@@ -1113,6 +1134,9 @@ impl LobbyClient {
     }
 
     async fn dial_address(&self, key: &str) -> Option<EndpointAddr> {
+        if let Some(address) = dev_dial_override(key) {
+            return Some(address);
+        }
         if let Some((at, address)) = self
             .dial_cache
             .lock()
@@ -1186,6 +1210,18 @@ pub async fn client() -> Result<Arc<LobbyClient>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_dev_dial_override_maps_a_key_to_its_address() {
+        let signing = ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]);
+        let id = crate::p2p::secret_key(&signing).public();
+        let key = crate::pkarr_node::uri_from_endpoint_id(&id);
+        let table = format!("pk:other=10.0.0.1:1, {key}=127.0.0.1:52777");
+        let addr = super::dial_override_from(&table, &key).expect("mapped");
+        assert_eq!(addr.id, id);
+        assert!(format!("{addr:?}").contains("127.0.0.1:52777"));
+        assert!(super::dial_override_from("pk:other=10.0.0.1:1", &key).is_none());
+    }
+
     use super::*;
 
     /// A principal's endpoint on loopback, answering the lobby protocol with

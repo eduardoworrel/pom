@@ -94,6 +94,10 @@ dedicated or member, with iroh's hole punching), are in
   `scope: "network"`): the same authenticated path and the same rate limit as the
   messages, but kept only in memory (50 notices, 24 h, `notice_snapshot`), never
   in `network_chat_messages`.
+- `network_lobby.rs` - in development mode only, `POM_LOBBY_DIAL`
+  (`<pk:key>=<ip:port>,...`, `dev_dial_override`) maps publisher keys to
+  addresses and skips the pkarr lookup, for the lobby and for the membership
+  dial loop, so sealed live tests can join each other.
 - `network_lobby.rs` - the lobby: the `/pom/network-lobby/1.0.0` protocol a machine that is
   **not** a member uses to talk to a public network's principal before joining. Frame types and
   bounds (`LobbyLimits`), the self-declared hardware card (`LobbyCard`, clamped by `sanitized`),
@@ -172,6 +176,14 @@ dedicated or member, with iroh's hole punching), are in
   Remote contexts share the machine: `Network::attach` builds one on the own
   network's key, ports and UDP socket with its own peers table, admission and
   profile, and `start_attached` runs every loop but the receive loop.
+  `start_membership` also runs `main::spawn_pkarr_bootstrap` for the
+  context, over its own trust chain, through the endpoint's dial channel
+  (`install_dialer`): the membership's `bootstrap_nodes` stays empty and the
+  grant carries no address, so without it the context never found its
+  network. `network_of_caller` answers a header-less call from a caller no
+  table knows yet by the trust chain naming it as principal or secondary
+  admin (`names_admin`): an older admin's `/handshake` probe comes before its
+  announce is accepted.
   `registry::start_membership` builds one from a saved membership
   (`membership_config`: the own config with that network's key, settings,
   relays and role; the chain from `networks/<id>/trust.json`, refused when it

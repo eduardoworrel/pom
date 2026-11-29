@@ -1468,7 +1468,7 @@ fn pkarr_bootstrap_wait(misses: u32) -> Duration {
 /// tries them all and upgrades a relayed path to a direct one when the NAT
 /// allows. A target already in `alive_peers` is not dialed again, and one
 /// that stays out backs off (`pkarr_bootstrap_wait`).
-fn spawn_pkarr_bootstrap(
+pub(crate) fn spawn_pkarr_bootstrap(
     node: Arc<pkarr_node::PkarrNode>,
     dial_tx: mpsc::Sender<p2p::EndpointAddr>,
     net: Arc<Network>,
@@ -1485,6 +1485,10 @@ fn spawn_pkarr_bootstrap(
             std::collections::HashMap::new();
         loop {
             ticker.tick().await;
+            // A membership's context ends when it is left or banned.
+            if net.is_stopped() {
+                return;
+            }
             let now = tokio::time::Instant::now();
             let alive: std::collections::HashSet<String> = net
                 .alive_peers()
@@ -1509,11 +1513,13 @@ fn spawn_pkarr_bootstrap(
                 }
                 entry.0 = entry.0.saturating_add(1);
                 entry.1 = now + pkarr_bootstrap_wait(entry.0);
-                let addr =
-                    tokio::time::timeout(Duration::from_secs(10), node.resolve_dial_addr(&key))
+                let addr = match crate::network_lobby::dev_dial_override(&key) {
+                    Some(addr) => Some(addr),
+                    None => tokio::time::timeout(Duration::from_secs(10), node.resolve_dial_addr(&key))
                         .await
                         .ok()
-                        .flatten();
+                        .flatten(),
+                };
                 let Some(addr) = addr else {
                     debug!("pkarr: {key} has no dialable record yet");
                     continue;
@@ -2081,6 +2087,7 @@ async fn start_node(
     // Cold dial by key: `--pkarr-peers` and the trust chain principals. No
     // IP comes from configuration or a document.
     if let (Some(node), Some(dial_tx)) = (pkarr_node.clone(), disc_dial_tx) {
+        crate::registry::install_dialer(node.clone(), dial_tx.clone());
         spawn_pkarr_bootstrap(
             node,
             dial_tx,

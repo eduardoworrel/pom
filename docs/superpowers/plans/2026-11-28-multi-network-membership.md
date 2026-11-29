@@ -338,6 +338,20 @@ in `docs/subsystems/build-and-run.md`).
 - [ ] **7.1 Mixed versions.** Test a node of this build as a visitor and as
   a worker in a network whose admin runs the previous release (sealed
   container, two nodes). It must look like an ordinary single-network member.
+  First run, 2026-11-29: old admin on develop `f9d3c143` (v1.0.3 predates
+  the admin-hub break and cannot join at all), this build as a worker, one
+  sealed container, `POM_LOBBY_DIAL` for the pkarr lookup and
+  `advertise_addr` because the container has no `ip`. Works: the lobby
+  request, the approval, the hot join (`restart: false`), the restored
+  membership after a restart. Fixed on the way: a membership context never
+  dialed its network (no bootstrap; now its own pkarr dial loop), and the old
+  admin's header-less `/handshake` got the own network's answer (now matched
+  by the trust chain). Still failing: the old admin lists the new node with
+  its own-network announce (profile admin, no inference port) and drops the
+  membership announce "without proof of membership"; its admission verdict
+  flips between admitted and refused; the membership context never lists the
+  old admin. Cause in common: one `node_id` announcing in two networks, which
+  an older build keys as one peer.
 - [ ] **7.2 Live three-network run.** One machine: own network + visitor in
   B + worker in C; generate through each, leave B with a request in flight on
   C, check no restart (`pid` unchanged). Report in `docs/reports/`.

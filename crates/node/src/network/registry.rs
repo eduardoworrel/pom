@@ -156,12 +156,27 @@ impl NetworkRegistry {
             .map(|(id, network)| (id.clone(), network.clone()))
             .collect();
         let mut found = None;
-        for (id, network) in remote {
+        for (id, network) in &remote {
             if network.peers.read().await.contains_key(node_id) {
                 if found.is_some() {
                     return None;
                 }
-                found = Some(id);
+                found = Some(id.clone());
+            }
+        }
+        if found.is_some() {
+            return found;
+        }
+        // Not in any table yet: an older admin's admission probe comes before
+        // its announce is accepted, so the caller is found by the trust chain
+        // that names it as that network's principal or secondary admin.
+        for (id, network) in &remote {
+            let Some((_, trust)) = network.admission_parts() else { continue };
+            if names_admin(&trust, node_id) {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(id.clone());
             }
         }
         found
@@ -237,6 +252,27 @@ pub(crate) async fn restore_membership_slices() {
 
 /// Set once by the binary, with the own network. A test bench that never
 /// sets it keeps the connection key alone (`auth::caller_is_member`).
+/// Whether a trust chain names `node_id` as its principal or secondary admin.
+fn names_admin(trust: &crate::admin_trust::AdminTrust, node_id: &str) -> bool {
+    trust.current_primary().node_id == node_id
+        || trust.latest_secondary().is_some_and(|admin| admin.node_id == node_id)
+}
+
+/// The endpoint's cold-dial channel and pkarr client, so each membership
+/// context dials its own network's principals by key, as the own network
+/// does (`main::spawn_pkarr_bootstrap`). Unset without iroh or pkarr.
+static DIALER: OnceLock<(
+    Arc<crate::pkarr_node::PkarrNode>,
+    tokio::sync::mpsc::Sender<crate::p2p::EndpointAddr>,
+)> = OnceLock::new();
+
+pub(crate) fn install_dialer(
+    node: Arc<crate::pkarr_node::PkarrNode>,
+    dial: tokio::sync::mpsc::Sender<crate::p2p::EndpointAddr>,
+) {
+    let _ = DIALER.set((node, dial));
+}
+
 pub(crate) fn install(registry: Arc<NetworkRegistry>) {
     let _ = REGISTRY.set(registry);
 }
@@ -333,6 +369,11 @@ pub(crate) async fn start_membership(
             journal,
         );
         registry.insert_runtime(membership.network_id.clone(), runtime);
+    }
+    // Without this the context knows no address of its network: the
+    // membership's own `bootstrap_nodes` is empty, the grant carries none.
+    if let (Some((node, dial)), Some((_, trust))) = (DIALER.get(), context.admission_parts()) {
+        crate::spawn_pkarr_bootstrap(node.clone(), dial.clone(), context.clone(), trust, Vec::new());
     }
     if let Some((auth, _)) = context.admission_parts() {
         if let Err(error) = crate::network_chat::start_membership_chat(&membership.network_id, auth) {
@@ -586,6 +627,22 @@ mod tests {
         assert_eq!(registry.network_of_caller("only-in-b").await, Some(NetworkId::new("b")));
         assert_eq!(registry.network_of_caller("in-own-and-b").await, None);
         assert_eq!(registry.network_of_caller("in-b-and-c").await, None);
+        assert_eq!(registry.network_of_caller("stranger").await, None);
+    }
+
+    /// An older admin probes before its announce is accepted: the trust
+    /// chain naming it as principal says which membership answers.
+    #[tokio::test]
+    async fn a_headerless_call_from_a_memberships_principal_is_that_memberships() {
+        let own = network("own").await;
+        let registry = NetworkRegistry::new(own.clone());
+        let chain = trust("b-net", 3);
+        let membership = membership_of(&chain);
+        let config: crate::config::Config = serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
+        let b = attach_with_trust(&own, &config, &membership, chain.clone()).unwrap();
+        registry.insert(membership.network_id.clone(), b);
+        let principal = chain.current_primary().node_id;
+        assert_eq!(registry.network_of_caller(&principal).await, Some(membership.network_id.clone()));
         assert_eq!(registry.network_of_caller("stranger").await, None);
     }
 
