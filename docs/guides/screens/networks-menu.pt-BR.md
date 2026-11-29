@@ -11,7 +11,7 @@ order: 22
 O ícone de redes na barra superior aparece quando esta máquina está numa rede além da sua. Um clique lista a sua rede e cada rede em que ela entrou, como cada uma está, e sai de qualquer uma delas.
 :::
 
-![O ícone de redes aberto: a própria rede no topo, depois uma rede em que esta máquina trabalha e uma que ela visita.](../images/pt-BR/networks-menu.webp)
+![O ícone de redes aberto: a própria rede no topo, depois a rede para a qual esta máquina trabalha (servindo), uma em que valida e uma que ela visita.](../images/pt-BR/networks-menu.webp)
 
 :::cards
 ### Estado

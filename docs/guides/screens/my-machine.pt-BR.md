@@ -34,7 +34,7 @@ Num worker: se os admins da rede podem baixar modelos e gerenciar plugins nesta 
 
 Quando esta máquina está em redes além da sua, **Outras redes** as lista. Uma máquina trabalha para uma rede por vez: a sua, ou uma rede em que entrou como worker, marcada **servindo**. Para essa rede e para qualquer rede em que ela é validadora, defina o máximo de disco que os modelos que ela traz podem ocupar aqui (vazio é sem limite); só a rede para a qual ela trabalha pode também gerenciar esta máquina. **Salvar** aplica na hora. Toda rede mostra o crédito restante lá e o que foi gasto, com um total abaixo. O que esta máquina ganhou como worker ainda não é registrado nela.
 
-![Outras redes em Minha máquina: limites e delegação de uma rede em que é worker, crédito de uma em que é visitante.](../images/pt-BR/my-machine-networks.webp)
+![Outras redes em Minha máquina: a rede para a qual esta máquina trabalha (servindo) com limite de disco e delegação, uma rede em que é validadora com limite de disco, e uma em que é visitante com o crédito.](../images/pt-BR/my-machine-networks.webp)
 
 :::note Trabalhando para outra rede
 Enquanto esta máquina trabalha para outra rede, a sua rede continua ligada mas não serve modelo, e a tela de Implantar avisa isso. Saia daquela rede para servir a sua de novo.

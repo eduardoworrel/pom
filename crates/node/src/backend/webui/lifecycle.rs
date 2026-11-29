@@ -1126,11 +1126,21 @@ pub(crate) async fn launch(
 
         if target.node_id == self_id {
             let resp = apply(ConnectionAuth, State(state.clone()), Json(apply_req)).await;
-            results.push(json!({
+            let dispatched = resp.status().is_success();
+            let mut result = json!({
                 "node_id": target.node_id,
-                "dispatched": resp.status().is_success(),
+                "dispatched": dispatched,
                 "local": true,
-            }));
+            });
+            if !dispatched {
+                let status = resp.status();
+                let body = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+                    .await
+                    .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
+                    .unwrap_or_default();
+                result["error"] = json!(format!("HTTP {status}: {body}"));
+            }
+            results.push(result);
             continue;
         }
 

@@ -79,13 +79,15 @@ same commit.
 - [x] **5.3 Own deploy screen.** A notice instead of the map while another
   network is served.
 - [x] **5.4 Guides.** My Machine, POM Cloud, networks icon. The My Machine
-  screenshot still shows the removed VRAM field: retake it in 6.1.
+  screenshot and the networks icon one were retaken (fixture data, as in the
+  first guides).
 
 ## 6. Verification and notes
 
-- [ ] **6.1 Live run.** The sealed three-node run of
+- [x] **6.1 Live run.** The sealed three-node run of
   `docs/reports/2026-11-29-multi-network-live-run.md`, now with m as a
   visitor in B, a worker in C (own slice unloaded on join) and a validator
   membership refused as a second worker; a second worker join refused.
-- [ ] **6.2 Release notes.** Rewrite "Workers in several networks" in
+  Passed; second section of that report, with three defects fixed.
+- [x] **6.2 Release notes.** Rewrite "Workers in several networks" in
   `docs/reports/2026-11-29-multi-network-release-notes.md`.

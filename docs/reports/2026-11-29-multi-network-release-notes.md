@@ -26,8 +26,8 @@ updated one until it updates.
 
 Every machine keeps its own network running at all times. Joining another
 network no longer puts your own one in standby and needs no restart: the
-joined network runs beside yours, and you can be in several at once, as a
-worker in some and a visitor in others. Leaving one takes effect at once and
+joined network runs beside yours, and you can be in several at once (see
+"One network to serve" below for the one limit). Leaving one takes effect at once and
 touches neither your own network nor the others, including requests in
 flight there.
 
@@ -39,9 +39,10 @@ comes back as it was. Nothing to do.
   with role, state and machines, and **Leave**.
 - **POM Cloud** is the new name of the Networks entry: finding, joining and
   leaving networks.
-- **My Machine > Other networks**: per network where this machine is a
-  worker, a VRAM limit, a disk limit and whether that network's admins may
-  manage it; credit left and spent per network, with a total.
+- **My Machine > Other networks**: the network this machine works for
+  (marked serving), a disk limit per worker or validator network, whether the
+  network it works for may manage it, and the credit left and spent per
+  network, with a total.
 - **Network Chat** has a network choice: each joined network keeps its own
   Chat (main room only).
 
@@ -60,22 +61,29 @@ networks you joined through you (`403 not_transitive`).
 The Chat's model picker shows them as **network - model**, greyed when the
 network cannot be reached.
 
-## Workers in several networks
+## One network to serve, any number to visit or validate
 
-A worker serves each network it joined from its own runtime and inference
-port, so one machine can hold slices of different networks at once.
+A machine serves layers for **one network at a time**: its own, or one
+network it joined as a worker. As a visitor or a validator it can join any
+number of networks.
 
-- **No preemption**: a deploy of your own network that does not fit because
-  other networks' slices hold the memory is refused
-  (`409 remote_slices_in_the_way`) and names them; unload one from My Machine.
-  Nothing unloads by itself.
-- **Quotas**: a deploy from another network past its VRAM limit is refused
-  (`409 membership_quota_exceeded`); a download past its disk limit too.
-- **Files**: a model another network's admin downloads is marked as that
-  network's; that network may delete only its own files, and your operator
-  is warned before deleting one. Leaving keeps the files.
-- **Delegation limit**: with two or more networks managing the machine, their
-  admins may only start model downloads on it.
+- **Joining as a worker** is refused while the machine already works for
+  another network (`already_a_worker`), and while its own network has other
+  members (`own_network_has_members`): the admin of a populated network keeps
+  serving it. If the own network is serving a model, the join asks first and
+  unloads it (`own_network_serving` until confirmed).
+- **While working for another network** the own network stays on (its Chat,
+  its admins, its visits elsewhere) but serves no model: its Deploy screen
+  says so and a deploy here is refused (`409 serving_elsewhere`).
+- **Validators** re-run sampled work for each network that admitted them as
+  such. A re-execution runs beside the served slice when the free memory
+  allows; otherwise that sample goes to another validator. The served slice is
+  never unloaded for it.
+- **Files and disk**: a model a network's admin downloads here is marked as
+  that network's; that network may delete only its own files, and your
+  operator is warned before deleting one. A disk limit per network (worker or
+  validator) is set on My Machine. Leaving keeps the files.
+- **Delegation**: only the network the machine works for may manage it.
 - **Privacy**: nothing about the networks you joined appears in what your own
   network sees of this machine, and process logs about them are not sent to
   your own network's admins.
@@ -84,9 +92,10 @@ port, so one machine can hold slices of different networks at once.
 
 - Node-to-node calls name their network in the `x-<slug>-network` header; a
   call without it belongs to the receiver's own network.
-- `GET /api/ui/memberships`, `PUT /api/ui/memberships/{id}` (quotas,
+- `GET /api/ui/memberships`, `PUT /api/ui/memberships/{id}` (disk limit,
   delegation), `DELETE /api/ui/memberships/{id}` (leave) and
-  `POST /api/ui/memberships/{id}/unload` are the local operator's only.
+  `POST /api/ui/memberships/{id}/unload` (stop serving) are the local
+  operator's only. `POST /api/ui/network/join` takes `unload_own`.
 - `/health` and `/api/ui/node` carry `network_protocol`; `/api/ui/cluster`
   carries `incompatible_peers`; directory entries carry `protocol`.
 - A new own network's cluster id is its name plus a random suffix, so two
@@ -99,8 +108,8 @@ port, so one machine can hold slices of different networks at once.
   them as not recorded. Credit totals are in one unit.
 - The networks icon does not show pending, banned or out-of-credit states.
 - Plugin inference engines meter with the own network's settings.
-- All networks share the machine's `pom.db` and model cache; VRAM accounting
-  of the GPU arbiter and the KV budget is per machine.
+- All networks share the machine's `pom.db` and model cache.
+- A plugin engine's re-execution is not checked against the free memory yet.
 - Log lines from a joined network's runtime background tasks (model load,
   its inference server) can still reach your own network's admins.
 - Verified on three sealed CPU nodes

@@ -1456,6 +1456,18 @@ impl NodeRuntime {
     ) -> Result<()> {
         if let Some(auth) = &self.auth {
             let installation = auth.read().await;
+            // A machine serves one network (single-network workers spec): the
+            // own runtime loads nothing while a worker membership exists. A
+            // membership runtime's config keeps no memberships, so this never
+            // refuses it. Every load path ends here, so none goes around it.
+            if installation.serving_network.is_none() {
+                if let Some(worker) = installation.memberships.worker() {
+                    anyhow::bail!(
+                        "serving_elsewhere: this machine works for network '{}' and serves no model of its own network; leave that network first",
+                        worker.display_name
+                    );
+                }
+            }
             cfg.cache_type_k = installation.cache_type_k;
             cfg.cache_type_v = installation.cache_type_v;
             // Precedence: what already came in `cfg` wins; otherwise
@@ -2630,6 +2642,38 @@ mod tests {
             !before.with_params(&p).fit_memory,
             "the native fit cannot handle split-mode tensor"
         );
+    }
+
+    /// A machine working for another network loads nothing for its own,
+    /// whichever path asks (single-network workers spec, section 2).
+    #[tokio::test]
+    async fn the_own_runtime_loads_nothing_while_working_for_another_network() {
+        let net = Arc::new(
+            Network::testkit("own".into(), "pk".into(), vec![], None, None)
+                .await
+                .expect("UDP socket on an ephemeral port"),
+        );
+        let mut config: crate::config::Config =
+            serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
+        config.memberships.remote.push(crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new("c"),
+            display_name: "Cnet".into(),
+            role: crate::memberships::RemoteRole::Worker,
+            connection_key: "c-key".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+            inference_port: Some(8182),
+            validator: false,
+        });
+        let auth = Arc::new(RwLock::new(config));
+        let rt = NodeRuntime::new_with_tls_and_auth(net, Arc::new(RwLock::new(None)), None, Some(auth));
+        let error = rt.apply(cfg()).await.unwrap_err().to_string();
+        assert!(error.starts_with("serving_elsewhere"), "{error}");
+        assert!(rt.config().await.is_none());
     }
 
     fn cfg() -> NodeConfig {

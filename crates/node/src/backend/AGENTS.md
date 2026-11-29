@@ -513,7 +513,12 @@ boundary.
   `webui/lobby.rs::join_network` checks `Memberships::check_worker_join`
   (`already_a_worker`, `own_network_has_members`, `own_network_serving`) and
   stops the own runtime on `unload_own`; `webui/jobs_apply.rs` refuses an own
-  apply with `serving_elsewhere`; `metering_verify::does_not_fit` voids a
+  apply with `serving_elsewhere`, and `inference/runtime.rs::apply_locked`
+  refuses the own runtime's load whatever path asks; `deploy::lifecycle`
+  fails a deploy whose `launch` result has a target not dispatched
+  (`undispatched_targets`); `GatewayState::for_membership` builds a router
+  for a membership without a runtime (visitor, validator);
+  `metering_verify::does_not_fit` voids a
   re-execution that would not fit beside the serving slice.
 - `webui/memberships_ui.rs` - the local operator's memberships routes
   (plan task 6.1): list with link state and credit, `PUT` quotas and

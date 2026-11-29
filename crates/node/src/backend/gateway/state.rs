@@ -543,13 +543,22 @@ impl GatewayState {
     pub(crate) fn for_membership(&self, id: &crate::memberships::NetworkId) -> Option<GatewayState> {
         let registry = crate::registry::get()?;
         let network = registry.get(id)?;
-        let runtime = registry.runtime(id)?;
         let (auth, trust) = network.admission_parts()?;
         let mut state = self.clone();
-        state.local_assignment = runtime.assignment();
-        state.loads = runtime.load_tracker();
+        // Only the worker membership has a runtime (single-network workers
+        // spec): a visitor or validator membership still answers its
+        // network's calls, with no slice of its own.
+        match registry.runtime(id) {
+            Some(runtime) => {
+                state.local_assignment = runtime.assignment();
+                state.loads = runtime.load_tracker();
+                state.runtime = runtime;
+            }
+            None => {
+                state.local_assignment = Arc::new(tokio::sync::RwLock::new(None));
+            }
+        }
         state.network = network;
-        state.runtime = runtime;
         state.auth = auth;
         state.admin_trust = trust;
         if let Some(chat) = crate::network_chat::remote_chat(id) {

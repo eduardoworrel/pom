@@ -79,3 +79,36 @@ two sides refuse each other cleanly.
   and then never answered `/health`, at full CPU, in debug and release alike.
   Unrelated to memberships (it happened on the single-network principal) and
   not investigated.
+
+## Second run: one serving network (2026-11-29)
+
+Spec `docs/superpowers/specs/2026-11-29-single-network-workers-design.md`,
+plan task 6.1. Same sealed container, four release nodes: m (own network X)
+and the principals of B, C and D.
+
+| Step | Result |
+|---|---|
+| m deploys on itself (own network serving) | serving |
+| m joins B as a visitor | joined, no restart |
+| m joins C as a worker without confirming | `409 own_network_serving` |
+| the same with `unload_own: true` | joined; own runtime `disabled` |
+| m joins D as a worker | `409 already_a_worker` (names Cnet) |
+| m joins D as a validator | joined: no runtime, no inference port, not serving |
+| own deploy while working for C | refused (see defect 3 below) |
+| C's admin generates on m (`qwen-c`) | "Hello there friend" |
+| m generates in B (`qwen-b@Bnet`) | "Hello there friend" |
+| m restarts | own slice not restored; B, C, D reconnect; C still serving |
+
+Defects found and fixed during this run, each with a test:
+
+1. **A visitor or validator membership lost its router.**
+   `GatewayState::for_membership` required a runtime, which only the worker
+   membership has now; B's admission probe was answered with the own
+   network's key and B dropped m. The router now builds without one.
+2. **The own runtime loaded around the rule.** Local deploy steps call the
+   runtime directly, not `/api/ui/apply`; the refusal now lives in
+   `NodeRuntime::apply_locked`, where every load path ends.
+3. **A refused apply read as a successful deploy** (older than this work).
+   `launch` answers 200 with one result per target and the deploy job never
+   read them; it now fails with the targets that refused
+   (`deploy::lifecycle::undispatched_targets`).

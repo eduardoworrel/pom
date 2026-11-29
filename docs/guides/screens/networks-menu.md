@@ -11,7 +11,7 @@ order: 22
 The networks icon in the top bar shows up once this machine is in a network besides its own. A click lists your own network and every network it joined, how each one is doing, and leaves any of them.
 :::
 
-![The networks icon open: the own network on top, then a network this machine works for and one it visits.](../images/en/networks-menu.webp)
+![The networks icon open: the own network on top, then the network this machine works for (serving), one it validates for and one it visits.](../images/en/networks-menu.webp)
 
 :::cards
 ### State
