@@ -359,8 +359,10 @@ in `docs/subsystems/build-and-run.md`).
   and fixed on the way). One machine: own network + visitor in
   B + worker in C; generate through each, leave B with a request in flight on
   C, check no restart (`pid` unchanged). Report in `docs/reports/`.
-- [ ] **7.3 Release notes** draft: migration of profile/standby, the new
+- [x] **7.3 Release notes** draft: migration of profile/standby, the new
   `model@network` syntax, the network header, quotas.
+  Done: `docs/reports/2026-11-29-multi-network-release-notes.md`, including
+  the protocol 2 break.
 
 ## Documentation (same commits as the code)
 

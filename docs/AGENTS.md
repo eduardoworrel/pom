@@ -74,6 +74,8 @@ separately). Layout:
   for real: own network, a visitor and a worker membership on one machine,
   generation through each, leaving one with a request in flight, and the
   seven defects it found.
+- `2026-11-29-multi-network-release-notes.md` - draft notes for the release
+  that ships multi-network membership, with the protocol 2 break.
 - `pipeline-telemetry.md` - distributed pipeline telemetry: the
   `outside-node` math, the missing second peer in decode and the
   `remote-stream` instrumentation.
