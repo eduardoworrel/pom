@@ -118,20 +118,16 @@ a validator (capability, no slice). The ambiguity the 7.1 run hit - two
 networks each seeing the machine as their worker - no longer exists by
 construction.
 
-This is a protocol change (who may announce a slice where): it ships after
-the protocol 2 release and raises `NETWORK_PROTOCOL` to 3. Decision 9.5.
+It ships in the same release as multi-network membership, under network
+protocol 2: no released build ever let a machine work for several networks,
+so there is nothing to bridge. Decision 9.5.
 
 ## 7. Migration
 
-A machine saved with two or more remote worker memberships (possible only on
-a build of the multi-network line):
-
-- On start, none of them serves: the node keeps every membership, starts
-  their contexts as visitors and asks the operator, on My Machine and in the
-  networks icon, which one it works for. The others can become validator
-  memberships (if that network admitted validators) or be left.
-- A single remote worker membership migrates by itself: it becomes the
-  serving network, and an own slice journal, if any, is not restored.
+None. Working for several networks never shipped (decision 9.5); a
+development `pom.json` with two remote worker memberships keeps the first
+joined as the worker membership and starts the others as visitors, with a
+warning in the log.
 
 ## 8. Interface
 
@@ -156,8 +152,9 @@ a build of the multi-network line):
 4. **A machine whose own network has other members cannot be a worker
    elsewhere**: the admin of a populated network keeps serving it. An own
    network of one machine is free to stop serving.
-5. **It ships after the protocol 2 release, as protocol 3**, with the
-   migration of section 7 for machines that work for several networks.
+5. **It ships with multi-network membership, under protocol 2.** No released
+   build let a machine work for several networks, so no protocol 3 and no
+   migration (section 7).
 
 ## 10. Out of scope
 
