@@ -247,7 +247,10 @@ pub(crate) async fn member_layer(
             .control_post_json(&peer, DELEGATE_PATH, &payload, DELEGATE_TIMEOUT)
             .await
         {
-            Ok(answer) => return relay(answer, Some((state.clone(), model))),
+            Ok(answer) => {
+                let host = state.admin_trust.document().primary.node_id;
+                return relay(answer, Some(Spend { state: state.clone(), host, model }));
+            }
             Err(error) => tried.push(json!({ "node": peer.node_id, "error": error.to_string() })),
         }
     }
@@ -334,7 +337,15 @@ async fn delegate_to_membership(
         )
         .await
         {
-            Ok(answer) => return relay(answer, None),
+            Ok(answer) => {
+                // Spent in that network, recorded against it (plan task 4.5).
+                let host = context
+                    .admission_parts()
+                    .map(|(_, trust)| trust.document().primary.node_id)
+                    .unwrap_or_default();
+                let model = payload["body"]["model"].as_str().unwrap_or_default().to_string();
+                return relay(answer, Some(Spend { state: state.clone(), host, model }));
+            }
             Err(error) => tried.push(json!({ "node": peer.node_id, "error": error.to_string() })),
         }
     }
@@ -348,7 +359,7 @@ async fn delegate_to_membership(
 /// The entry node's answer as the visitor's client gets it. With `spend`,
 /// the charge the answer reports (`x_pom.payment`, at its end) is recorded on
 /// this node once the body is through.
-fn relay(answer: reqwest::Response, spend: Option<(GatewayState, String)>) -> Response {
+fn relay(answer: reqwest::Response, spend: Option<Spend>) -> Response {
     let status = StatusCode::from_u16(answer.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let content_type = answer
         .headers()
@@ -374,7 +385,7 @@ fn relay(answer: reqwest::Response, spend: Option<(GatewayState, String)>) -> Re
 /// payment the tail reports.
 fn tap_payment<S>(
     stream: S,
-    spend: Option<(GatewayState, String)>,
+    spend: Option<Spend>,
 ) -> impl futures::Stream<Item = Result<bytes::Bytes, reqwest::Error>>
 where
     S: futures::Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Unpin,
@@ -394,8 +405,8 @@ where
                 }
                 Some(Err(error)) => Some((Err(error), (stream, tail, spend))),
                 None => {
-                    if let (Some((state, model)), Some(payment)) = (spend, last_payment(&tail)) {
-                        record_spend(&state, &model, &payment);
+                    if let (Some(spend), Some(payment)) = (spend, last_payment(&tail)) {
+                        record_spend(&spend.state, &spend.host, &spend.model, &payment);
                     }
                     None
                 }
@@ -424,14 +435,21 @@ pub(crate) fn last_payment(text: &[u8]) -> Option<Value> {
     None
 }
 
-fn record_spend(state: &GatewayState, model: &str, payment: &Value) {
+/// What a relayed answer's payment is recorded against: the model and the
+/// network that charged it (its principal's node id, `x402_spend.host_network`).
+pub(crate) struct Spend {
+    state: GatewayState,
+    host: String,
+    model: String,
+}
+
+fn record_spend(state: &GatewayState, host: &str, model: &str, payment: &Value) {
     let (Some(account), Some(charged)) = (
         payment["account"].as_str(),
         payment["charged_micro"].as_i64(),
     ) else {
         return;
     };
-    let host = state.admin_trust.document().primary.node_id;
     let result = state.database.with_write("record a visitor's spend", |c| {
         c.execute(
             "INSERT INTO x402_spend (host_network, account, model, charged_micro, balance_micro, created_at)

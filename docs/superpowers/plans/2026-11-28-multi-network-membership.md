@@ -199,6 +199,14 @@ in `docs/subsystems/build-and-run.md`).
 - [ ] **4.5 Data separation.** Logs/audit replication, metering receipts,
   x402 ledger and Chat go to the serving network only. Tests per channel
   with two memberships.
+  Part 1 done: metering receipts per session network (`metering::context_for`,
+  the infer server's `MeterTable`), spend recorded against the network that
+  charged (`delegation::Spend`). Logs/audit need nothing here: a request
+  delegated to a membership is not audited on this node, and process logs
+  of remote slices are 5.5. Still open: Chat per membership; the plugin
+  engine's metering path (`plugin_metering.rs`) still reads the own context;
+  a membership's metering settings are those saved at join, not yet synced
+  from that network.
 
 ## Phase 5 - worker in several networks
 

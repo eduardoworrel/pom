@@ -75,6 +75,13 @@ impl SessionNetworks {
         Ok(())
     }
 
+    /// The network a session was opened for: `None` is the own network or
+    /// a session nobody bound.
+    pub(crate) fn network_of(&self, sid: &str) -> Option<NetworkId> {
+        let bindings = self.bindings.lock().unwrap_or_else(|e| e.into_inner());
+        bindings.get(sid).and_then(|(owner, _)| owner.clone())
+    }
+
     /// Forgets a released session.
     pub(crate) fn forget(&self, sessions: &[String]) {
         let mut bindings = self.bindings.lock().unwrap_or_else(|e| e.into_inner());
@@ -256,5 +263,15 @@ mod tests {
         let sids: Vec<String> = (0..MAX_BINDINGS + 10).map(|i| format!("s{i}")).collect();
         table.admit(None, &sids, true).unwrap();
         assert!(table.len() <= MAX_BINDINGS);
+    }
+
+    #[test]
+    fn a_session_names_the_network_that_opened_it() {
+        let table = SessionNetworks::default();
+        check_call(&table, "/v1/prefill", b().as_ref(), &frame(&["sb"])).unwrap();
+        check_call(&table, "/v1/prefill", None, &frame(&["so"])).unwrap();
+        assert_eq!(table.network_of("sb"), Some(NetworkId::new("b")));
+        assert_eq!(table.network_of("so"), None);
+        assert_eq!(table.network_of("never"), None);
     }
 }

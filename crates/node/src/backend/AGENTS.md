@@ -731,7 +731,11 @@ boundary.
   routes (`/api/ui/quota`, `/reset`, `/request`). Contract:
   `docs/subsystems/http-api.md`, "Token budgets, checked before the pipeline".
 - `metering.rs` - GPU work metering, node side: the metering context the
-  inference server reads (refreshed from `NetworkSettings.metering` every 5 s
+  inference server reads (`context_for(network)`: a session opened for a
+  remote membership signs its receipt with that network's context - its
+  settings, its `net` - rebuilt from the registry's contexts by
+  `refresh_remote`; the inference server's `MeterTable` asks by the session's
+  network, `session_networks::network_of`) (refreshed from `NetworkSettings.metering` every 5 s
   by `spawn_refresher`, absent while metering is off), the TOPLOC proof buffer
   of a session, the stores `metering_proofs` / `metering_tokens` /
   `metering_outbox` (schema in `SCHEMA`, created by `db.rs`), the gateway's
