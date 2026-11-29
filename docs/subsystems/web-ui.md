@@ -219,7 +219,11 @@ lists other networks' models as `<network> - <model>` (unreachable ones
 disabled) and sends `model@network`; the network Chat gets a network choice
 that reads and posts with `?network_id=` (plan task 6.3). The Networks
 screen's menu and dock entry is "<brand> Cloud" (`nav.cloud`, plan task 6.4):
-joining, the joined networks and leaving them live there. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+joining, the joined networks and leaving them live there. My Machine lists
+the joined networks (`components/MembershipsPanel.tsx`, plan task 6.5): VRAM
+and disk quotas and the delegation per worker membership, credit left and
+spent per network and a total; earnings are not recorded locally and show as
+unknown. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash
 Access Key, credited on the desktop), a random photo of a category

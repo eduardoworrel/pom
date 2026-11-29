@@ -314,6 +314,12 @@ Per-file list:
   data is selected for the local node's `system.os`/`system.arch`; if the
   catalog does not publish that target, the screen shows no release rather than
   suggesting one for another platform.
+- `MyMachine.tsx` other networks (plan task 6.5): with memberships it mounts
+  `components/MembershipsPanel.tsx` - per joined network the VRAM and disk
+  quotas and the delegation checkbox (worker memberships, saved with
+  `PUT /api/ui/memberships/{id}`), the credit left and spent there and a
+  total; earnings show "not recorded here". Tests in
+  `components/MembershipsPanel.test.tsx`.
 - `MyMachine.tsx` - "My Machine" (route `/config/my-machine`, its own
   entry in the Network menu, also accessible to `visitor`). It contains exactly what
   left `NetworkSettings.tsx`: the "This machine" panel (hostname, `node_id`,

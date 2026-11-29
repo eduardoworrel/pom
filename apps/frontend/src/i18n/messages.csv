@@ -3884,3 +3884,18 @@ memberships.leaveDetail,This machine stops serving that network and its slice th
 chat.networkUnreachable,network unreachable,rede inacessível
 networkChat.network,Network,Rede
 nav.cloud,{brand} Cloud,{brand} Cloud
+myMachine.membershipsTitle,Other networks,Outras redes
+myMachine.membershipsSubtitle,"What each network this machine joined may use here, and the credit it holds there.","O que cada rede em que esta máquina entrou pode usar aqui, e o crédito que ela tem lá."
+myMachine.delegationLimited,Two or more networks manage this machine: their admins can only download models here.,Duas ou mais redes gerenciam esta máquina: os admins delas só podem baixar modelos aqui.
+myMachine.quotaVram,VRAM limit (GiB),Limite de VRAM (GiB)
+myMachine.quotaDisk,Disk limit (GiB),Limite de disco (GiB)
+myMachine.quotaNone,No limit,Sem limite
+myMachine.membershipDelegated,Let this network's admins manage this machine,Deixar os admins desta rede gerenciarem esta máquina
+myMachine.membershipSave,Save,Salvar
+myMachine.membershipSaved,{name} updated,{name} atualizada
+myMachine.membershipSaveFailed,Could not save the network's limits,Não deu para salvar os limites da rede
+myMachine.creditBalance,Credit left,Crédito restante
+myMachine.creditSpent,Spent,Gasto
+myMachine.earnings,Earned,Ganho
+myMachine.earningsUnknown,not recorded here,não registrado aqui
+myMachine.creditTotal,"Total across networks: {balance} left, {spent} spent.","Total entre as redes: {balance} restantes, {spent} gastos."

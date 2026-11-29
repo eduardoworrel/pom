@@ -316,9 +316,12 @@ in `docs/subsystems/build-and-run.md`).
   (`nav.network`) stays this machine's own network. `formatMessage` now gives
   every message `{brand}`.
 
-- [ ] **6.5 My Machine.** Quotas per membership, the delegation checkbox per
+- [x] **6.5 My Machine.** Quotas per membership, the delegation checkbox per
   membership, earnings per membership and a total per credit unit
   (decision 11).
+  Done in `components/MembershipsPanel.tsx`. Credit comes from
+  `x402_spend` (one unit, not per credit unit yet); earnings as a worker are
+  not recorded on the node and show "not recorded here".
 
 - [ ] **6.6 Guides.** `docs/guides/screens/` for the top bar icon, the
   Cloud screen and the picker, in both languages, with screenshots.
