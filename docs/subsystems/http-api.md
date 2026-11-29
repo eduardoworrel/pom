@@ -164,8 +164,12 @@ last):
   and `retry_at` (Unix seconds on this node's clock) when it was declined and
   must still wait before asking again. None of them ever
   returns the grant. `POST /api/ui/network/join` (`{key}`) joins a network that
-  approved this machine, replacing the one it is in, and restarts the node
-  (`409 not_approved` without a grant, `502 grant_invalid` when the granted
+  approved this machine. The own network stays as it is: the grant becomes a
+  remote membership in `pom.json` (`memberships.remote`), its trust chain is
+  kept in `networks/<id>/trust.json` and its context starts beside the own
+  network, with no restart (`{joined, restart: false, network_id}`; `202` with
+  `started: false` when it is saved but its context did not start;
+  `409 own_network` / `already_member` by the join rules; `409 not_approved` without a grant, `502 grant_invalid` when the granted
   trust document is not that key's). On any admin, AnyAdmin:
   `GET /api/ui/network/admissions` lists the requests with each candidate's
   declared hardware, measured latency and whether it connects through a relay,

@@ -119,11 +119,15 @@ in `docs/subsystems/build-and-run.md`).
 
 ## Phase 3 - hot join and leave
 
-- [ ] **3.1 Join without restart.** `lobby.rs::join_network` (line 435):
+- [x] **3.1 Join without restart.** `lobby.rs::join_network` (line 435):
   call `check_join`, then on admission write the membership, build its
   `Network::attach` and insert it into the registry; return
   `{ "joined": true, "restart": false }`. Remove the standby save. Test:
   join from testkit, the own network keeps serving a request during the join.
+  Done: `registry::start_membership` (also run at boot for saved
+  memberships). Tests on the attach helpers; the route test waits for the
+  registry to stop being a process global. The grant's `validator` flag is
+  not kept per membership yet (5.x).
 
 - [ ] **3.2 Leave without restart.** `lifecycle.rs::leave_network` (281)
   and `leave_network_and_reset` (311): leaving a remote membership removes

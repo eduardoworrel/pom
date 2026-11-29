@@ -171,7 +171,12 @@ dedicated or member, with iroh's hole punching), are in
   never the own one.
   Remote contexts share the machine: `Network::attach` builds one on the own
   network's key, ports and UDP socket with its own peers table, admission and
-  profile, and `start_attached` runs every loop but the receive loop. The own
+  profile, and `start_attached` runs every loop but the receive loop.
+  `registry::start_membership` builds one from a saved membership
+  (`membership_config`: the own config with that network's key, settings,
+  relays and role; the chain from `networks/<id>/trust.json`, refused when it
+  is another network's), starts and registers it: `main.rs` does it for each
+  saved membership at boot, `webui/lobby.rs::join_network` on a join. The own
   network's receive loop and `discovery::handle_announce` (gossip and direct
   announces) hand each message to `registry::context_for_message`: an
   announce goes by the `cluster_id` it claims, a peer request or heartbeat to

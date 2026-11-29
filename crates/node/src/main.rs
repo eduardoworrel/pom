@@ -2093,6 +2093,19 @@ async fn start_node(
         }));
     }
     crate::auth::set_member_oracle(net.clone());
+    // Every remote membership comes up beside the own network (plan 3.1).
+    if let Some(registry) = crate::registry::get() {
+        for membership in &app_config.memberships.remote {
+            if let Err(error) =
+                crate::registry::start_membership(registry, &app_config, membership).await
+            {
+                warn!(
+                    network = %membership.display_name,
+                    "remote membership not started: {error:#}"
+                );
+            }
+        }
+    }
     cluster_logs.set_admin_receiver(local_is_admin);
     audit.set_admin_receiver(local_is_admin);
 

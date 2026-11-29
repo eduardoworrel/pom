@@ -428,10 +428,11 @@ pub(crate) fn spawn_admission_poller(state: GatewayState) {
 }
 
 /// `POST /api/ui/network/join` - join the network under `key`, whose admin
-/// approved this machine. It replaces the network this node is in: the local
-/// trust root is revoked, the granted one installed, the config rewritten as a
-/// member with the granted connection key, and the node restarts. The
-/// operator confirms this in the interface; nothing calls it unattended.
+/// approved this machine. The own network is untouched: the grant becomes a
+/// remote membership in `pom.json`, its trust chain is kept under
+/// `networks/<id>/`, and its context starts on this machine's endpoint
+/// without a restart. The operator confirms this in the interface; nothing
+/// calls it unattended.
 pub(super) async fn join_network(
     _auth: ConnectionAuth,
     State(state): State<GatewayState>,
@@ -522,90 +523,92 @@ pub(super) async fn join_network(
         );
     }
 
-    // The node's own network is never dropped: it goes to standby and comes
-    // back, as it was, when the node leaves the network it is joining now.
-    {
-        let current = state.auth.read().await.clone();
-        if let Err(error) = super::standby::save_primary(
-            &current,
-            &state.admin_trust.document(),
-            &state.authority_principal.pubkey,
-        ) {
-            return refuse(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "standby_not_saved",
-                format!("could not keep this machine's own network aside: {error:#}"),
-            );
-        }
-    }
-    state.runtime.stop().await;
-    state.network.detach().await;
-    let trust_path = crate::config::admin_trust_path();
-    if let Err(error) = std::fs::remove_file(&trust_path) {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            return refuse(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "trust_not_replaced",
-                format!("could not remove the current trust root: {error}"),
-            );
-        }
-    }
-    if let Err(error) = crate::admin_trust::AdminTrust::install_document(trust_path, document) {
-        return refuse(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "trust_not_replaced",
-            format!("could not install the granted trust root: {error:#}"),
-        );
-    }
-    let mut config = match crate::config::Config::load() {
-        Ok(config) => config,
-        Err(error) => {
-            return refuse(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "config_unreadable",
-                format!("{error:#}"),
-            )
-        }
+    // The own network stays as it is and keeps serving: the joined network
+    // becomes one more membership, with a context of its own on this
+    // machine's endpoint (spec 2026-11-28, plan task 3.1). No restart.
+    let own_id = crate::memberships::NetworkId::of_document(&state.admin_trust.document());
+    let target_id = crate::memberships::NetworkId::of_document(&document);
+    let role = match request.role {
+        crate::config::EnrollmentRole::Worker => crate::memberships::RemoteRole::Worker,
+        crate::config::EnrollmentRole::Visitor => crate::memberships::RemoteRole::Visitor,
     };
-    // How this machine's own interface is reached is the operator's choice
-    // and has nothing to do with which network it is in.
-    let exposure = config.admin_exposure;
-    let access_token = config.admin_access_token.clone();
-    config.prepare_for_setup();
-    config.admin_exposure = exposure;
-    config.admin_access_token = access_token;
-    config.setup_pending = false;
-    config.profile = match request.role {
-        crate::config::EnrollmentRole::Worker => crate::profile::NodeProfile::Worker,
-        crate::config::EnrollmentRole::Visitor => crate::profile::NodeProfile::Visitor,
-    };
-    // A validator re-runs sampled work and serves no model.
-    config.validator = grant.validator && request.role == crate::config::EnrollmentRole::Worker;
-    // Admin delegation is this machine's own consent, the choice its
-    // operator made when asking: never what the grant says.
-    config.admin_delegated =
-        request.admin_delegated && request.role == crate::config::EnrollmentRole::Worker;
-    config.connection_key = grant.connection_key.trim().to_string();
-    config.network = network;
+    let mut relay_peers: Vec<String> = Vec::new();
     let relay_hints = metadata
         .map(|metadata| metadata.relay_hints)
         .unwrap_or_default();
     for relay in relay_hints.iter().chain(grant.relay_peers.iter()) {
-        if !config.relay_peers.contains(relay) {
-            config.relay_peers.push(relay.clone());
+        if !relay_peers.contains(relay) {
+            relay_peers.push(relay.clone());
         }
     }
-    if let Err(error) = config.save() {
+    let membership = crate::memberships::RemoteMembership {
+        network_id: target_id.clone(),
+        display_name: network.public_name.clone(),
+        role,
+        connection_key: grant.connection_key.trim().to_string(),
+        network,
+        bootstrap_nodes: Vec::new(),
+        relay_peers,
+        // Admin delegation is this machine's own consent, the choice its
+        // operator made when asking: never what the grant says.
+        delegated: request.admin_delegated && role == crate::memberships::RemoteRole::Worker,
+        quotas: Default::default(),
+        joined_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0),
+    };
+    let mut config = state.auth.write().await;
+    if let Err(refusal) = config.memberships.check_join(&own_id, &target_id) {
+        return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
+    }
+    let trust_path = crate::memberships::membership_trust_path(&target_id);
+    if let Some(dir) = trust_path.parent() {
+        if let Err(error) = std::fs::create_dir_all(dir) {
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "trust_not_saved",
+                format!("could not create {}: {error}", dir.display()),
+            );
+        }
+    }
+    let _ = std::fs::remove_file(&trust_path);
+    if let Err(error) = crate::admin_trust::AdminTrust::install_document(&trust_path, document) {
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "trust_not_saved",
+            format!("could not keep the granted trust chain: {error:#}"),
+        );
+    }
+    let mut updated = config.clone();
+    if let Err(refusal) = updated.memberships.insert(&own_id, membership.clone()) {
+        return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
+    }
+    if let Err(error) = updated.save() {
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             "config_not_saved",
             format!("{error:#}"),
         );
     }
-    if let Err(error) = state.database.save_network_settings(&config.network) {
-        warn!("could not save the network details in the database: {error:#}");
+    *config = updated.clone();
+    drop(config);
+    if let Some(registry) = crate::registry::get() {
+        if let Err(error) = crate::registry::start_membership(registry, &updated, &membership).await {
+            warn!(network = %membership.display_name, "joined, but the context did not start: {error:#}");
+            return (
+                StatusCode::ACCEPTED,
+                Json(json!({
+                    "joined": true,
+                    "restart": false,
+                    "started": false,
+                    "error": format!("{error:#}"),
+                })),
+            )
+                .into_response();
+        }
     }
-    // The node's API keys stay: they belong to this machine, not to the
+    // The node's API keys stay: they belong to this machine, not to a
     // network, so a harness keeps working whichever network serves it.
     candidate_state()
         .lock()
@@ -613,13 +616,8 @@ pub(super) async fn join_network(
         .requests
         .remove(&key);
     sync_requests(&state.database, true);
-    info!(network = %config.network.public_name, "admitted: joining the network and restarting");
-    tokio::spawn(async {
-        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-        let error = crate::respawn::respawn_self();
-        tracing::error!("respawn after joining the network failed, the node stays up: {error}");
-    });
-    Json(json!({ "joined": true, "restart": true })).into_response()
+    info!(network = %membership.display_name, "admitted: joined the network beside the own one");
+    Json(json!({ "joined": true, "restart": false, "network_id": target_id.as_str() })).into_response()
 }
 
 /// `GET /api/ui/network/admissions` - the admission requests this network

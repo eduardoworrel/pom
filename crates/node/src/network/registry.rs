@@ -180,6 +180,77 @@ pub(crate) fn get() -> Option<&'static Arc<NetworkRegistry>> {
     REGISTRY.get()
 }
 
+/// The config a remote membership's context admits peers with: this
+/// machine's own config with that network's key, settings, relays and role.
+pub(crate) fn membership_config(
+    own: &crate::config::Config,
+    membership: &crate::memberships::RemoteMembership,
+) -> crate::config::Config {
+    let mut config = own.clone();
+    config.connection_key = membership.connection_key.clone();
+    config.network = membership.network.clone();
+    config.relay_peers = membership.relay_peers.clone();
+    config.profile = membership.role.profile();
+    config.admin_delegated = membership.delegated;
+    config.memberships = Default::default();
+    config
+}
+
+/// Builds a remote membership's context on the own network's socket
+/// (plan task 3.1): its admission reads the membership's config and the
+/// trust chain kept in `networks/<id>/trust.json`. Not started.
+pub(crate) fn attach_membership(
+    own: &Network,
+    own_config: &crate::config::Config,
+    membership: &crate::memberships::RemoteMembership,
+) -> anyhow::Result<Arc<Network>> {
+    let trust_path = crate::memberships::membership_trust_path(&membership.network_id);
+    let trust = crate::admin_trust::AdminTrust::load(&trust_path)?;
+    attach_with_trust(own, own_config, membership, Arc::new(trust))
+}
+
+fn attach_with_trust(
+    own: &Network,
+    own_config: &crate::config::Config,
+    membership: &crate::memberships::RemoteMembership,
+    trust: Arc<crate::admin_trust::AdminTrust>,
+) -> anyhow::Result<Arc<Network>> {
+    let found = NetworkId::of_document(&trust.document());
+    if found != membership.network_id {
+        anyhow::bail!(
+            "the trust chain kept for network {} belongs to network {}",
+            membership.network_id.short(),
+            found.short()
+        );
+    }
+    let config = membership_config(own_config, membership);
+    let auth: crate::auth::AuthState = Arc::new(tokio::sync::RwLock::new(config));
+    let attached = own.attach().with_admission(auth, trust.clone());
+    attached.set_profile(membership.role.profile());
+    attached.set_policy_principal_pubkey(trust.current_primary().pubkey);
+    attached.set_trust_version(trust.chain_version());
+    Ok(Arc::new(attached))
+}
+
+/// Attaches, starts and registers one membership's context. A context
+/// already registered for that network is left as it is.
+pub(crate) async fn start_membership(
+    registry: &NetworkRegistry,
+    own_config: &crate::config::Config,
+    membership: &crate::memberships::RemoteMembership,
+) -> anyhow::Result<Arc<Network>> {
+    if let Some(existing) = registry.get(&membership.network_id) {
+        return Ok(existing);
+    }
+    let context = attach_membership(registry.own(), own_config, membership)?;
+    context
+        .clone()
+        .start_attached(Arc::new(tokio::sync::RwLock::new(None)))
+        .await?;
+    registry.insert(membership.network_id.clone(), context.clone());
+    Ok(context)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,5 +413,50 @@ mod tests {
         assert!(Arc::ptr_eq(&registry.for_extensions(&extensions).unwrap(), &own));
         extensions.insert(CallNetwork(NetworkId::new("b")));
         assert!(Arc::ptr_eq(&registry.for_extensions(&extensions).unwrap(), &b));
+    }
+
+    fn membership_of(trust: &crate::admin_trust::AdminTrust) -> crate::memberships::RemoteMembership {
+        crate::memberships::RemoteMembership {
+            network_id: NetworkId::of_document(&trust.document()),
+            display_name: "B".into(),
+            role: crate::memberships::RemoteRole::Worker,
+            connection_key: "b-key".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec!["https://relay.b.example".into()],
+            delegated: true,
+            quotas: Default::default(),
+            joined_at: 1,
+        }
+    }
+
+    #[test]
+    fn a_membership_context_admits_with_that_networks_key_and_role() {
+        let own: crate::config::Config =
+            serde_json::from_value(serde_json::json!({"profile": "admin", "connection_key": "own-key"})).unwrap();
+        let config = membership_config(&own, &membership_of(&trust("b-net", 2)));
+        assert_eq!(config.connection_key, "b-key");
+        assert_eq!(config.profile, crate::profile::NodeProfile::Worker);
+        assert_eq!(config.relay_peers, vec!["https://relay.b.example".to_string()]);
+        assert!(config.admin_delegated);
+        assert!(config.memberships.is_empty());
+        // The own config is untouched.
+        assert_eq!(own.connection_key, "own-key");
+    }
+
+    #[tokio::test]
+    async fn a_membership_attaches_beside_the_own_network() {
+        let own = network("own").await;
+        let b_trust = trust("b-net", 2);
+        let membership = membership_of(&b_trust);
+        let own_config: crate::config::Config =
+            serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
+        let b = attach_with_trust(&own, &own_config, &membership, b_trust).unwrap();
+        assert_eq!(b.profile(), crate::profile::NodeProfile::Worker);
+        assert_eq!(b.node_id, own.node_id);
+        assert_eq!(b.cluster_id(), Some("b-net".to_string()));
+        // A chain kept for another network is refused.
+        let wrong = attach_with_trust(&own, &own_config, &membership, trust("c-net", 3));
+        assert!(wrong.is_err());
     }
 }
