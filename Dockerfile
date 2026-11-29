@@ -198,8 +198,11 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 FROM build-base AS frontend
 
 COPY apps/frontend/package.json apps/frontend/package-lock.json apps/frontend/
+# Retries: a cold npm cache downloads every package at once, and one reset
+# connection used to fail the whole image build.
 RUN --mount=type=cache,target=/root/.npm \
-    cd apps/frontend && npm ci --no-audit --no-fund
+    cd apps/frontend && npm ci --no-audit --no-fund \
+      --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
 
 # `npm run build` runs `build-brand.mjs` and `build-docs.mjs` first: they read
 # `brand.json`, `assets/`, the subsystem READMEs, root AGENTS.md/README.md,
