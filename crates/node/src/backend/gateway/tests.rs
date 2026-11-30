@@ -2109,8 +2109,9 @@ mod tests {
             .iter()
             .map(|value| value.to_str().unwrap().to_string())
             .collect();
-        assert_eq!(cookies.len(), 4);
+        assert_eq!(cookies.len(), 5);
         assert!(cookies.iter().any(|cookie| cookie.contains("Path=/api/ui")));
+        assert!(cookies.iter().any(|cookie| cookie.contains("Path=/mcp")));
         assert!(cookies
             .iter()
             .any(|cookie| cookie.contains("Path=/api/transfer")));
