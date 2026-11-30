@@ -164,8 +164,12 @@ last):
   and `retry_at` (Unix seconds on this node's clock) when it was declined and
   must still wait before asking again. None of them ever
   returns the grant. `POST /api/ui/network/join` (`{key}`) joins a network that
-  approved this machine, replacing the one it is in, and restarts the node
-  (`409 not_approved` without a grant, `502 grant_invalid` when the granted
+  approved this machine. The own network stays as it is: the grant becomes a
+  remote membership in `pom.json` (`memberships.remote`), its trust chain is
+  kept in `networks/<id>/trust.json` and its context starts beside the own
+  network, with no restart (`{joined, restart: false, network_id}`; `202` with
+  `started: false` when it is saved but its context did not start;
+  `409 own_network` / `already_member` by the join rules; `409 not_approved` without a grant, `502 grant_invalid` when the granted
   trust document is not that key's). On any admin, AnyAdmin:
   `GET /api/ui/network/admissions` lists the requests with each candidate's
   declared hardware, measured latency and whether it connects through a relay,
@@ -314,11 +318,18 @@ last):
   it (`visitor_target`). The deploy survey leaves such peers out, and `launch` and add-node
   refuse them as targets (`reason: "visitor_target"`).
 - **Leaving and the own network** (`p2p-network.md` 6.1). `POST
-  /api/ui/network/leave` leaves a network this node joined and restores its
-  own from standby (`restored_own_network` in the answer); on the node's own
-  network it answers `409` with `reason: "own_network"`. `GET /api/ui/connection`
+  /api/ui/network/leave` (`{network_id}`, an id or a membership's name)
+  leaves one remote membership without a restart (`{left, restart: false,
+  network_id}`): its principal is told over the lobby, its context leaves the
+  registry and forgets its peers, its entry leaves `pom.json`; the kept trust
+  chain and the API keys stay. With no body and exactly one membership, that
+  one is meant. `409 own_network` for the own network, `404 not_a_member`,
+  `409 ambiguous_network` when two memberships share the name, `400
+  network_id_required` with no body and several memberships. `POST /api/ui/rejoin` takes the same optional
+  `{network_id}` to make that membership announce again. `GET /api/ui/connection`
   (local operator only) says where this node stands on its way into its network:
-  `{phase, since, last_error, peers, admin_in_sight}`, with `phase` one of `standalone` (an admin, or off
+  `{phase, since, last_error, peers, visitors, admin_in_sight}` (`peers` the
+  live members seen, `visitors` the visitors seen, apart), with `phase` one of `standalone` (an admin, or off
   the network), `discovering` (no admin of the network heard yet),
   `authenticating` (an admin in sight, no vouch naming this node yet) and
   `connected`; `since` is when the phase started (unix seconds) and `last_error`
@@ -326,8 +337,8 @@ last):
   other live peers it sees now and `admin_in_sight` says whether an admin of
   the network is among them. `GET /api/ui/node`
   carries `own_network` (this node is the principal of the network it is in)
-  and `standby_network` (the name of its own network while it is a member
-  elsewhere). `POST /api/cluster/member-left` (`{node_id}`) is node-to-node:
+  and `standby_network`, always `null` since standby was retired (kept for
+  older interfaces). `POST /api/cluster/member-left` (`{node_id}`) is node-to-node:
   the leaving member, signed, to the principal, which forgets its admission
   and replaces the connection key; `403` unless the signer is that member
   (a live peer or a node on the member list). Forgetting an **approved**
@@ -858,6 +869,126 @@ does (`openai::named_deployments`, `resolve_model_and_head`; chat, completions a
 messages). A deployment from earlier-version peers keeps its model label and
 `<model>@<deploy_id>`. The model label of a named deployment is no longer listed
 but is still accepted, so a client pinned to it keeps working.
+
+**Which network serves a model** (spec 2026-11-28, `openai::pick_network`,
+`resolve_target`). On a node with remote memberships a name the own network
+serves stays there. `<model>@<network>` (a membership's name, or its 4-character
+short id when two share a name) or the body's `x_pom.network` names a
+membership; a bare id the own network does not serve goes to the one
+membership whose live peers offer it. Refusals carry `error.code`:
+`ambiguous_model` (400, `error.choices` lists each `<model>@<network>`),
+`ambiguous_network` (400), `unknown_network` (400), `model_not_found` (404,
+also for a model the named network does not serve). A remote target is
+delegated by `delegation::member_layer` (`delegate_to_membership`): the
+model id without its suffix, `x_pom.network` dropped, goes to an admin entry
+node of that network (`membership_entry_nodes`: its own chain, its own
+peers) as `POST /v1/gateway/delegate`, signed by this node with that
+network's key and network header, with this node's home statement; the
+answer streams back unchanged. A worker membership delegates the same way:
+this node plans nothing for another network. `503 network_unreachable`
+when that network's context is not running, `503 no_entry_node` when no
+entry node of it is in sight or answers.
+
+**No transitive access** (decision 6). Only this node's own clients reach
+another network through it: a local API key (keys never leave their node) or
+the local interface. A request an entry node runs for one of its members
+(`delegation::Delegated`) passes `member_layer` untouched, and a remote
+target at the handler is refused `403 not_transitive`
+(`resolve_model_and_head`). So a visitor of network A whose entry node is
+also in B cannot use B through it.
+A node with no membership resolves exactly as before.
+
+**Calls from a membership's nodes** (plan task 5.0). The gateway serves a
+call that carries the network header of a remote membership, or that comes
+without one from a caller (as mTLS or the tunnel proved it) only that
+membership knows, through a router built over that membership's state
+(`gateway::membership_dispatch`, `GatewayState::for_membership`): its
+runtime, context, config, trust chain and Chat. Every route - deploy,
+apply, unload, status, `/api/ui/node` - answers as a single-network member
+of that network would, with that network's role checks.
+
+**One serving network** (spec `2026-11-29-single-network-workers-design.md`).
+A machine serves layers for one network: its own, or the one remote worker
+membership (`role: worker`, `validator: false`). While that membership
+exists, `POST /api/ui/apply` on the own network is refused with
+`409 serving_elsewhere` (`network_id` of the worker membership) and the own
+slice journal is not restored at start. `POST /api/ui/network/join` takes
+`unload_own: bool`; a worker join is refused with `409 already_a_worker` (one
+exists), `own_network_has_members` (the own network has a live peer or a
+vouched member) or `own_network_serving` (the own runtime serves and
+`unload_own` is not set); with it, the own runtime stops before the
+membership starts. Visitor and validator joins have no limit; only the
+worker membership gets a runtime and an inference port.
+`POST /api/ui/memberships/{id}/unload` (LocalOnly) stops serving it; the
+membership stays.
+
+**Visitor expiry.** An approved visitor unseen for a day
+(`membership::VISITOR_EXPIRY_SECS`, 24 h; workers and validators exempt)
+is revoked by the principal (`webui::membership::spawn_visitor_expiry`,
+every 5 min): a revocation like a ban, signed with `reason: "expired"`
+(a ban carries no `reason` and signs as before). The admission record keeps
+`last_seen_at`, refreshed while the visitor is live and reset by an
+approval; only a new approval by an admin lets it back. The visitor's node
+learns the revocation like a ban, ends that membership and keeps a notice
+in `pom.json` `memberships.ended` (`{network_id, name, reason, at}`),
+listed by `GET /api/ui/memberships` as `ended` and dismissed with
+`DELETE /api/ui/memberships/ended/{id}` (404 `no_notice`); joining that
+network again clears it. The bell shows it, with "Ask again" for an expiry.
+
+**Visitors apart.** Visitors are not part of the cluster. `/api/ui/cluster`
+leaves them out of `peers` (and so out of the map, the coverage and the
+routes) and lists them in `visitors: [{node_id, short_id, hostname,
+pom_version, last_seen}]`; `/admin/nodes` reports each one's vouched role as
+`profile` (`Network::peer_is_visitor`, not what it announces); the network's
+published numbers (`webui::lobby::network_info_from_cluster`) leave them out.
+
+**Network protocol** (`p2p-network.md`, "Network protocol"). `/health` and
+`/api/ui/node` carry `network_protocol`; `/api/ui/cluster` carries
+`incompatible_peers: [{node_id, hostname, pom_version, protocol, last_seen}]`;
+directory entries carry `protocol`; a lobby admission request from another
+protocol is refused with `incompatible_protocol`.
+
+**The memberships routes** (plan task 6.1, `webui/memberships_ui.rs`), all
+`LocalOnly` whatever the method (rule prefix `/api/ui/memberships`).
+`GET /api/ui/memberships` returns `{own: {network_id, name, role, state,
+peers}, remote: [{network_id, name, label, role, state, peers, delegated,
+validator, serving, quotas: {disk_bytes}, inference_port, joined_at, metered,
+loaded, credit: {balance_micro, spent_micro}, earnings_micro}],
+worker_network_id}`. `peers` is `null` for a visitor membership: a visitor
+sees a network's models, nothing of its inside. `state` is
+`connected`, `connecting` (context up, no peers) or `unreachable` (no
+running context); the own network is `connected` or `alone`. A banned
+membership ends at once, so it never lists. `credit` comes from
+`x402_spend` against that network's principal (last reported balance,
+total charged); `earnings_micro` is `null`, earnings as a worker are not
+tracked locally. `PUT /api/ui/memberships/{id}` takes `{quotas?,
+delegated?}`, saves `pom.json` and copies quotas and delegation into the
+running membership context at once (`404 not_a_member`; delegation on
+anything but the worker membership is `409 not_the_worker_network`). `DELETE /api/ui/memberships/{id}` leaves it, as
+`POST /api/ui/network/leave`; the own network's id gets `409 own_network`.
+A download a membership's admin starts is tagged with that network
+(`networks/<id>/files.json`, `memberships::tag_file_in`) and refused past its
+`quotas.disk_bytes` (`409 membership_quota_exceeded`; files no longer on disk
+do not count). `POST /api/ui/models/delete` from that network deletes only
+its own files (`403 not_owned`); this machine's operator gets a
+`membership_file` warning for one. Leaving drops the tags, never the files.
+
+**A membership's Chat** (plan task 4.5). `GET /api/ui/network-chat`,
+`POST /api/ui/network-chat` and `GET /api/ui/network-chat/file/:id` take an
+optional `?network_id=`: that remote membership's Chat instead of the own
+network's (`404 not_a_member` otherwise). It has the main room only
+(`lobbyEnabled: false`: this node is no admin there), its participants are
+that network's peers, and its messages live in `networks/<id>/chat.db`. The
+same API key check applies; the action goes to that network's principal.
+
+`GET /v1/models` lists the own models as before, then each remote
+membership's as `<model>@<network>` (`openai::remote_listings`) with
+`x_pom: {network, network_id, status}`. `status` is `available` while that
+network's live peers offer the model, `unreachable` for the ids it offered
+when last seen (kept in memory, not across a restart). The context window
+comes from that network's peers; `capabilities.vision` is `null` and there is
+no `pricing`, which this node does not know for another network yet.
+`GET /v1/models/{id}` answers those ids too.
 
 `GET /v1/models` and `GET /v1/models/{id}` only announce models published by
 live peers, including the local model when there is an active assignment. The

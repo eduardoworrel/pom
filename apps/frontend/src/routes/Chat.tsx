@@ -100,7 +100,7 @@ import {
 import { useStableRecord } from "../lib/stableRecord";
 import { awaitingModels, connectionStuck, isConnecting } from "../lib/connection";
 import type { ChatImageWorkflow, ConnectionStatus } from "../lib/types";
-import { chatModelOptions } from "../lib/chatModels";
+import { chatModelOptions, remoteLabel, remoteModels, type RemoteModel } from "../lib/chatModels";
 import { useToast } from "../lib/toast";
 import { ChatImageGrid } from "../components/ChatImageGrid";
 import { startChatImage } from "../lib/chatImage";
@@ -881,10 +881,12 @@ function RagMenu({
 function ModelPicker({
   value,
   options,
+  remote,
   onChange,
 }: {
   value: string;
   options: string[];
+  remote: ReadonlyMap<string, RemoteModel>;
   onChange: (next: string) => void;
 }) {
   const { t } = useI18n();
@@ -907,11 +909,15 @@ function ModelPicker({
         // platform one, which sat outside this border on every OS.
         className="h-8 w-full min-w-0 max-w-[18rem] cursor-pointer appearance-none truncate bg-transparent pl-8 pr-7 text-[0.78rem] text-fg focus:outline-none"
       >
-        {options.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
-        ))}
+        {options.map((m) => {
+          const unreachable = remote.get(m)?.status === "unreachable";
+          return (
+            <option key={m} value={m} disabled={unreachable && m !== value}>
+              {remoteLabel(m, remote)}
+              {unreachable ? ` (${t("chat.networkUnreachable")})` : ""}
+            </option>
+          );
+        })}
       </select>
       <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-faint transition-colors duration-150 group-hover:text-muted" />
     </div>
@@ -957,6 +963,7 @@ function ChatScreen() {
   const node = useNode();
   const toast = useToast();
 
+  const remote = useMemo(() => remoteModels(models.data ?? []), [models.data]);
   const available = useMemo(
     // `/v1/models` is the source of the servable names (a deployment by its
     // `deployment_name`); the node's and the cluster's model labels are only
@@ -968,8 +975,9 @@ function ChatScreen() {
             ...(node.data?.active_model ? [node.data.active_model] : []),
             ...(cluster.data?.model_inventory.filter((entry) => entry.complete).map((entry) => entry.model_id) ?? []),
           ],
+      remote,
     ),
-    [cluster.data?.model_inventory, models.data, node.data?.active_model],
+    [cluster.data?.model_inventory, models.data, node.data?.active_model, remote],
   );
 
   const [draft, setDraft] = useState("");
@@ -1205,7 +1213,10 @@ function ChatScreen() {
     }
     return { messages };
   }
-  const headQuery = useInferenceHeads(model, Boolean(model));
+  // Another network's model (plan task 6.3) is planned there: this network's
+  // heads and coverage say nothing about it.
+  const remoteModel = remote.has(model);
+  const headQuery = useInferenceHeads(model, Boolean(model) && !remoteModel);
   // the machine the person pinned; none (Auto, the default) leaves the gateway to balance the heads
   const selectedInferenceHead = headQuery.data?.candidates.some(
     (candidate) => candidate.node_id === headChoice.nodeId && headChoice.model === model,
@@ -1812,6 +1823,28 @@ function ChatScreen() {
     if (updated.messages.length > 0) upsert(updated);
   }
 
+  // `/chat?model=` (POM Cloud's "Use in Chat"): picks that model once it is
+  // servable, then leaves the address. A remote pick may name the network
+  // only by its label (`model@label`), so an exact id wins, else the first
+  // servable id of that network.
+  const [askedModel, setAskedModel] = useState(() => new URLSearchParams(window.location.search).get("model"));
+  useEffect(() => {
+    if (!askedModel || available.length === 0) return;
+    const at = askedModel.lastIndexOf("@");
+    const label = at > 0 ? askedModel.slice(at + 1) : null;
+    const pick = available.includes(askedModel)
+      ? askedModel
+      : label
+        ? available.find((id) => remote.get(id)?.network === label)
+        : undefined;
+    if (pick) chooseModel(pick);
+    setAskedModel(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("model");
+    window.history.replaceState(window.history.state, "", url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedModel, available]);
+
   function rename(next: string) {
     const updated: ChatSession = { ...session, title: next, titled: true };
     setSession(updated);
@@ -2074,7 +2107,7 @@ function ChatScreen() {
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div className="flex min-w-0 items-center gap-2">
                 <AgentPicker agents={agents} value={agentKey} onChange={setAgentKey} />
-                <ModelPicker value={model} options={available} onChange={chooseModel} />
+                <ModelPicker value={model} options={available} remote={remote} onChange={chooseModel} />
                 {chatCapabilities.data?.image === "supported" && (
                   <ImageMenu
                     mode={imageMode}
@@ -2109,7 +2142,7 @@ function ChatScreen() {
               </div>
               <p className="text-[0.7rem] text-faint">{t("chat.composerHint")}</p>
             </div>
-            {model && (
+            {model && !remoteModel && (
               <InferenceHeadChoice
                 model={model}
                 response={headQuery.data}
@@ -2166,10 +2199,10 @@ function ChatScreen() {
               title={session.messages.length ? session.title : t("chat.title")}
               onRename={rename}
             />
-            {chatCapabilities.data?.coverage === "incomplete" && (
+            {!remoteModel && chatCapabilities.data?.coverage === "incomplete" && (
               <Badge tone="amber">{t("chat.incomplete")}</Badge>
             )}
-            {chatCapabilities.data?.coverage === "unavailable" && (
+            {!remoteModel && chatCapabilities.data?.coverage === "unavailable" && (
               <Badge tone="amber">{t("chat.coverageUnavailable")}</Badge>
             )}
           </div>

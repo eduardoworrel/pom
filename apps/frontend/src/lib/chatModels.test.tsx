@@ -6,6 +6,7 @@ import { Chat } from "../routes/Chat";
 
 const baseModel = "Qwen3.8-27B-Q3_K_S-0fc04107";
 const deploymentModel = `${baseModel}@d-80442220`;
+const servable = vi.hoisted(() => ({ extra: [] as Array<{ id: string; x_pom?: Record<string, string> }> }));
 
 vi.mock("./queries", () => ({
   useChatAgents: () => ({ data: { agents: [] }, isLoading: false }),
@@ -14,7 +15,7 @@ vi.mock("./queries", () => ({
   useLocalCatalog: () => ({ data: undefined }),
   useChatCapabilities: () => ({ data: { vision: "unavailable", coverage: "unavailable", thinking: "unavailable" } }),
   useNode: () => ({ data: undefined }),
-  useServableModels: () => ({ data: [{ id: deploymentModel }, { id: baseModel }] }),
+  useServableModels: () => ({ data: [{ id: deploymentModel }, { id: baseModel }, ...servable.extra] }),
   useInferenceHeads: () => ({ data: undefined, isLoading: false, isError: false }),
   useChatTelemetryNetwork: () => ({ data: undefined, isLoading: false, isError: false }),
   usePeerRuntimes: () => [],
@@ -45,5 +46,19 @@ describe("Chat model picker", () => {
 
     expect(screen.getByRole("option", { name: baseModel })).toBeTruthy();
     expect(screen.queryByRole("option", { name: deploymentModel })).toBeNull();
+  });
+
+  it("picks the model the address names (POM Cloud's Use in Chat) and clears it", () => {
+    servable.extra = [{ id: "kimi@Lab", x_pom: { network: "Lab", network_id: "lab1", status: "available" } }];
+    window.history.replaceState(null, "", "/chat?model=kimi%40Lab");
+    render(
+      <LocaleProvider initialLocale="pt-BR">
+        <Chat />
+      </LocaleProvider>,
+    );
+    const select = screen.getByRole("option", { name: "Lab - kimi" }).closest("select") as HTMLSelectElement;
+    expect(select.value).toBe("kimi@Lab");
+    expect(window.location.search).toBe("");
+    servable.extra = [];
   });
 });

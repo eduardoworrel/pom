@@ -76,7 +76,9 @@ export const USAGE_ROUTE = "/config/usage";
  * to it, then feed it models, move files, read what happened, and configure.
  */
 export const NAV: NavSection[] = [
-  { labelKey: "nav.publicNetworks", icon: Globe2, to: "/public-networks" },
+  // "<brand> Cloud" (plan task 6.4): the networks this machine can join, the
+  // ones it joined and leaving them.
+  { labelKey: "nav.cloud", icon: Globe2, to: "/public-networks" },
   { labelKey: "nav.dashboard", icon: Gauge, to: "/" },
   { labelKey: "nav.chat", icon: MessagesSquare, to: "/chat", chatPanelProfiles: ["visitor"] },
   // The network Chat is a tab of Networks (`routes/PublicNetworks.tsx`,

@@ -190,8 +190,9 @@ Per-file list:
   "Hidden" (`private`) again: no relay lists the network, and another machine
   reaches it by importing its trust document on the Networks screen. The leave
   action ("Return to my own network", `POST /api/ui/network/leave`) is not
-  drawn on the machine's own network (`NodeInfo.own_network` with no
-  `standby_network`): that network is inherent to the machine. An admin also
+  drawn on the machine's own network (`NodeInfo.own_network`;
+  `standby_network` is always `null` since standby was retired): that network
+  is inherent to the machine. An admin also
   sees `AdmittedMachines`, the approved admission records, with "Revoke"
   behind a confirmation (`admissionsApi.decide(id, "forget")`). "Published
   stats" (`public_stats`) follows the same rule. The location is edited with
@@ -313,6 +314,15 @@ Per-file list:
   data is selected for the local node's `system.os`/`system.arch`; if the
   catalog does not publish that target, the screen shows no release rather than
   suggesting one for another platform.
+- `MyMachine.tsx` other networks (plan task 6.5): with memberships it mounts
+  `components/MembershipsPanel.tsx` - per joined network the disk limit
+  (worker and validator memberships), the delegation checkbox (only the
+  serving worker membership), both saved with `PUT /api/ui/memberships/{id}`,
+  the credit left and spent there and a total; earnings show "not recorded
+  here". Tests in `components/MembershipsPanel.test.tsx`. While the machine
+  works for another network, `components/DeployTabs.tsx` shows a notice in
+  place of the Deploy Studio (`DeployTabs.test.tsx`), and `LobbyChat` asks a
+  second confirmation before a worker join unloads the own slice.
 - `MyMachine.tsx` - "My Machine" (route `/config/my-machine`, its own
   entry in the Network menu, also accessible to `visitor`). It contains exactly what
   left `NetworkSettings.tsx`: the "This machine" panel (hostname, `node_id`,
@@ -431,6 +441,52 @@ while the node does not answer.
   deliberately invisible in a common browser and it only publishes `open` on the
   WebKit bridge `pomOpenWindow`, which opens the larger window without creating a parallel flow of
   authentication.
+- Visitors apart (`lib/visitors.ts`, `isVisitorPeer`, `splitVisitors`):
+  visitors are not part of the cluster, so `Dashboard.tsx` works on the
+  members only (map, details, coverage, machine count) and counts visitors in
+  the Machines tile's detail; `NetworkSettings.tsx` lists them in a
+  Participants panel of their own (`participants-visitors`) and adds them
+  apart to the metrics; `components/Topbar.tsx` counts them in a badge of
+  their own; `lib/networkStats.ts` leaves their machines and VRAM out
+  (`visitorCount` apart). Tests in `lib/visitors.test.ts` and
+  `NetworkSettings.test.tsx`.
+- POM Cloud overview (`PublicNetworks.tsx`, over the list, hidden or shown
+  per browser with "Hide map"): `components/CloudTotals.tsx` (networks,
+  machines, VRAM and models as published, open to join as a filter, nearest by
+  latency) and `components/CloudMap.tsx` (one dot per network with
+  coordinates, sized by machines from `lib/publicStats.ts`
+  `usePublicStatsMany`, coloured by measured latency, ringed when joinable,
+  dashed when on another protocol, a halo for a city-level location; the
+  "You" pin from the browser's or the own network's location, with a line to
+  each membership, matched by name; wheel and +/- zoom, drag pans, close
+  networks merge into a numbered cluster that zooms in on click). On a wide
+  screen with the map shown, `components/CloudList.tsx` stands beside it in
+  place of the table: `YourNetworks` (own network, memberships, the serving
+  one marked, Chat links) and `CloudList` (compact rows sortable by latency,
+  distance, machines, VRAM or name on the loaded page); a row and its dot mark
+  each other (`hoveredId`). Hiding the map brings the table back; a phone keeps
+  the cards under the map. A Models tab (`?tab=models`,
+  `components/CloudModels.tsx`, `groupByModel`) groups the known networks by
+  the models they publish, with networks, machines and best latency; "Use in
+  Chat" opens `/chat?model=` (`model@label` for a membership; the Chat picks
+  it once servable and clears it) through the own network or a membership,
+  else the best network's lobby. The outline is `lib/worldOutline.ts`
+  (Natural Earth 1:110m land, public domain, bundled). Tests in
+  `components/CloudMap.test.tsx` and `PublicNetworks.test.tsx`.
+- Network protocol: `PublicNetworks.tsx` `protocolGap` greys a network on
+  another protocol and hides its join ("Needs a newer POM" / "Runs an older
+  POM"); `NetworkSettings.tsx` `IncompatiblePeersPanel` lists, on
+  Participants, the machines `/api/ui/cluster` reports as
+  `incompatible_peers`. Tests in `PublicNetworks.protocol.test.ts`.
+- `Chat.tsx` and `NetworkChat.tsx`, multi-network (plan task 6.3): the
+  Chat's model picker lists the models other networks serve after the own
+  ones (`lib/chatModels.ts` `remoteModels`, from `x_pom.network` in
+  `/v1/models`), labelled `<network> - <model>`, an unreachable one disabled;
+  the id sent is `model@network`, and for such a model the Chat skips this
+  network's head picker and coverage badges (they describe only this
+  network). With memberships, the network Chat draws a
+  network choice (`?network_id=`, `useMemberships`); a membership's Chat has
+  the main room only and does not touch the menu's unread counter.
 - `NetworkChat.tsx` - drawn as the "Network Chat" tab of `PublicNetworks.tsx`
   (`?tab=chat`, a red unread count on the tab; `/network-chat` redirects
   there, keeping `?lobby=`), with the same visual pattern

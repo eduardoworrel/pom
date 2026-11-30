@@ -253,6 +253,14 @@ Per-file list:
   `data-dragging` makes every iframe yield the pointer. A minimized window
   stays mounted. Without the provider (tests) the dock navigates instead) and
   `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
+- `MembershipsPanel.tsx` - My Machine's other networks panel (plan task
+  6.5): disk limit, delegation (serving worker only), credit per membership
+  and a total.
+- `pieces/NetworksMenu.tsx` - the top bar's networks icon (plan task 6.2),
+  drawn only with at least one membership: the own network and each joined
+  network with role, link state and peers (`useMemberships`), and Leave with
+  a confirmation. Chat and Credit per membership are not in it yet. Tests in
+  `pieces/NetworksMenu.test.tsx`.
 - `pieces/WallpaperView.tsx` - the chosen wallpaper drawn to fill its parent
   (Pieces' desk, with the Unsplash credit) and `ShellWallpaper`, the shell's
   copy behind every other screen in full screen mode, where `App.tsx` tints
@@ -528,6 +536,12 @@ Per-file list:
   token: pulsing dots and a message that rotates (`lib/chatWaiting.ts`), with
   the "starting our engines" set while the deployment wakes from idle. It is
   not drawn while the model is thinking, which has its own line.
+- `Notifications.tsx` lists the memberships a network ended
+  (`MembershipsView.ended`: banned, or a visitor's approval expired after a
+  day unseen), with "Ask again" (to `/networks`) for an expiry and Dismiss
+  (`dismissEndedMembership`).
+- `ConnectionStatus.tsx` counts visitors apart (`connection-visitors`, from
+  the node's `visitors`): they are not machines of the network.
 - `ConnectionStatus.tsx` - `ConnectionBadge`, on every member (worker or
   visitor), never on an admin or a node off the network (`standalone`): an
   amber "Connecting…" with a spinner while `useConnection` says `discovering`
@@ -821,6 +835,10 @@ Per-file list:
   silently point at another range.
 ## Joining, guards and destructive actions
 
+- After a join or a leave, `LobbyChat`, `Notifications` and
+  `LeaveNetworkButton` reload with `lib/windowFrame.ts` `reloadPanel`, which
+  reloads the whole panel even when called from a dock window: reloading the
+  window's iframe drew the full shell (the Pieces desktop) inside the window.
 - `LeaveNetworkButton.tsx` - The visitor's "Leave network", an icon beside
   the theme switch at the foot of the Sidebar. Same confirmation and act as
   the Networks screen (`POST /api/ui/network/leave`): the node goes back to

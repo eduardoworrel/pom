@@ -928,6 +928,9 @@ mod tests {
             "/api/ui/network/node-name",
             "/api/ui/network/relay",
             "/api/ui/network/leave",
+            "/api/ui/memberships",
+            "/api/ui/memberships/abcd1234",
+            "/api/ui/memberships/abcd1234/unload",
             "/api/ui/networks/custom",
             "/api/ui/network-chat/lobby/admission",
             "/api/ui/rejoin",
@@ -958,6 +961,72 @@ mod tests {
                 .unwrap();
             assert_eq!(signed.status(), StatusCode::FORBIDDEN, "{path}");
         }
+    }
+
+    /// The local operator lists the memberships, changes one and cannot
+    /// leave the own network through them (plan task 6.1).
+    #[tokio::test]
+    async fn the_local_operator_lists_and_changes_memberships() {
+        let state = testkit::state_with("connection-secret", vec![]).await;
+        state.auth.write().await.connection_key = "connection-secret".into();
+        let own = crate::memberships::NetworkId::of_document(&state.admin_trust.document());
+        let app = Router::new()
+            .merge(crate::webui::routes())
+            .with_state(state.clone())
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_admin_for_surface,
+            ));
+        let ask = |method: &str, path: String, body: &str| {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("authorization", "Bearer connection-secret")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap();
+            request
+                .extensions_mut()
+                .insert(crate::serve::PeerAddr("127.0.0.1:1234".parse().unwrap()));
+            app.clone().oneshot(request)
+        };
+        let listed = ask("GET", "/api/ui/memberships".into(), "").await.unwrap();
+        assert_eq!(listed.status(), StatusCode::OK);
+        let body = testkit::body_of(listed).await;
+        assert_eq!(body["own"]["network_id"], own.as_str());
+        assert_eq!(body["remote"], json!([]));
+
+        // A visitor membership lists no machine count: a visitor sees a
+        // network's models, nothing of its inside.
+        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new("v1"),
+            display_name: "Visited".into(),
+            role: crate::memberships::RemoteRole::Visitor,
+            connection_key: "v-key".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+            inference_port: None,
+            validator: false,
+        });
+        let listed = ask("GET", "/api/ui/memberships".into(), "").await.unwrap();
+        let body = testkit::body_of(listed).await;
+        assert_eq!(body["remote"][0]["role"], "visitor");
+        assert!(body["remote"][0]["peers"].is_null());
+
+        let unknown = ask("PUT", "/api/ui/memberships/ffff0000".into(), r#"{"delegated":true}"#)
+            .await
+            .unwrap();
+        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
+        let own_leave = ask("DELETE", format!("/api/ui/memberships/{}", own.as_str()), "")
+            .await
+            .unwrap();
+        assert_eq!(own_leave.status(), StatusCode::CONFLICT);
+        assert_eq!(testkit::body_of(own_leave).await["reason"], "own_network");
     }
 
     /// A visitor's role travels in the roster and in the **vouch** an admin
@@ -2040,8 +2109,9 @@ mod tests {
             .iter()
             .map(|value| value.to_str().unwrap().to_string())
             .collect();
-        assert_eq!(cookies.len(), 4);
+        assert_eq!(cookies.len(), 5);
         assert!(cookies.iter().any(|cookie| cookie.contains("Path=/api/ui")));
+        assert!(cookies.iter().any(|cookie| cookie.contains("Path=/mcp")));
         assert!(cookies
             .iter()
             .any(|cookie| cookie.contains("Path=/api/transfer")));
@@ -3221,6 +3291,7 @@ mod peer_visibility_tests {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: "127.0.0.1:42777".into(),
@@ -3926,6 +3997,7 @@ mod replicated_admin_logs_tests {
         let state = testkit::state_with("listing-node", vec![]).await;
         let document = state.admin_trust.document();
         let view = |fingerprint: String, publisher_key: &str| super::PublicNetworkView {
+            protocol: crate::network::NETWORK_PROTOCOL,
             cluster_id: document.anchor.cluster_id.clone(),
             name: "Rede listada".into(),
             fingerprint,
@@ -3982,6 +4054,7 @@ mod replicated_admin_logs_tests {
         let trust_document = serde_json::to_string(&state.admin_trust.document())
             .expect("test document must serialize");
         let network = crate::public_directory::PublicDirectoryNetwork {
+            protocol: crate::network::NETWORK_PROTOCOL,
             cluster_id: "test-cluster".into(),
             name: "Rede federada".into(),
             fingerprint: crate::admin_trust::anchor_fingerprint(&state.admin_trust.document()),
@@ -4101,6 +4174,7 @@ pub(crate) mod testkit {
             trust_version: None,
             pom_version: String::new(),
             pom_build: String::new(),
+            protocol: crate::network::NETWORK_PROTOCOL,
             relay: None,
             anon_tunnel: None,
             addr: format!("127.0.0.1:{gateway_port}"),
@@ -4248,6 +4322,9 @@ pub(crate) mod testkit {
             no_iroh: false,
             validator: false,
             admin_delegated: false,
+            memberships: Default::default(),
+            serving_network: None,
+            serving_quotas: Default::default(),
             retired_tls_required: (),
             saved_at: Some(bench_dir.join("pom.json")),
             gpus: None,

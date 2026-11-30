@@ -345,6 +345,7 @@ mod tests {
 
     fn network(fingerprint: &str, name: &str, city: &str, latitude: f64) -> PublicNetworkView {
         PublicNetworkView {
+            protocol: crate::network::NETWORK_PROTOCOL,
             cluster_id: format!("cluster-{fingerprint}"),
             name: name.to_string(),
             fingerprint: fingerprint.to_string(),

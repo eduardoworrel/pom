@@ -208,7 +208,46 @@ screen itself. The operator drags the icons into any order within each group
 `localStorage` (`<slug>.dock.order`). On a desktop the top bar ends with the date and time, which open the
 Notification Center (`components/pieces/NotificationCenter.tsx`): translucent
 widgets for the language and theme, this node's usage, the bell's activity and the apps running in the
-background; a phone keeps the usage popover and the bell. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+background; a phone keeps the usage popover and the bell. Before them, on
+every width, a machine in at least one network besides its own gets a networks
+icon (`components/pieces/NetworksMenu.tsx`, plan task 6.2): a wifi icon, crossed
+with an amber dot while a membership is not connected, whose popover lists the
+own network and each membership (`GET /api/ui/memberships`) with its role, link
+state (connected, connecting, unreachable) and peers, and Leave behind a
+confirmation (`DELETE /api/ui/memberships/{id}`). The Chat's model picker
+lists other networks' models as `<network> - <model>` (unreachable ones
+disabled) and sends `model@network`; the network Chat gets a network choice
+that reads and posts with `?network_id=` (plan task 6.3). The Networks
+screen's menu and dock entry is "<brand> Cloud" (`nav.cloud`, plan task 6.4).
+Over its list sit a totals strip and a world map of the public networks
+(`components/CloudTotals.tsx`, `components/CloudMap.tsx`): the outline is
+bundled (`lib/worldOutline.ts`, Natural Earth 1:110m, public domain), so it
+draws with no tiles; dots are sized by machines, coloured by the latency the
+node measured, and this machine is a "You" pin linked to its memberships.
+The map zooms (wheel, +/-) and pans, and merges close networks into a
+numbered cluster. On a wide screen the list stands beside it - your networks
+first, then compact rows of the others, sortable - and a row and its dot mark
+each other; hiding the map brings back the full table. A Models tab
+(`components/CloudModels.tsx`) answers "where can I run this model?":
+models grouped with the networks serving them, machines and best latency;
+"Use in Chat" opens `/chat?model=` through the own network or a membership,
+or the best network's lobby. The Chat takes `?model=` once and clears it.
+Joining, the joined networks and leaving them live on that screen too. My Machine lists
+the joined networks (`components/MembershipsPanel.tsx`, plan task 6.5): disk
+limit for the worker and validator memberships, delegation for the one
+network the machine works for (marked "serving", also in the networks icon),
+credit left and spent per network and a total; earnings are not recorded
+locally and show as unknown. A machine serves one network: while it works for
+another, the Deploy screen shows a notice instead of the studio, and a worker
+join that would unload the own slice asks first (spec
+`2026-11-29-single-network-workers-design.md`). Visitors are not part of the cluster: the node lists them apart in
+`/api/ui/cluster` (`visitors`) and `/api/ui/connection` (`visitors`), and
+`lib/visitors.ts` keeps an older node's stray ones apart too. The Dashboard's
+map, details, coverage and machine count, the top bar's count,
+`lib/networkStats.ts` (the network's machines and VRAM) and the numbers a
+network publishes to the directory (`webui::lobby::network_info_from_cluster`)
+leave them out; the Dashboard and the top bar count them apart, and
+Participants lists them in a panel of their own. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash
 Access Key, credited on the desktop), a random photo of a category
@@ -1846,9 +1885,10 @@ cards. `SetupWizard.tsx` is still only the visual prototype and takes no part in
 these calls.
 
 The panel also exposes `Forget network`, with a destructive confirmation. That
-action calls `POST /api/ui/network/leave`, which revokes the local trust,
-empties `pom.json` of the network and restarts this node, which comes back in
-its own network (restored from standby, or a fresh local one). It is deliberately different from `Leave network`, in the
+action calls `POST /api/ui/network/leave`, which ends this node's remote
+membership without a restart (the own network keeps serving; with several
+memberships the route needs a `network_id`, which the screen does not send
+until the memberships interface lands). It is deliberately different from `Leave network`, in the
 `This machine` panel, which calls `POST /api/ui/leave` and only takes the
 machine out of the cluster without erasing its local configuration. That action
 is also available to a node profile without administrative authority and does

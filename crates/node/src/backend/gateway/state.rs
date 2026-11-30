@@ -536,6 +536,40 @@ pub struct GatewayState {
 }
 
 impl GatewayState {
+    /// The state a remote membership's calls are served with (plan task
+    /// 5.0): that network's context, runtime, config, trust chain and Chat;
+    /// this machine's identity, store, plugins and clients. `None` when this
+    /// node has no running context for it.
+    pub(crate) fn for_membership(&self, id: &crate::memberships::NetworkId) -> Option<GatewayState> {
+        let registry = crate::registry::get()?;
+        let network = registry.get(id)?;
+        let (auth, trust) = network.admission_parts()?;
+        let mut state = self.clone();
+        // Only the worker membership has a runtime (single-network workers
+        // spec): a visitor or validator membership still answers its
+        // network's calls, with no slice of its own.
+        match registry.runtime(id) {
+            Some(runtime) => {
+                state.local_assignment = runtime.assignment();
+                state.loads = runtime.load_tracker();
+                state.runtime = runtime;
+            }
+            None => {
+                state.local_assignment = Arc::new(tokio::sync::RwLock::new(None));
+            }
+        }
+        state.network = network;
+        state.auth = auth;
+        state.admin_trust = trust;
+        if let Some(chat) = crate::network_chat::remote_chat(id) {
+            state.network_chat = chat;
+        }
+        state.admission_health = Arc::new(AdmissionHealth::default());
+        state.cluster_cache = Arc::new(Mutex::new(ClusterSnapshotCache::default()));
+        state.session_pins = Default::default();
+        Some(state)
+    }
+
     pub(crate) fn signed_control_headers_for(
         signing_key: &ed25519_dalek::SigningKey,
         principal: crate::admin_trust::AuthorityPrincipal,
@@ -2039,6 +2073,7 @@ impl GatewayState {
                 trust_version: self.network.trust_version(),
                 pom_version: crate::pom_core_update::release_version().to_string(),
                 pom_build: crate::build_commit(),
+                protocol: crate::network::NETWORK_PROTOCOL,
                 relay: self.network.relay_gate().offer(),
                 anon_tunnel: None,
                 addr: format!("{}:{}", self_host, self.network.bind_addr.port()),

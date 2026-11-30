@@ -847,6 +847,8 @@ pub struct HealthResponse {
     /// Only present when the `/health` of the local inference server
     /// confirmed the runtime of this generation.
     pub runtime_capacity: Option<RuntimeCapacity>,
+    /// The network protocol this build speaks (`network::NETWORK_PROTOCOL`).
+    pub network_protocol: u32,
 }
 
 // ── Streaming generation ─────────────────────────────────────────────────────

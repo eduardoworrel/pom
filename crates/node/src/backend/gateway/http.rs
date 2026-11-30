@@ -5,21 +5,13 @@ use super::*;
 /// Carries the port the gateway bound, which the native window loads.
 pub(crate) type GatewayReadySender = std::sync::mpsc::SyncSender<u16>;
 
-pub(crate) async fn start_gateway_with_ready(
-    state: GatewayState,
-    port: u16,
-    ready: Option<GatewayReadySender>,
-) -> Result<()> {
-    crate::config::validate_gateway_port(port)?;
-    let warm = state.clone();
-    let tls_server = state.tls_server.clone();
-    let quic_server = state.quic_server.clone();
-    let quic_port = state.quic_port;
-    crate::user_session::announce_operator_path();
-    let _ = crate::user_session::demo_mode();
+/// The whole HTTP surface over one state. The own network's and each remote
+/// membership's (`GatewayState::for_membership`) are built from it, so a
+/// call from network B meets exactly what a single-network member of B
+/// would serve.
+pub(crate) fn build_app(state: GatewayState) -> Router {
     let admin = admin::admin_routes().with_state(state.clone());
-    crate::gpu_arbiter::install(state.clone());
-    let app = Router::new()
+    Router::new()
         .route("/api/generate", post(handle_generate))
         .route("/generate", post(handle_generate)) // alias
         .route("/api/access", get(admin_access_status))
@@ -159,7 +151,100 @@ pub(crate) async fn start_gateway_with_ready(
         // browser, which then failed the whole stream with "network error".
         .layer(compression())
         // Every response says which node it came from; see `peer_client::answered_by_other_node`.
-        .layer(middleware::map_response(crate::peer_client::stamp_node_id));
+        .layer(middleware::map_response(crate::peer_client::stamp_node_id))
+}
+
+/// Each membership's router, built on its first call.
+fn membership_apps() -> &'static std::sync::Mutex<
+    std::collections::HashMap<crate::memberships::NetworkId, Router>,
+> {
+    static APPS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<crate::memberships::NetworkId, Router>>,
+    > = std::sync::OnceLock::new();
+    APPS.get_or_init(Default::default)
+}
+
+/// Drops a membership's router (leave or ban).
+pub(crate) fn forget_membership_app(id: &crate::memberships::NetworkId) {
+    membership_apps()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(id);
+}
+
+/// Sends a call that names a remote membership (the network header,
+/// `registry::CallNetwork`) to that membership's router. A call naming a
+/// network this node is not in is left to the own router, whose checks
+/// refuse it (`auth::caller_is_member_in`).
+async fn membership_dispatch(
+    State(state): State<GatewayState>,
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    let mut request = request;
+    if request.extensions().get::<crate::registry::CallNetwork>().is_none() {
+        // A call from another network's node carries no header: its caller,
+        // as the transport proved it, says which network it is.
+        let caller = request
+            .extensions()
+            .get::<crate::serve::TransportPeer>()
+            .map(|peer| peer.node_id.clone());
+        if let (Some(caller), Some(registry)) = (caller, crate::registry::get()) {
+            if let Some(id) = registry.network_of_caller(&caller).await {
+                request.extensions_mut().insert(crate::registry::CallNetwork(id));
+            }
+        }
+    }
+    let Some(named) = request.extensions().get::<crate::registry::CallNetwork>().cloned() else {
+        return next.run(request).await;
+    };
+    let cached = membership_apps()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&named.0)
+        .cloned();
+    let app = match cached {
+        Some(app) => app,
+        None => match state.for_membership(&named.0) {
+            Some(member_state) => {
+                let app = build_app(member_state);
+                membership_apps()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(named.0.clone(), app.clone());
+                app
+            }
+            None => return next.run(request).await,
+        },
+    };
+    use tower::ServiceExt;
+    use tracing::Instrument;
+    // Nothing logged while serving another network reaches the own
+    // network's admins (`cluster_logs::MEMBERSHIP_SPAN`, plan task 5.5).
+    let span = tracing::info_span!("membership");
+    match app.oneshot(request).instrument(span).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    }
+}
+
+pub(crate) async fn start_gateway_with_ready(
+    state: GatewayState,
+    port: u16,
+    ready: Option<GatewayReadySender>,
+) -> Result<()> {
+    crate::config::validate_gateway_port(port)?;
+    let warm = state.clone();
+    let tls_server = state.tls_server.clone();
+    let quic_server = state.quic_server.clone();
+    let quic_port = state.quic_port;
+    crate::user_session::announce_operator_path();
+    let _ = crate::user_session::demo_mode();
+    crate::gpu_arbiter::install(state.clone());
+    let app = build_app(state.clone())
+        // A call naming a remote membership runs through that membership's
+        // own router (plan task 5.0), whose state is that network's.
+        .layer(middleware::from_fn_with_state(state.clone(), membership_dispatch));
 
     // A visitor's delegated request runs through this same router.
     crate::delegation::install_router(app.clone());
@@ -228,6 +313,11 @@ pub(super) async fn network_chat_policy(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PublicNetworkView {
     pub cluster_id: String,
+    /// The network protocol its principal speaks (`network::NETWORK_PROTOCOL`);
+    /// 0 from a build before the field. The directory marks a network on
+    /// another protocol as one this machine cannot join.
+    #[serde(default)]
+    pub protocol: u32,
     pub name: String,
     pub fingerprint: String,
     /// `pk:` key of the principal publishing the network. The network is found
@@ -315,6 +405,7 @@ fn directory_network_from_view(
     view: &PublicNetworkView,
 ) -> crate::public_directory::PublicDirectoryNetwork {
     crate::public_directory::PublicDirectoryNetwork {
+        protocol: view.protocol,
         cluster_id: view.cluster_id.clone(),
         name: view.name.clone(),
         fingerprint: view.fingerprint.clone(),
@@ -345,6 +436,7 @@ fn view_from_directory_record(
             .unwrap_or_default();
     let network = record.network;
     PublicNetworkView {
+        protocol: network.protocol,
         cluster_id: network.cluster_id,
         name: network.name,
         fingerprint: network.fingerprint,
@@ -782,6 +874,7 @@ pub(crate) async fn local_network_view(state: &GatewayState) -> Option<PublicNet
     let directory_replicas = directory_settings(state).replicas;
     let relay_hints = crate::webui::relay_hint_keys(&state.auth.read().await.relay_peers);
     Some(PublicNetworkView {
+        protocol: crate::network::NETWORK_PROTOCOL,
         cluster_id: document.anchor.cluster_id.clone(),
         name: network.public_name.clone(),
         fingerprint,
@@ -1719,6 +1812,7 @@ pub(super) async fn handle_health(State(state): State<GatewayState>) -> Json<Hea
         pipeline_peers,
         default_model: state.active_model().await,
         runtime_capacity: state.network.runtime_capacity(),
+        network_protocol: crate::network::NETWORK_PROTOCOL,
     })
 }
 

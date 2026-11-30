@@ -1,3 +1,4 @@
+import { splitVisitors } from "../lib/visitors";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -21,6 +22,7 @@ import { UsageButton } from "./UsageButton";
 import { useWindows } from "./pieces/windows";
 import { SystemAppIcon, useSettingsApp } from "./pieces/systemApps";
 import { NotificationCenter } from "./pieces/NotificationCenter";
+import { NetworksMenu } from "./pieces/NetworksMenu";
 import { DemoClock } from "./DemoMode";
 import { SidebarContent } from "./Sidebar";
 import { Badge, Dot, Skeleton } from "./ui";
@@ -47,7 +49,9 @@ function NodeChipItems() {
     );
 
   const n = node.data!;
-  const c = cluster.data;
+  // The network's machines are its members; visitors are counted apart.
+  const c = cluster.data ? splitVisitors(cluster.data).members : undefined;
+  const visitors = cluster.data ? splitVisitors(cluster.data).visitors.length : 0;
   const serving = isServing(n.status.state);
   const complete = c?.complete ?? false;
   // A machine alone in the network named after it: the network badge already
@@ -99,6 +103,11 @@ function NodeChipItems() {
       {profile !== "visitor" && !alone && c && c.peers.length > 0 && (
         <Badge tone={complete ? "aqua" : "amber"}>
           {t("topbar.nodeCount", { count: c.peers.length })}
+        </Badge>
+      )}
+      {profile !== "visitor" && visitors > 0 && (
+        <Badge tone="neutral" data-testid="topbar-visitors">
+          {t("topbar.visitorCount", { count: visitors })}
         </Badge>
       )}
     </>
@@ -254,6 +263,7 @@ export function Topbar() {
             <UsageButton />
             <Notifications />
           </span>
+          <NetworksMenu />
           <span className="hidden lg:contents">
             <NotificationCenter />
           </span>

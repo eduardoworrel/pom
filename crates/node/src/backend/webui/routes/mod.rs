@@ -451,6 +451,14 @@ const ROUTE_RULES: &[RouteRule] = &[
         method: Some(Method::POST),
         scope: RouteScope::LocalOnly,
     },
+    // The memberships (plan tasks 5.2, 6.1): listing, quotas, delegation,
+    // leaving and unloading are this machine's operator's call alone; no
+    // node of any network reaches them, whatever the method.
+    RouteRule {
+        prefix: "/api/ui/memberships",
+        method: None,
+        scope: RouteScope::LocalOnly,
+    },
     // Joining replaces the network this machine is in; like leaving, it is
     // the operator's own machine and no profile needs a licence for it.
     RouteRule {
@@ -761,7 +769,8 @@ impl RemoteManagement {
 
     /// A worker whose operator delegated its management to the admins.
     fn delegated(self) -> bool {
-        self.profile == crate::profile::NodeProfile::Worker && self.admin_delegated
+        self.profile == crate::profile::NodeProfile::Worker
+            && self.admin_delegated
     }
 }
 
@@ -876,7 +885,6 @@ mod policy_tests {
         profile: crate::profile::NodeProfile::Admin,
         admin_delegated: false,
     };
-
     #[test]
     fn another_node_needs_an_admin_to_download_or_rescan_here() {
         let post = |path: &str| {

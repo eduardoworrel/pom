@@ -509,6 +509,34 @@ boundary.
   `node.rs::peer_of` finds the peer. `transfer::servable_path` serves a path outside the
   shard folder only when it is in the node's sidecar inventory, and a finished
   download invalidates the receiver's catalog.
+- One serving network (spec `2026-11-29-single-network-workers-design.md`):
+  `webui/lobby.rs::join_network` checks `Memberships::check_worker_join`
+  (`already_a_worker`, `own_network_has_members`, `own_network_serving`) and
+  stops the own runtime on `unload_own`; `webui/jobs_apply.rs` refuses an own
+  apply with `serving_elsewhere`, and `inference/runtime.rs::apply_locked`
+  refuses the own runtime's load whatever path asks; `deploy::lifecycle`
+  fails a deploy whose `launch` result has a target not dispatched
+  (`undispatched_targets`); `GatewayState::for_membership` builds a router
+  for a membership without a runtime (visitor, validator);
+  `metering_verify::does_not_fit` voids a
+  re-execution that would not fit beside the serving slice.
+- Visitor expiry: `webui/membership.rs::spawn_visitor_expiry` (principal,
+  every 5 min) notes live visitors (`NetworkChat::note_visitors_seen`,
+  `AdmissionRecord.last_seen_at`) and revokes those unseen for
+  `membership::VISITOR_EXPIRY_SECS` (`expired_visitors`, `expire_visitor`:
+  `membership::revoke_for` with `REASON_EXPIRED`). The visitor's revocation
+  keeper records `Memberships::note_ended`; `memberships_ui.rs::dismiss_ended`
+  clears the notice. See `http-api.md`, "Visitor expiry".
+- Visitors apart: `webui/cluster.rs::cluster` partitions them out of `peers`
+  into `visitors` (by `Network::peer_is_visitor`, the vouched role);
+  `webui/membership.rs::connection_status` counts them in `visitors`, not
+  `peers`; `admin.rs` `/admin/nodes` reports the vouched role as `profile`.
+- `webui/lobby.rs::network_info_from_cluster` (what a network publishes to
+  the directory: models, machines, VRAM) leaves visitors out
+  (`is_visitor_peer`): they are not part of the cluster.
+- `webui/memberships_ui.rs` - the local operator's memberships routes
+  (plan task 6.1): list with link state and credit, `PUT` quotas and
+  delegation (applied to running contexts), `DELETE` to leave.
 - `webui/membership.rs` - membership at run time: the roster vouches
   (`crate::membership`, `src/membership.rs`: an admin's signature of one
   roster approval - the admitted role, `admitted_at` cut by the member's last
@@ -731,7 +759,11 @@ boundary.
   routes (`/api/ui/quota`, `/reset`, `/request`). Contract:
   `docs/subsystems/http-api.md`, "Token budgets, checked before the pipeline".
 - `metering.rs` - GPU work metering, node side: the metering context the
-  inference server reads (refreshed from `NetworkSettings.metering` every 5 s
+  inference server reads (`context_for(network)`: a session opened for a
+  remote membership signs its receipt with that network's context - its
+  settings, its `net` - rebuilt from the registry's contexts by
+  `refresh_remote`; the inference server's `MeterTable` asks by the session's
+  network, `session_networks::network_of`) (refreshed from `NetworkSettings.metering` every 5 s
   by `spawn_refresher`, absent while metering is off), the TOPLOC proof buffer
   of a session, the stores `metering_proofs` / `metering_tokens` /
   `metering_outbox` (schema in `SCHEMA`, created by `db.rs`), the gateway's
@@ -741,6 +773,9 @@ boundary.
   `gateway::generation::MeterCollect`. Spec
   `docs/superpowers/specs/2026-11-08-gpu-work-metering-design.md`.
 - `delegation.rs` - the member gateway and the payment gate for visitors
+  (and, on a node with remote memberships, `delegate_to_membership`: a model
+  `pick_network` places in a membership goes to that network's admin entry
+  nodes with its key and network header, whatever this node's own role)
   (`POST /v1/gateway/delegate`, `member_layer`): every member that is not an
   admin delegates - the one shape the product has, since decision 5 of
   2026-11-15 deleted the access-mode knobs: a visitor always (phase A), a
@@ -824,6 +859,12 @@ boundary.
   use the same `send_to_gateway_over`: direct addresses and, last, the
   tunnel. Only weight transfer stays outside
   the tunnel.
+- `gateway/http.rs` builds the router with `build_app(state)`; the own router
+  carries `membership_dispatch`, which sends a call naming a remote membership
+  (or coming from a caller only it knows) to a router built over
+  `GatewayState::for_membership` - that network's runtime, context, config,
+  trust chain and Chat - so a membership's deploys run with its own role
+  checks on its own runtime (plan 5.0).
 - `serve.rs` - the accept loop: it spies on the first byte, keeps the `PeerAddr` in the
   request (`request_origin`: a request from the loopback carrying the p2p tunnel's mark becomes
   `TUNNELED_ORIGIN`, non-loopback, and that mark header leaves every request - see
@@ -938,7 +979,11 @@ change lands in the right place.
   peer announcements (never the stale CLI default) and keeps an `idle` deployment selectable
   while its weights are unloaded; `resolve_model` accepts only a name a peer announces or an
   explicit `<model>@<deploy_id>` selector still pending gossip, refusing anything else with 404
-  before generation starts. `chat_completions`/`completions` -> `blocking_response` or
+  before generation starts; with remote memberships `pick_network` first decides which
+  network serves the name (`model@network`, `x_pom.network`, a unique remote match) and
+  answers a typed `ModelRefusal` (`ambiguous_model` with `choices`, `unknown_network`,
+  `not_transitive`: a remote target that reaches a handler came from another node, since a
+  local client's is sent on by `delegation::member_layer`, decision 6). `chat_completions`/`completions` -> `blocking_response` or
   `sse_stream`; `chat_message_json` (flat content + `tool_calls` array), `apply_scan_events_openai`
   (tool_call deltas), `chunk_json` (+ the `x_pom` extension), `cors_headers` (allow `*`).
 - `messages.rs` - Anthropic `POST /v1/messages` (+ OPTIONS) and `POST /v1/messages/count_tokens`,
@@ -1043,7 +1088,7 @@ change lands in the right place.
   non-secret and survives the hash), `migrate_api_key_secrets` for records written before the
   secret existed, `IssuedApiKey` as the one-time answer, `ApiKey.id` and `connection_key_accepted`
   for the key-vs-credential distinction. `decide_admission`, `issuer_is_principal`,
-  `outbound_connection_key`, `restore_primary`, `save_primary`, `set_aside_orphan_trust`,
+  `outbound_connection_key`, `set_aside_orphan_trust`,
   `admin_trust::parse_transported` and `network_from_trust_document` are the trust-chain side. The
   whole authorization model is `docs/subsystems/http-api.md`.
 - `reqlog.rs` - `AuditLog::begin` records the exact prompt, request body, resolved model, entry
