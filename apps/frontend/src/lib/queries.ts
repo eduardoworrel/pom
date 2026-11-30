@@ -940,7 +940,8 @@ export interface RemoteMembershipView {
   label: string;
   role: string;
   state: "connected" | "connecting" | "unreachable";
-  peers: number;
+  /** Machines seen there; `null` for a visitor, who sees only the models. */
+  peers: number | null;
   delegated: boolean;
   /** Admitted as a validator there: re-runs sampled work, serves no slice. */
   validator: boolean;

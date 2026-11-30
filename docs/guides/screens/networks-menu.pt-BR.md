@@ -19,7 +19,7 @@ O ícone de redes na barra superior aparece quando esta máquina está numa rede
 ### Papel
 O que esta máquina é naquela rede: worker (serve camadas lá), validadora (refaz trabalho amostrado lá) ou visitante (pergunta aos modelos daquela rede). A única rede que a máquina serve, a sua ou a para qual trabalha, aparece marcada **servindo**.
 ### Máquinas
-Quantas máquinas daquela rede esta máquina vê.
+Quantas máquinas daquela rede esta máquina vê, onde ela trabalha ou valida. Uma rede que você só visita não mostra contagem: como visitante você vê os modelos dela, não o seu interior.
 ### Sair
 Sai daquela rede depois de perguntar. A sua rede e as outras redes continuam, e nada reinicia. Entrar de novo exige uma nova aprovação.
 :::

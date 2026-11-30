@@ -51,6 +51,15 @@ describe("NetworksMenu", () => {
     expect(screen.getByTestId("network-far").getAttribute("data-state")).toBe("unreachable");
   });
 
+  it("shows no machine count for a network this machine only visits", () => {
+    const visited = { ...remote("lab", "connected"), role: "visitor", peers: null };
+    view = { own, remote: [visited, remote("work", "connected")], worker_network_id: null };
+    mount();
+    fireEvent.click(screen.getByTestId("topbar-networks"));
+    expect(screen.getByTestId("network-lab").textContent).not.toMatch(/machine|máquina/);
+    expect(screen.getByTestId("network-work").textContent).toMatch(/3/);
+  });
+
   it("marks the network this machine works for", () => {
     view = { own, remote: [{ ...remote("lab", "connected"), serving: true }], worker_network_id: "lab" };
     mount();

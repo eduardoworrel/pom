@@ -77,7 +77,9 @@ pub(super) async fn list_memberships(
             "label": crate::openai::memberships_label(&config.memberships, membership),
             "role": membership.role.profile(),
             "state": link_state(running, peers),
-            "peers": peers,
+            // A visitor sees a network's models and nothing of its inside:
+            // how many machines it sees there stays on this node.
+            "peers": (membership.role != crate::memberships::RemoteRole::Visitor).then_some(peers),
             "delegated": membership.delegated,
             "validator": membership.validator,
             // The one network this machine works for (single-network workers).

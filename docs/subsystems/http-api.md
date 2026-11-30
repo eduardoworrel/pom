@@ -933,7 +933,8 @@ protocol is refused with `incompatible_protocol`.
 peers}, remote: [{network_id, name, label, role, state, peers, delegated,
 validator, serving, quotas: {disk_bytes}, inference_port, joined_at, metered,
 loaded, credit: {balance_micro, spent_micro}, earnings_micro}],
-worker_network_id}`. `state` is
+worker_network_id}`. `peers` is `null` for a visitor membership: a visitor
+sees a network's models, nothing of its inside. `state` is
 `connected`, `connecting` (context up, no peers) or `unreachable` (no
 running context); the own network is `connected` or `alone`. A banned
 membership ends at once, so it never lists. `credit` comes from

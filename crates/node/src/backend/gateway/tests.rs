@@ -996,6 +996,27 @@ mod tests {
         assert_eq!(body["own"]["network_id"], own.as_str());
         assert_eq!(body["remote"], json!([]));
 
+        // A visitor membership lists no machine count: a visitor sees a
+        // network's models, nothing of its inside.
+        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new("v1"),
+            display_name: "Visited".into(),
+            role: crate::memberships::RemoteRole::Visitor,
+            connection_key: "v-key".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+            inference_port: None,
+            validator: false,
+        });
+        let listed = ask("GET", "/api/ui/memberships".into(), "").await.unwrap();
+        let body = testkit::body_of(listed).await;
+        assert_eq!(body["remote"][0]["role"], "visitor");
+        assert!(body["remote"][0]["peers"].is_null());
+
         let unknown = ask("PUT", "/api/ui/memberships/ffff0000".into(), r#"{"delegated":true}"#)
             .await
             .unwrap();

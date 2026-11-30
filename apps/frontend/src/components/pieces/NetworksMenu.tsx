@@ -62,7 +62,7 @@ export function NetworksMenu() {
     }
   };
 
-  const row = (name: string, role: string, state: string, peers: number, testId: string, action?: React.ReactNode, serving = false) => (
+  const row = (name: string, role: string, state: string, peers: number | null, testId: string, action?: React.ReactNode, serving = false) => (
     <li key={testId} data-testid={testId} data-state={state} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-fg/5">
       <span className={clsx("h-2 w-2 shrink-0 rounded-full", STATE_TONE[state] ?? "bg-faint")} />
       <div className="min-w-0 flex-1">
@@ -71,7 +71,9 @@ export function NetworksMenu() {
           {serving && <span data-testid={`${testId}-serving`} className="ml-1.5 rounded-full bg-lime/15 px-1.5 py-0.5 text-[0.6rem] text-lime">{t("memberships.serving")}</span>}
         </div>
         <div className="truncate text-[0.66rem] text-muted">
-          {t(`memberships.role.${role}`)} · {t(`memberships.state.${state}`)} · {t("memberships.peers", { count: peers })}
+          {t(`memberships.role.${role}`)} · {t(`memberships.state.${state}`)}
+          {/* A visitor sees a network's models, not how many machines it has. */}
+          {peers != null && <> · {t("memberships.peers", { count: peers })}</>}
         </div>
       </div>
       {action}
