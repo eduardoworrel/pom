@@ -388,6 +388,12 @@ plugin never sees a cookie. Design:
   token bound to it (`sk-pom-u-...`, eight hours) instead of the node key.
   `Caller::user_id` carries the person into the audit, the quota check and
   the logs plugin, which scopes every read by it (`profile: "user"`).
+- **Pieces on a demonstration.** A demo visitor also reads `GET
+  /api/ui/appearance` (redacted: `unsplash_key` is a secret key, so the random
+  Unsplash wallpaper falls back for them) and `GET
+  /api/ui/appearance/images/<id>`, so the desktop draws the operator's
+  wallpaper. Saving the appearance, uploading or deleting an image, and
+  opening, closing or changing a plugin's lifecycle stay refused (404).
 - **Own API keys** (`/api/ui/my-keys`) are stored with `api_keys.user_id`;
   refused in demo mode.
 - **Operator path.** While any provider is offered the password header opens

@@ -99,6 +99,8 @@ export const USER_ROUTES = ["/", "/chat", "/logs", "/statistics", "/documentatio
  * models (the Hugging Face plugin's screen) is not among them.
  */
 export const DEMO_USER_ROUTES = [
+  // Pieces, the desktop: the demo's home, read-only.
+  "/pieces",
   "/plugins",
   "/models",
   "/models/slice",

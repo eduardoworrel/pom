@@ -987,8 +987,18 @@ pub fn user_may_call(method: &Method, path: &str, demo: bool) -> bool {
             "/api/ui/model-sidecar-links",
             // The image models the network serves, on the Dashboard.
             "/api/ui/image-deployments",
+            // Pieces' wallpaper, read-only (the Unsplash key is redacted);
+            // saving it and the uploads stay refused.
+            "/api/ui/appearance",
         ];
         if demo_get.contains(&path) || path.starts_with("/api/ui/plugin-catalog/") {
+            return true;
+        }
+        // An uploaded wallpaper image, by id.
+        if path
+            .strip_prefix("/api/ui/appearance/images/")
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        {
             return true;
         }
     }
@@ -1058,6 +1068,7 @@ fn redacted_path(path: &str, demo: bool) -> bool {
                 | "/api/ui/deploy/plan"
                 | "/api/ui/model-sidecar-links"
                 | "/api/ui/image-deployments"
+                | "/api/ui/appearance"
         )
     {
         return true;
@@ -1088,6 +1099,8 @@ const SECRET_KEYS: &[&str] = &[
     "password",
     "token",
     "relay_pass",
+    // The operator's Unsplash key (Pieces' random wallpaper).
+    "unsplash_key",
 ];
 
 fn address_key(key: &str) -> bool {
@@ -1681,6 +1694,16 @@ mod tests {
         assert!(!user_may_call(&Method::POST, "/api/ui/deploy", false));
         assert!(!user_may_call(&Method::POST, "/api/ui/cluster", false));
         assert!(!user_may_call(&Method::GET, "/api/ui/network/relay", false));
+        // Pieces' wallpaper: a demo visitor reads it, never writes it.
+        assert!(user_may_call(&Method::GET, "/api/ui/appearance", true));
+        assert!(user_may_call(&Method::GET, "/api/ui/appearance/images/abc", true));
+        assert!(!user_may_call(&Method::GET, "/api/ui/appearance", false));
+        assert!(!user_may_call(&Method::GET, "/api/ui/appearance/images/abc", false));
+        assert!(!user_may_call(&Method::GET, "/api/ui/appearance/images/a/b", true));
+        assert!(!user_may_call(&Method::POST, "/api/ui/appearance", true));
+        assert!(!user_may_call(&Method::POST, "/api/ui/appearance/images", true));
+        assert!(!user_may_call(&Method::DELETE, "/api/ui/appearance/images/abc", true));
+        assert!(redacted_path("/api/ui/appearance", true));
         assert!(!user_may_call(
             &Method::POST,
             "/api/ui/plugins/base/rpc/x",

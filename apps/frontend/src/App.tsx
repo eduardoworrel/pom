@@ -17,6 +17,7 @@ import { pluginUiSnapshot, resolvePluginRoute, setPluginUi } from "./lib/pluginU
 import { PluginScreen } from "./components/PluginScreen";
 import { LogsTabs } from "./components/LogsTabs";
 import { Dock } from "./components/pieces/Dock";
+import { DemoChatWindow } from "./components/pieces/DemoChatWindow";
 import { WindowLayer, WindowsProvider } from "./components/pieces/windows";
 import { DeployTabs } from "./components/DeployTabs";
 import { ShellWallpaper } from "./components/pieces/WallpaperView";
@@ -704,8 +705,9 @@ export default function App() {
     wasQueued.current = demoQueued;
   }, [demoQueued]);
 
-  // A demonstration visit opens on the Chat, not on the Dashboard: the sign-in
-  // lands on `/`, and only that first landing is moved.
+  // A demonstration visit opens on Pieces (with the Chat in a window,
+  // `DemoChatWindow`), not on the Dashboard: the sign-in lands on `/`, and
+  // only that first landing is moved.
   const navigate = useNavigate();
   useEffect(() => {
     if (!sessionKnown || !isDemoUser() || demoSeat?.state !== "active") return;
@@ -716,7 +718,7 @@ export default function App() {
     } catch {
       /* without storage, every visit to `/` stays where it is after the first */
     }
-    if (!landed && location.pathname === "/") navigate("/chat", { replace: true });
+    if (!landed && location.pathname === "/") navigate("/pieces", { replace: true });
     // Only when the seat is first known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKnown, demoSeat?.state]);
@@ -791,8 +793,9 @@ export default function App() {
   }
 
   // The POM's "operating system" (Pieces and the dock over every screen) is the
-  // operator's: not a person signed in through a provider, not a demo visit.
-  const piecesEnabled = !isUserSession() && !isDemoUser();
+  // operator's, and a demo visitor's too, read-only: not a person signed in
+  // through a provider on a node that is not a demonstration.
+  const piecesEnabled = !isUserSession() || isDemoUser();
   const shell = (
       <div className="flex h-full min-h-0 w-full overflow-hidden">
         {/*
@@ -851,6 +854,11 @@ export default function App() {
           {piecesEnabled && (
             <ErrorBoundary fallback={null}>
               <WindowLayer />
+            </ErrorBoundary>
+          )}
+          {piecesEnabled && isDemoUser() && (
+            <ErrorBoundary fallback={null}>
+              <DemoChatWindow />
             </ErrorBoundary>
           )}
           </div>

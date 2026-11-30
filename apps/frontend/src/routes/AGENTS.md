@@ -610,7 +610,9 @@ other Chat test files mock `McpClient.connect` to fail at once.
   (`components/pieces/NotificationCenter.tsx`). A
   double click (or Enter) on a closed app launches it; a hover gear opens its settings; a right
   click the system menu. The open apps are on the global dock. State and
-  windows come from `components/pieces/PiecesProvider.tsx`. Test:
+  windows come from `components/pieces/PiecesProvider.tsx`. It is also a
+  demonstration visitor's home (`homeRoute`), read-only, with the Chat opened
+  as a window once per visit (`components/pieces/DemoChatWindow.tsx`). Test:
   `Pieces.test.tsx`.
 - `Appearance.tsx` - Settings > Appearance (`/config/appearance`, every
   profile): the Pieces wallpaper - the puzzle animation, an Unsplash photo by

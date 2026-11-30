@@ -166,8 +166,9 @@ export function canAccessEnterprise(path: string, _active: boolean): boolean {
  * the route table, so as not to become a second list.
  */
 export function homeRoute(profile: Profile): string {
-  // A demonstration visit is timed: it opens on the Chat, what the visit is for.
-  if (isDemoUser()) return "/chat";
+  // A demonstration visit opens on Pieces, the desktop, with the Chat in a
+  // window over it (`components/pieces/DemoChatWindow.tsx`).
+  if (isDemoUser()) return "/pieces";
   return canAccessRoute("/", profile) ? "/" : "/chat";
 }
 

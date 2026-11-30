@@ -141,18 +141,19 @@ describe("signed-in person (user session)", () => {
     }
   });
 
-  it("shows a demonstration visitor the catalog read-only and opens on the Chat", async () => {
+  it("shows a demonstration visitor the catalog read-only and opens on Pieces", async () => {
     const session = await import("./session");
     session.setSessionInfo({ kind: "user", demo_mode: true, can_mint_keys: false });
     try {
-      for (const path of ["/plugins", "/models", "/models/slice", "/shards", "/config/network", "/public-networks", "/network-chat", "/deploy"]) {
+      for (const path of ["/pieces", "/plugins", "/models", "/models/slice", "/shards", "/config/network", "/public-networks", "/network-chat", "/deploy"]) {
         expect(canAccessRoute(path, "admin")).toBe(true);
       }
       for (const path of ["/models/remote", "/transfers", "/deployments", "/deployments/logs", "/config/network/participants"]) {
         expect(canAccessRoute(path, "admin")).toBe(false);
       }
-      expect(homeRoute("admin")).toBe("/chat");
+      expect(homeRoute("admin")).toBe("/pieces");
       session.setSessionInfo({ kind: "user", demo_mode: false });
+      expect(canAccessRoute("/pieces", "admin")).toBe(false);
       expect(canAccessRoute("/plugins", "admin")).toBe(false);
       expect(canAccessRoute("/deploy", "admin")).toBe(false);
     } finally {

@@ -626,7 +626,10 @@ fits.
   `initialProfile` exists only for presentation tests. It writes
   `<html data-profile>` and persists no state in the browser.
 - `homeRoute(profile)` - the profile's starting screen: `/` for one that opens
-  the panel, `/chat` for one that does not. `App.tsx` redirects with it instead
+  the panel, `/chat` for one that does not, and `/pieces` for a demonstration
+  visitor (`isDemoUser`), who lands on the desktop with the Chat opened in a
+  window once per visit (`components/pieces/DemoChatWindow.tsx`); `/pieces`
+  is in `session.ts` `DEMO_USER_ROUTES`. `App.tsx` redirects with it instead
   of showing the refusal, otherwise `visitor` would open the interface in a dead
   end - and the refusal used to tell the person to switch profile, a control
   that no longer exists.

@@ -1147,6 +1147,25 @@ mod tests {
             "{}",
             write.status()
         );
+        // Pieces' wallpaper: read, with the Unsplash key redacted; every
+        // write (saving it, uploading or deleting an image) stays refused.
+        let appearance = call("GET", "/api/ui/appearance", true, None).await.unwrap();
+        assert_eq!(appearance.status(), StatusCode::OK);
+        let appearance = json_of(appearance).await;
+        assert!(appearance.get("wallpaper").is_some(), "{appearance}");
+        assert!(appearance.get("unsplash_key").is_none(), "{appearance}");
+        for (method, path) in [
+            ("POST", "/api/ui/appearance"),
+            ("POST", "/api/ui/appearance/images"),
+            ("DELETE", "/api/ui/appearance/images/abc"),
+        ] {
+            let refused = call(method, path, true, None).await.unwrap();
+            assert!(
+                matches!(refused.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+                "{method} {path}: {}",
+                refused.status()
+            );
+        }
         let named = name(call("GET", "/api/ui/network/info", true, Some("e2e-other")).await.unwrap()).await;
         assert_eq!(named, (StatusCode::OK, "OTHER".to_string()));
         let operator = name(call("GET", "/api/ui/network/info", false, None).await.unwrap()).await;

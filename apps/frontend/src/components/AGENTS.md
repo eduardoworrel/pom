@@ -500,7 +500,13 @@ Per-file list:
   waiting, estimated minutes); `DemoWelcome` opens once per seat; `DemoClock`
   is the top bar's countdown beside the quota; `DemoNetwork` is the read-only
   current-network listing `App.tsx` routes `/config/network` to for a visitor.
-  `App.tsx` also moves the first landing on `/` to `/chat`. Plugins, Whole
+  `App.tsx` also moves the first landing on `/` to `/pieces`: a visit gets
+  the operator's desktop read-only (wallpaper, dock, windows; `piecesEnabled`
+  is true for a demo visitor, false only for a provider sign-in outside a
+  demonstration), and `pieces/DemoChatWindow.tsx` opens the Chat there as a
+  window once per visit (a `sessionStorage` mark, so a closed window stays
+  closed; full screen mode switches to tiled first). Dock order and
+  "Keep in Dock" stay in the browser; the node refuses every write. Plugins, Whole
   models, Slice and Shards hide their actions for a visitor
   (`isDemoUser()`); the node refuses them anyway. A visit also opens
   (`lib/session.ts` `DEMO_USER_ROUTES`) Networks with no add, share, join,
