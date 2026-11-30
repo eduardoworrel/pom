@@ -456,7 +456,12 @@ while the node does not answer.
   one marked, Chat links) and `CloudList` (compact rows sortable by latency,
   distance, machines, VRAM or name on the loaded page); a row and its dot mark
   each other (`hoveredId`). Hiding the map brings the table back; a phone keeps
-  the cards under the map. The outline is `lib/worldOutline.ts`
+  the cards under the map. A Models tab (`?tab=models`,
+  `components/CloudModels.tsx`, `groupByModel`) groups the known networks by
+  the models they publish, with networks, machines and best latency; "Use in
+  Chat" opens `/chat?model=` (`model@label` for a membership; the Chat picks
+  it once servable and clears it) through the own network or a membership,
+  else the best network's lobby. The outline is `lib/worldOutline.ts`
   (Natural Earth 1:110m land, public domain, bundled). Tests in
   `components/CloudMap.test.tsx` and `PublicNetworks.test.tsx`.
 - Network protocol: `PublicNetworks.tsx` `protocolGap` greys a network on

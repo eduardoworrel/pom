@@ -227,7 +227,11 @@ node measured, and this machine is a "You" pin linked to its memberships.
 The map zooms (wheel, +/-) and pans, and merges close networks into a
 numbered cluster. On a wide screen the list stands beside it - your networks
 first, then compact rows of the others, sortable - and a row and its dot mark
-each other; hiding the map brings back the full table.
+each other; hiding the map brings back the full table. A Models tab
+(`components/CloudModels.tsx`) answers "where can I run this model?":
+models grouped with the networks serving them, machines and best latency;
+"Use in Chat" opens `/chat?model=` through the own network or a membership,
+or the best network's lobby. The Chat takes `?model=` once and clears it.
 Joining, the joined networks and leaving them live on that screen too. My Machine lists
 the joined networks (`components/MembershipsPanel.tsx`, plan task 6.5): disk
 limit for the worker and validator memberships, delegation for the one

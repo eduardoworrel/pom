@@ -11,11 +11,17 @@ order: 20
 POM Cloud (Networks, in earlier releases) is the directory: your own network sits at the top, and below it the public networks this machine has found, with where they are, how many machines they have, which models they serve and how far they are from you.
 :::
 
-![The Networks screen with this machine's own network pinned at the top of the list.](../images/en/networks.webp)
+![POM Cloud: the totals, the map with this machine's pin and the networks coloured by latency, and your networks above the list.](../images/en/networks.webp)
 
 ## The map
 
 Over the list, POM Cloud shows totals - networks, machines, VRAM and models as the networks publish them, how many take new members (press it to show only those) and the nearest one - and a map of the world with every network that published where it is. A dot's size is its machine count and its colour the latency this machine measured (press **Measure latency**; grey until then); a teal ring means it takes new members, a dashed hollow dot that it runs another release, a soft halo that it published only its city. Your machine is the **You** pin, with a line to each network you are in. Hover a dot for its numbers, click it to open its panel. Scroll or use **+** and **-** to zoom, drag to move; networks close together show as one numbered dot until you zoom in. On a wide screen the list sits beside the map: **Your networks** first (your own, the one this machine works for marked serving, the ones you visit or validate, each with its Chat), then the others in compact rows you can sort; pointing at a row lights up its dot, and the other way round. **Hide map** keeps the map closed in this browser and brings back the full table.
+
+## Models
+
+The **Models** tab answers "where can I run this model?": every model the networks publish, with how many networks and machines serve it and the best latency measured to one of them. Models you can use already - on your own network or one you joined - come first. **Use in Chat** opens the Chat with that model chosen; for a model only other networks serve, it opens the best one's lobby so you can ask to join. Selecting a model lists every network that serves it.
+
+![The Models tab: each model with its networks, machines and best latency, and the networks serving the selected one.](../images/en/cloud-models.webp)
 
 ## Several networks at once
 

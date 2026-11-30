@@ -48,7 +48,9 @@ export function groupByModel(networks: ListNetwork[], own: { name: string; model
   const groups: ModelGroup[] = [];
   for (const [model, servers] of byModel) {
     const ordered = [...servers].sort((a, b) =>
-      Number(b.reachable) - Number(a.reachable) || latencyValue(a.network.latency) - latencyValue(b.network.latency));
+      Number(b.reachable) - Number(a.reachable)
+      || Number(a.network.incompatible) - Number(b.network.incompatible)
+      || latencyValue(a.network.latency) - latencyValue(b.network.latency));
     const measured = servers.map((server) => server.network.latency).filter((latency): latency is number => typeof latency === "number");
     groups.push({
       model,
@@ -109,7 +111,7 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
             className="h-7 w-48 rounded-md border border-line bg-raised px-2 text-[0.72rem] text-fg"
           />
         </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_5rem_5rem_6rem_7.5rem] gap-2 border-b border-line px-3 py-2 font-mono text-[0.6rem] uppercase tracking-[0.1em] text-muted">
+        <div className="grid grid-cols-[minmax(0,1fr)_5rem_5rem_6rem_10rem] gap-2 border-b border-line px-3 py-2 font-mono text-[0.6rem] uppercase tracking-[0.1em] text-muted">
           <span>{t("cloudModels.model")}</span><span>{t("cloudModels.networks")}</span><span>{t("cloudModels.machines")}</span><span>{t("cloudModels.best")}</span><span />
         </div>
         <ul className="min-h-0 flex-1 divide-y divide-line/60 overflow-y-auto">
@@ -117,7 +119,7 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
             <li
               key={group.model}
               data-testid={`cloud-model-${group.model}`}
-              className={clsx("grid grid-cols-[minmax(0,1fr)_5rem_5rem_6rem_7.5rem] items-center gap-2 px-3 py-2", current?.model === group.model && "bg-raised shadow-[inset_3px_0_0_rgb(var(--iris))]")}
+              className={clsx("grid grid-cols-[minmax(0,1fr)_5rem_5rem_6rem_10rem] items-center gap-2 px-3 py-2", current?.model === group.model && "bg-raised shadow-[inset_3px_0_0_rgb(var(--iris))]")}
             >
               <button type="button" onClick={() => setSelected(group.model)} className="min-w-0 text-left">
                 <p className="truncate font-mono text-[0.78rem] text-fg">{group.model}</p>
@@ -126,6 +128,9 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
               <span className="font-mono text-[0.75rem] text-fg">{group.servers.length}</span>
               <span className="font-mono text-[0.75rem] text-fg">{group.machines || "-"}</span>
               <span className="font-mono text-[0.75rem]" style={{ color: latencyColor(group.best) }}>{typeof group.best === "number" ? t("publicNetworks.latencyValue", { value: group.best }) : "-"}</span>
+              {!group.pick.reachable && group.pick.network.incompatible ? (
+                <span data-testid={`cloud-model-update-${group.model}`} className="text-center text-[0.68rem] text-amber">{t("cloudList.updateToJoin")}</span>
+              ) : (
               <button
                 type="button"
                 data-testid={`cloud-model-use-${group.model}`}
@@ -134,6 +139,7 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
               >
                 {group.pick.reachable ? t("cloudModels.use") : t("cloudModels.join", { name: group.pick.network.name })}
               </button>
+              )}
             </li>
           ))}
         </ul>
@@ -166,9 +172,13 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
               </li>
             ))}
           </ul>
-          <button type="button" data-testid="cloud-model-panel-use" onClick={() => use(current)} className="h-9 rounded-lg bg-iris text-[0.8rem] font-semibold text-ink hover:bg-iris/90">
-            {current.pick.reachable ? t("cloudModels.use") : t("cloudModels.join", { name: current.pick.network.name })}
-          </button>
+          {!current.pick.reachable && current.pick.network.incompatible
+            ? <p className="text-[0.75rem] text-amber">{t("publicNetworks.incompatibleDetail")}</p>
+            : (
+              <button type="button" data-testid="cloud-model-panel-use" onClick={() => use(current)} className="h-9 rounded-lg bg-iris text-[0.8rem] font-semibold text-ink hover:bg-iris/90">
+                {current.pick.reachable ? t("cloudModels.use") : t("cloudModels.join", { name: current.pick.network.name })}
+              </button>
+            )}
           <p className="text-[0.68rem] text-faint">{t("cloudModels.hint")}</p>
         </aside>
       )}
