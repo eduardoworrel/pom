@@ -945,7 +945,11 @@ published numbers (`webui::lobby::network_info_from_cluster`) leave them out.
 **Network protocol** (`p2p-network.md`, "Network protocol"). `/health` and
 `/api/ui/node` carry `network_protocol`; `/api/ui/cluster` carries
 `incompatible_peers: [{node_id, hostname, pom_version, protocol, last_seen}]`;
-directory entries carry `protocol`; a lobby admission request from another
+directory entries carry `protocol`. Any member answers for its network, so a
+listing can hold several descriptions of one network: the merge keeps the
+first unless a later one reports a newer protocol (`gateway::add_or_upgrade`),
+so a member still on an earlier build cannot make a current network look older.
+A lobby admission request from another
 protocol is refused with `incompatible_protocol`.
 
 **The memberships routes** (plan task 6.1, `webui/memberships_ui.rs`), all

@@ -401,6 +401,23 @@ fn directory_settings(state: &GatewayState) -> crate::public_directory::PublicDi
         .unwrap_or_default()
 }
 
+/// Adds `network` to a listing unless it is already there. A second
+/// description of the same network replaces the first when it reports a newer
+/// protocol: any member answers for its network, and one still on an earlier
+/// build describes it as that build would (protocol 0), which made the screen
+/// call a current network "older release" for as long as that answer came
+/// first.
+pub(crate) fn add_or_upgrade(networks: &mut Vec<PublicNetworkView>, network: PublicNetworkView) {
+    match networks
+        .iter_mut()
+        .find(|known| known.fingerprint == network.fingerprint)
+    {
+        Some(known) if network.protocol > known.protocol => *known = network,
+        Some(_) => {}
+        None => networks.push(network),
+    }
+}
+
 fn directory_network_from_view(
     view: &PublicNetworkView,
 ) -> crate::public_directory::PublicDirectoryNetwork {
@@ -519,13 +536,7 @@ pub(crate) async fn directory_public_networks(
     let (records, _) = merge_directory_replicas(database, client, replicas).await;
     let mut networks: Vec<PublicNetworkView> = Vec::new();
     for record in records {
-        let network = view_from_directory_record(record);
-        if !networks
-            .iter()
-            .any(|known| known.fingerprint == network.fingerprint)
-        {
-            networks.push(network);
-        }
+        add_or_upgrade(&mut networks, view_from_directory_record(record));
     }
     networks
 }
@@ -1096,12 +1107,8 @@ pub(super) async fn public_networks(
         futures::future::join_all(relay_keys.iter().map(|key| relay_directory(key))),
     );
     for network in from_relays.into_iter().flatten() {
-        if matches_geo_label(&network.geo_label, &query)
-            && !networks
-                .iter()
-                .any(|known| known.fingerprint == network.fingerprint)
-        {
-            networks.push(network);
+        if matches_geo_label(&network.geo_label, &query) {
+            add_or_upgrade(&mut networks, network);
         }
     }
     remember_listed_publishers(&networks);
@@ -1256,12 +1263,7 @@ async fn collect_public_networks(
         if has_geo_filter && !matches_geo_label(&network.geo_label, query) {
             continue;
         }
-        if !networks
-            .iter()
-            .any(|known: &PublicNetworkView| known.fingerprint == network.fingerprint)
-        {
-            networks.push(network);
-        }
+        add_or_upgrade(&mut networks, network);
     }
 
     let mut geo_cache = state
@@ -1362,12 +1364,7 @@ async fn collect_public_networks(
                 fingerprint: network.fingerprint.clone(),
                 observed_at: chrono::Utc::now().to_rfc3339(),
             });
-            if !networks
-                .iter()
-                .any(|known: &PublicNetworkView| known.fingerprint == network.fingerprint)
-            {
-                networks.push(network);
-            }
+            add_or_upgrade(&mut networks, network);
             listed = true;
             break;
         }
@@ -1380,12 +1377,8 @@ async fn collect_public_networks(
         });
         if !listed && !known_cluster && !members.contains(&peer.node_id) {
             if let Some(network) = describe_by_key(&peer.pubkey).await {
-                if (!has_geo_filter || matches_geo_label(&network.geo_label, query))
-                    && !networks
-                        .iter()
-                        .any(|known: &PublicNetworkView| known.fingerprint == network.fingerprint)
-                {
-                    networks.push(network);
+                if !has_geo_filter || matches_geo_label(&network.geo_label, query) {
+                    add_or_upgrade(&mut networks, network);
                 }
             }
         }

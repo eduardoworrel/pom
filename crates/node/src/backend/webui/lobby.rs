@@ -1006,12 +1006,7 @@ pub async fn setup_public_networks(
     let mut networks =
         crate::gateway::directory_public_networks(&state.database, &client, replicas.clone()).await;
     for network in crate::gateway::listed_public_networks(&client, replicas).await {
-        if !networks
-            .iter()
-            .any(|known| known.fingerprint == network.fingerprint)
-        {
-            networks.push(network);
-        }
+        crate::gateway::add_or_upgrade(&mut networks, network);
     }
     let from_relays = futures::future::join_all(
         relay_keys
@@ -1020,12 +1015,7 @@ pub async fn setup_public_networks(
     )
     .await;
     for network in from_relays.into_iter().flatten() {
-        if !networks
-            .iter()
-            .any(|known| known.fingerprint == network.fingerprint)
-        {
-            networks.push(network);
-        }
+        crate::gateway::add_or_upgrade(&mut networks, network);
     }
     crate::gateway::resolve_places(&mut networks);
     crate::webui::remember_public_networks(&state.database, &networks);
