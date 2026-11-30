@@ -287,9 +287,9 @@ An API key never leaves the node that minted it.
 
 A plugin tool runs on this machine with this machine's data, so `/mcp` does
 not open to every inference key: a key handed out to use the models runs no
-plugin tool. `auth::PluginToolsAuth` admits only a key minted with
-`plugin_tools` (off by default, set by the operator on the keys screen; keys
-from before the column stay off) and the operator's panel session
+plugin tool. `auth::PluginToolsAuth` admits only an active same-node key with
+`plugin_tools` (off by default for operator-minted keys; keys from before the
+column stay off) and the operator's panel session
 (a live session cookie naming the operator, or a loopback request in local
 mode, then `plugins::operator_panel_request`, shared with the notice answer
 route); the password header alone opens nothing there and mints no session. It
@@ -299,7 +299,13 @@ check guards answering a plugin's confirmation from the bell
 (`POST /api/ui/notifications/:id/answer`). Local mode with no panel password
 trusts the processes of the machine: a local process can forge the browser
 headers the panel check falls back to, so it can open `/mcp` and answer a
-confirmation; with a password, only the session cookie works.
+confirmation; with a password, only the session cookie works. Separately, POM
+provisions a dedicated `plugin_tools` key for the first-party Harness and
+OpenMausBot agent integrations, not the model/chat key. Each key is retained in
+the node's local secret vault and only supplied to its matching plugin host in
+`host.configure`; no plugin RPC returns it. An admin can disable or re-enable
+an integration by toggling that managed key's `plugin_tools` permission; revoking
+the key rotates its secret before redelivery.
 
 ## Logs, audit and plugins
 

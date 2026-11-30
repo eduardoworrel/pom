@@ -586,8 +586,10 @@ session lists only `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`,
 `pom.plugin_tools {code}` (describes a plugin's tools and schemas, opens
 nothing) and `pom.call {tool, arguments}` (runs `<code>.<name>` through the
 same `run_plugin_tool` as a direct call, without opening the plugin; `pom.*`
-refused), for clients that do not refresh tools on `list_changed`;
-opening a plugin (the tool, `?plugins=a,b` on `initialize`, or calling one of
+refused), for clients that do not refresh tools on `list_changed`. The built-in
+tool descriptions guide clients from `pom.plugins` to either `pom.open_plugin`
+(for clients that refresh) or `pom.plugin_tools` + `pom.call` (any client).
+Opening a plugin (the tool, `?plugins=a,b` on `initialize`, or calling one of
 its tools) adds its `<code>.<name>` tools and sends `tools/list_changed`, as
 does `tools_changed` for every session with an open plugin. Tool and node
 errors are `isError` results with the reason text; `destructive` becomes
@@ -617,14 +619,19 @@ available in every profile. The POM's native access restrictions stay independen
 `docs/subsystems/plugins-ui.md`.
 
 Every plugin host receives the node's context through the `query` operation's
-`host.configure`: `{"gateway": {"openai_base_url", "api_key"}, "workspace_root": "..."}`.
+`host.configure`: `{"gateway": {"openai_base_url", "api_key"}, "mcp?": {"url", "api_key"}, "workspace_root": "..."}`.
 `workspace_root` is the absolute writable root shared by projects and plugins'
 namespaced dynamic data. `plugins::spawn_host_context` (started in `main.rs` when
 the gateway is assembled) assembles that JSON with
 `http://127.0.0.1:<gateway_port>/v1` and the node's chat key
 (`admin::node_chat_key`, the same one the interface's Chat uses, because it is the
-only key class a node without authority registers on the principal) and re-evaluates
-it every 10 min, or every 30 s while the key does not come out.
+only key class a node without authority registers on the principal). For the
+first-party `harness` and `openmausbot` agent integrations it also provisions a
+dedicated `plugin_tools` key and a loopback `/mcp` URL; `plugin_host_context`
+selects only the key for the matching plugin, leaving the shared model key
+inference-only. It stores the secrets in `local_secrets`, never returns them by
+RPC, and re-evaluates the context every 10 min, or every 30 s while a key does
+not come out.
 `PluginManager::set_host_context` re-delivers it to running hosts when the context
 changes, and `PluginRuntime::start_host` hands it to every host that comes up. A
 plugin that does not know the operation answers an error, and that is ignored. None

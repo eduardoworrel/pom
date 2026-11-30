@@ -202,8 +202,9 @@ pub(crate) async fn create_key_for(
 }
 
 /// The one place a key is minted. `plugin_tools` lets the key open this
-/// machine's plugin tools at `/mcp` as well (`auth::PluginToolsAuth`); only
-/// the operator's `POST /admin/api-keys` sets it.
+/// machine's plugin tools at `/mcp` as well (`auth::PluginToolsAuth`).
+/// Operator-minted keys opt in through `POST /admin/api-keys`; the internal
+/// `plugin_mcp_key` provisions separate credentials for first-party agents.
 async fn mint_key(
     state: &crate::gateway::GatewayState,
     label: String,
@@ -1638,14 +1639,45 @@ pub(crate) async fn chat_key(
     }
 }
 
+/// A separate node-local `/mcp` key for one approved agent plugin. Each
+/// secret is stored in the local vault and its active row carries
+/// `plugin_tools`; the model/chat key is never upgraded for MCP.
+pub(crate) async fn plugin_mcp_key(
+    state: &crate::gateway::GatewayState,
+    plugin_code: &str,
+) -> anyhow::Result<Option<IssuedApiKey>> {
+    let node_id = state.network.node_id.clone();
+    let label = format!("pom-mcp-{plugin_code}");
+    if let Ok(Some((id, secret))) = state.database.plugin_mcp_api_key(plugin_code) {
+        if let Ok(Some(key)) = state.database.api_key_for_token(&secret) {
+            if key.id == id && key.node_id == node_id && key.label == label {
+                // Honor an admin disabling this internal client's permission.
+                return Ok(key.plugin_tools.then_some(IssuedApiKey { key, secret }));
+            }
+        }
+    }
+
+    let stale = state
+        .database
+        .api_keys()?
+        .into_iter()
+        .filter(|key| key.active && key.label == label && key.node_id == node_id)
+        .map(|key| key.id)
+        .collect::<Vec<_>>();
+    let issued = mint_key(state, label, node_id.clone(), String::new(), true).await?;
+    state
+        .database
+        .save_plugin_mcp_api_key(plugin_code, &issued.key.id, &issued.secret)?;
+    for id in stale {
+        let _ = state.database.revoke_api_key(&id, &node_id);
+    }
+    let _ = refresh_api_key_snapshot(state).await;
+    Ok(Some(issued))
+}
+
 /// The API key this node uses to call its own `/v1`: the interface's Chat one
-/// and the one handed to plugins (`host.configure`). Like every key it stays
-/// on this node. Returns the key and whether it was just created.
-///
-/// The secret stays in the node's local vault (`PomDb::node_api_key`); the record
-/// keeps only the hash. If the vault has no secret, or the secret no longer matches
-/// an active key (revoked, or a database migrated from before the hash, which
-/// lost the text), a new key is issued and the node's old ones are revoked.
+/// and the one handed to plugins as `host.configure.gateway.api_key`. The
+/// secret stays in the local vault and the registry stores only its hash.
 pub(crate) async fn node_chat_key(
     state: &crate::gateway::GatewayState,
 ) -> anyhow::Result<(IssuedApiKey, bool)> {
@@ -1702,6 +1734,9 @@ async fn revoke_api_key(
         }
     };
     let _ = refresh_api_key_snapshot(&state).await;
+    if let Err(error) = crate::plugins::refresh_host_context(&state).await {
+        tracing::warn!(%error, "plugin context did not refresh after API-key revocation");
+    }
     Json(json!({ "revoked": existed })).into_response()
 }
 
@@ -1721,6 +1756,9 @@ async fn set_plugin_tools(
     match state.database.set_api_key_plugin_tools(&id, req.enabled) {
         Ok(Some(mut key)) => {
             let _ = refresh_api_key_snapshot(&state).await;
+            if let Err(error) = crate::plugins::refresh_host_context(&state).await {
+                tracing::warn!(%error, "plugin context did not refresh after permission change");
+            }
             if key.id.is_empty() {
                 key.id = crate::auth::api_key_identity(&key);
             }
@@ -1796,7 +1834,9 @@ mod tests {
                     .unwrap(),
             )
         };
-        let response = mint(r#"{"label":"harness","plugin_tools":true}"#).await.unwrap();
+        let response = mint(r#"{"label":"harness","plugin_tools":true}"#)
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::CREATED);
         let tools = crate::gateway::testkit::body_of(response).await;
         assert_eq!(tools["plugin_tools"], true);
@@ -2021,6 +2061,46 @@ mod tests {
         assert!(!created);
         assert_eq!(again.key.id, first.key.id);
         assert_eq!(again.secret, first.secret);
+    }
+
+    #[tokio::test]
+    async fn plugin_mcp_keys_are_dedicated_to_the_plugin_and_stay_local() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        let (chat_key, _) = node_chat_key(&state).await.unwrap();
+        let harness = plugin_mcp_key(&state, "harness").await.unwrap().unwrap();
+        let again = plugin_mcp_key(&state, "harness").await.unwrap().unwrap();
+        let openmausbot = plugin_mcp_key(&state, "openmausbot")
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_ne!(harness.secret, chat_key.secret);
+        assert!(harness.key.plugin_tools);
+        assert!(!chat_key.key.plugin_tools);
+        assert_eq!(harness.secret, again.secret);
+        assert_ne!(harness.secret, openmausbot.secret);
+        assert_eq!(
+            state.database.plugin_mcp_api_key("harness").unwrap(),
+            Some((harness.key.id.clone(), harness.secret.clone()))
+        );
+        assert!(state.database.plugin_mcp_api_key("../harness").is_err());
+        state
+            .database
+            .set_api_key_plugin_tools(&harness.key.id, false)
+            .unwrap();
+        assert!(plugin_mcp_key(&state, "harness").await.unwrap().is_none());
+        state
+            .database
+            .set_api_key_plugin_tools(&harness.key.id, true)
+            .unwrap();
+        assert_eq!(
+            plugin_mcp_key(&state, "harness")
+                .await
+                .unwrap()
+                .unwrap()
+                .secret,
+            harness.secret
+        );
     }
 
     #[tokio::test]

@@ -1270,12 +1270,13 @@ tool-call loop against POM; the gateway never runs a tool inside
 
 `GET`/`POST`/`DELETE /mcp` is an MCP server (streamable HTTP, protocol
 versions 2024-11-05 to 2025-11-25) that serves the tools active plugins
-declare in their release manifest. Only this machine's operator opens it
-(`PluginToolsAuth`): an active key this node minted with the plugin-tools
-permission (`POST /admin/api-keys {plugin_tools: true}` at creation, or `POST
-/admin/api-keys/:id/plugin-tools {enabled}` on an existing active key - 404
-for an unknown or revoked one, the updated row comes back; the list returns
-`plugin_tools` on every key, off for keys from before the flag), or the
+declare in their release manifest. `PluginToolsAuth` admits an active same-node
+key with `plugin_tools`. Operator-minted keys are off by default; admins can
+opt in at creation (`POST /admin/api-keys {plugin_tools: true}`) or update an
+active key (`POST /admin/api-keys/:id/plugin-tools {enabled}` - 404 for an
+unknown or revoked one, with the updated row returned; the list includes
+`plugin_tools`, off for keys from before the flag). POM also provisions a
+dedicated key for the first-party Harness and OpenMausBot integrations. The
 operator's panel session (a live session cookie naming the operator, or a
 loopback request in local mode - the password header alone is refused - and
 the request must come from the panel: a live session cookie, or
@@ -1285,11 +1286,21 @@ an inference-only key and the chat token get `403
 another one (a peer's mutual TLS identity, the tunnel, a delegated request, a
 control signature or the node-to-node marker) gets `403
 {"error":"local_only"}`, even with a plugin-tools key; no credential is 401.
+The node's model/chat key remains inference-only. POM separately provisions a
+node-local plugin-tools key for the first-party `harness` and `openmausbot`
+agent integrations, stores each secret in `local_secrets`, and hands it only
+to the matching plugin host in the optional `host.configure.mcp` object; it is
+never returned by plugin RPC. Other plugins receive no such key. The admin can
+turn an integration off by disabling `plugin_tools` on its managed key; revoking
+the key rotates it before POM delivers the replacement.
 `/mcp` sits outside the UI gate, like `/v1`, and judges its callers itself. An
 unknown or expired `Mcp-Session-Id` is 404. Sessions expire after 30 minutes
 idle. A new session lists only `pom.plugins` (one line per plugin with tools:
-code, summary, tool count), `pom.open_plugin {code}` and
-`pom.close_plugin {code}`; opening a plugin adds its tools, named
+code, summary, tool count), `pom.open_plugin {code}`,
+`pom.close_plugin {code}`, `pom.plugin_tools {code}` (the plugin's tools with
+description, destructive flag and input schema, nothing opened) and
+`pom.call {tool, arguments}` (runs a plugin tool by full name without opening
+it, `pom.*` refused; for clients that do not reread the list); opening a plugin adds its tools, named
 `<code>.<name>`, and sends `notifications/tools/list_changed`. `?plugins=a,b`
 on the `initialize` request opens those plugins, and calling a closed plugin's
 tool opens it. A tool's failure, or the node's (no such tool, plugin not

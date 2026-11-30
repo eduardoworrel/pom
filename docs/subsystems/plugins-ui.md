@@ -592,6 +592,7 @@ operation:
 ```json
 {"operation": "host.configure",
  "gateway": {"openai_base_url": "http://127.0.0.1:8080/v1", "api_key": "sk-..."},
+ "mcp": {"url": "http://127.0.0.1:8080/mcp", "api_key": "sk-plugin-tools-..."},
  "workspace_root": "/data/workspace",
  "model_dirs": ["/models/full", "/mnt/disk2/models"],
  "host_api": {"base_url": "http://127.0.0.1:8080/api/plugin-host", "token": "<hex>",
@@ -602,8 +603,13 @@ operation:
 `openai_base_url` is the node's own gateway on loopback (loopback clear text is
 always accepted, even with TLS). `api_key` is the node's chat key
 (`pom-<node_id>`), the same one the UI Chat uses, so it also works on a node
-without administrative authority. The node hands the context to every host
-that starts and again when it changes (key revoked and recreated); plugins that
+without administrative authority. The optional `mcp` object is a distinct
+node-local key with `plugin_tools` permission. POM currently provisions one
+for `harness` and one for `openmausbot`, stores each secret in its local secret
+vault, and selects only the matching key for that plugin's `host.configure`;
+the inference-only `gateway.api_key` is never upgraded or reused for `/mcp`.
+The node hands the context to every host that starts and again when it changes
+(key revoked and recreated); plugins that
 do not know the operation answer with an error, which is ignored.
 `workspace_root` is an absolute path visible and writable by the plugin
 process inside the container. On a new install the persisted default is
