@@ -32,7 +32,7 @@ export function networkStats(cluster: ClusterView | null | undefined): NetworkSt
 
   return {
     nodeCount: peers.length,
-    visitorCount: all.length - peers.length,
+    visitorCount: all.length - peers.length + (cluster?.visitors?.length ?? 0),
     averageLatencyMs: latencies.length ? latencies.reduce((sum, value) => sum + value, 0) / latencies.length : null,
     vramTotalMb: totals.length ? totals.reduce((sum, value) => sum + value, 0) : null,
     models: [...models].sort(),

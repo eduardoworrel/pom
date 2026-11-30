@@ -536,6 +536,8 @@ Per-file list:
   token: pulsing dots and a message that rotates (`lib/chatWaiting.ts`), with
   the "starting our engines" set while the deployment wakes from idle. It is
   not drawn while the model is thinking, which has its own line.
+- `ConnectionStatus.tsx` counts visitors apart (`connection-visitors`, from
+  the node's `visitors`): they are not machines of the network.
 - `ConnectionStatus.tsx` - `ConnectionBadge`, on every member (worker or
   visitor), never on an admin or a node off the network (`standalone`): an
   amber "Connecting…" with a spinner while `useConnection` says `discovering`

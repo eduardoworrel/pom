@@ -328,7 +328,8 @@ last):
   network_id_required` with no body and several memberships. `POST /api/ui/rejoin` takes the same optional
   `{network_id}` to make that membership announce again. `GET /api/ui/connection`
   (local operator only) says where this node stands on its way into its network:
-  `{phase, since, last_error, peers, admin_in_sight}`, with `phase` one of `standalone` (an admin, or off
+  `{phase, since, last_error, peers, visitors, admin_in_sight}` (`peers` the
+  live members seen, `visitors` the visitors seen, apart), with `phase` one of `standalone` (an admin, or off
   the network), `discovering` (no admin of the network heard yet),
   `authenticating` (an admin in sight, no vouch naming this node yet) and
   `connected`; `since` is when the phase started (unix seconds) and `last_error`
@@ -920,6 +921,13 @@ membership starts. Visitor and validator joins have no limit; only the
 worker membership gets a runtime and an inference port.
 `POST /api/ui/memberships/{id}/unload` (LocalOnly) stops serving it; the
 membership stays.
+
+**Visitors apart.** Visitors are not part of the cluster. `/api/ui/cluster`
+leaves them out of `peers` (and so out of the map, the coverage and the
+routes) and lists them in `visitors: [{node_id, short_id, hostname,
+pom_version, last_seen}]`; `/admin/nodes` reports each one's vouched role as
+`profile` (`Network::peer_is_visitor`, not what it announces); the network's
+published numbers (`webui::lobby::network_info_from_cluster`) leave them out.
 
 **Network protocol** (`p2p-network.md`, "Network protocol"). `/health` and
 `/api/ui/node` carry `network_protocol`; `/api/ui/cluster` carries

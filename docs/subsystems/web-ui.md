@@ -240,7 +240,9 @@ credit left and spent per network and a total; earnings are not recorded
 locally and show as unknown. A machine serves one network: while it works for
 another, the Deploy screen shows a notice instead of the studio, and a worker
 join that would unload the own slice asks first (spec
-`2026-11-29-single-network-workers-design.md`). Visitors are not part of the cluster (`lib/visitors.ts`): the Dashboard's
+`2026-11-29-single-network-workers-design.md`). Visitors are not part of the cluster: the node lists them apart in
+`/api/ui/cluster` (`visitors`) and `/api/ui/connection` (`visitors`), and
+`lib/visitors.ts` keeps an older node's stray ones apart too. The Dashboard's
 map, details, coverage and machine count, the top bar's count,
 `lib/networkStats.ts` (the network's machines and VRAM) and the numbers a
 network publishes to the directory (`webui::lobby::network_info_from_cluster`)

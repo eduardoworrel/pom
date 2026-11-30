@@ -720,7 +720,13 @@ async fn list_nodes(
                 // Through where this node actually talks to the peer; `addr` is only what
                 // it announces, and may be an address nobody can reach.
                 "route": (p.node_id != self_id).then(|| state.network.peer_route(p)),
-                "profile": p.profile,
+                // The vouched role, not the announce: a visitor that announces
+                // itself a worker is still listed apart as a visitor.
+                "profile": if p.node_id != self_id && state.network.peer_is_visitor(p) {
+                    crate::profile::NodeProfile::Visitor
+                } else {
+                    p.profile
+                },
                 "trust_version": p.trust_version,
                 "pom_version": p.pom_version,
                 "pom_build": p.pom_build,

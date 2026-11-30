@@ -1083,18 +1083,23 @@ async fn refresh_connection_phase(state: &GatewayState) -> (ConnectionPhase, i64
 /// live peers and whether an admin is among them.
 pub(super) async fn connection_status(State(state): State<GatewayState>) -> Json<Value> {
     let (phase, since, last_error) = refresh_connection_phase(&state).await;
-    let peers = state
+    // The machines of the network a member sees; visitors are not part of
+    // it and are counted apart.
+    let others: Vec<_> = state
         .network
         .alive_peers()
         .await
-        .iter()
+        .into_iter()
         .filter(|peer| peer.node_id != state.network.node_id)
-        .count();
+        .collect();
+    let visitors = others.iter().filter(|peer| state.network.peer_is_visitor(peer)).count();
+    let peers = others.len() - visitors;
     Json(json!({
         "phase": phase,
         "since": since,
         "last_error": last_error,
         "peers": peers,
+        "visitors": visitors,
         "admin_in_sight": admin_in_sight(&state).await,
     }))
 }
@@ -1199,7 +1204,17 @@ mod connection_tests {
         let Json(status) = connection_status(State(visitor.clone())).await;
         assert_eq!(status["phase"], "connected");
         assert_eq!(status["peers"], 1);
+        assert_eq!(status["visitors"], 0);
         assert_eq!(status["admin_in_sight"], true);
+
+        // Another visitor in sight is counted apart, never as a machine of
+        // the network.
+        let mut other = crate::gateway::testkit::peer("another-visitor", "phone", 8093);
+        other.profile = crate::profile::NodeProfile::Visitor;
+        visitor.network.peers.write().await.insert(other.node_id.clone(), other);
+        let Json(status) = connection_status(State(visitor.clone())).await;
+        assert_eq!(status["peers"], 1);
+        assert_eq!(status["visitors"], 1);
     }
 }
 

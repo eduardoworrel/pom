@@ -16,6 +16,14 @@ describe("visitors apart", () => {
     expect(isVisitorPeer(cluster.peers[2])).toBe(true);
   });
 
+  it("takes the visitors the node lists apart, and older nodes' stray ones", () => {
+    const listed = { ...cluster, visitors: [{ node_id: "v2", short_id: "v2", hostname: "phone" }] } as ClusterView;
+    const { members, visitors } = splitVisitors(listed);
+    expect(members.peers.map((p) => p.node_id)).toEqual(["a", "w"]);
+    expect(visitors.map((v) => v.node_id)).toEqual(["v2", "v"]);
+    expect(networkStats(listed).visitorCount).toBe(2);
+  });
+
   it("counts no visitor machine or VRAM as the network's", () => {
     const stats = networkStats(cluster);
     expect(stats.nodeCount).toBe(2);

@@ -1100,8 +1100,23 @@ export interface ClusterView {
    * hole punch, it did not close, and the relay carries the traffic itself.
    */
   relayed_peers?: RelayedPeer[];
+  /**
+   * Visitors the node sees, apart from `peers`: they use the network's models
+   * and are not part of its cluster. Absent on an older node, whose `peers`
+   * still hold them (with `node.profile: "visitor"`).
+   */
+  visitors?: VisitorView[];
   /** Machines announcing another network protocol, never admitted. */
   incompatible_peers?: IncompatiblePeer[];
+}
+
+/** A visitor of the network, as the cluster view lists it apart. */
+export interface VisitorView {
+  node_id: string;
+  short_id: string;
+  hostname: string;
+  pom_version?: string;
+  last_seen?: string;
 }
 
 /** A machine on another network protocol (`Network::incompatible_peers`). */
@@ -1131,8 +1146,10 @@ export interface ConnectionStatus {
   since: number;
   /** The last refused token request, while the node holds no token. */
   last_error: string | null;
-  /** The other live peers this node sees now. */
+  /** The other live members this node sees now (visitors left out). */
   peers: number;
+  /** The visitors it sees, counted apart; absent on an older node. */
+  visitors?: number;
   /** Whether an admin of the network is among them. */
   admin_in_sight: boolean;
 }

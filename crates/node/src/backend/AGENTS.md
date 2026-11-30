@@ -520,6 +520,10 @@ boundary.
   for a membership without a runtime (visitor, validator);
   `metering_verify::does_not_fit` voids a
   re-execution that would not fit beside the serving slice.
+- Visitors apart: `webui/cluster.rs::cluster` partitions them out of `peers`
+  into `visitors` (by `Network::peer_is_visitor`, the vouched role);
+  `webui/membership.rs::connection_status` counts them in `visitors`, not
+  `peers`; `admin.rs` `/admin/nodes` reports the vouched role as `profile`.
 - `webui/lobby.rs::network_info_from_cluster` (what a network publishes to
   the directory: models, machines, VRAM) leaves visitors out
   (`is_visitor_peer`): they are not part of the cluster.

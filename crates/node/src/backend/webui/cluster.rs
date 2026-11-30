@@ -380,6 +380,23 @@ pub(super) async fn cluster(headers: HeaderMap, State(state): State<GatewayState
                 || peer.node_id == self_id
         })
         .collect::<Vec<_>>();
+    // Visitors are not part of the cluster: they ask its models through an
+    // admin and serve nothing. They leave `peers` (and so the map, the
+    // coverage and the routes) for a list of their own; the vouched role
+    // decides, not what they announce (`Network::peer_is_visitor`).
+    let (visitor_peers, peers): (Vec<_>, Vec<_>) = peers
+        .into_iter()
+        .partition(|peer| peer.node_id != self_id && state.network.peer_is_visitor(peer));
+    let visitors_json: Vec<serde_json::Value> = visitor_peers
+        .iter()
+        .map(|peer| json!({
+            "node_id": peer.node_id,
+            "short_id": crate::network::short(&peer.node_id),
+            "hostname": peer.hostname,
+            "pom_version": peer.pom_version,
+            "last_seen": peer.last_seen,
+        }))
+        .collect();
     let relayed = relayed_peers(&state, &peers);
     let runtime_ready_by_node: HashMap<_, _> = peers
         .iter()
@@ -749,6 +766,7 @@ pub(super) async fn cluster(headers: HeaderMap, State(state): State<GatewayState
         "mmproj_path": active_mmproj_path,
         "model_inventory": model_inventory,
         "peers": views,
+        "visitors": visitors_json,
         "routing_edges": routing_edges,
         "candidate_edges": candidate_edges,
         "node": self_node,
