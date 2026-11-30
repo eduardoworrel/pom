@@ -441,6 +441,15 @@ while the node does not answer.
   deliberately invisible in a common browser and it only publishes `open` on the
   WebKit bridge `pomOpenWindow`, which opens the larger window without creating a parallel flow of
   authentication.
+- Visitors apart (`lib/visitors.ts`, `isVisitorPeer`, `splitVisitors`):
+  visitors are not part of the cluster, so `Dashboard.tsx` works on the
+  members only (map, details, coverage, machine count) and counts visitors in
+  the Machines tile's detail; `NetworkSettings.tsx` lists them in a
+  Participants panel of their own (`participants-visitors`) and adds them
+  apart to the metrics; `components/Topbar.tsx` counts them in a badge of
+  their own; `lib/networkStats.ts` leaves their machines and VRAM out
+  (`visitorCount` apart). Tests in `lib/visitors.test.ts` and
+  `NetworkSettings.test.tsx`.
 - POM Cloud overview (`PublicNetworks.tsx`, over the list, hidden or shown
   per browser with "Hide map"): `components/CloudTotals.tsx` (networks,
   machines, VRAM and models as published, open to join as a filter, nearest by

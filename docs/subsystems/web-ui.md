@@ -240,7 +240,12 @@ credit left and spent per network and a total; earnings are not recorded
 locally and show as unknown. A machine serves one network: while it works for
 another, the Deploy screen shows a notice instead of the studio, and a worker
 join that would unload the own slice asks first (spec
-`2026-11-29-single-network-workers-design.md`). Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+`2026-11-29-single-network-workers-design.md`). Visitors are not part of the cluster (`lib/visitors.ts`): the Dashboard's
+map, details, coverage and machine count, the top bar's count,
+`lib/networkStats.ts` (the network's machines and VRAM) and the numbers a
+network publishes to the directory (`webui::lobby::network_info_from_cluster`)
+leave them out; the Dashboard and the top bar count them apart, and
+Participants lists them in a panel of their own. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
 profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
 by category (searched from the browser with the operator's own Unsplash
 Access Key, credited on the desktop), a random photo of a category

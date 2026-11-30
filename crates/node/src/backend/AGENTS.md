@@ -520,6 +520,9 @@ boundary.
   for a membership without a runtime (visitor, validator);
   `metering_verify::does_not_fit` voids a
   re-execution that would not fit beside the serving slice.
+- `webui/lobby.rs::network_info_from_cluster` (what a network publishes to
+  the directory: models, machines, VRAM) leaves visitors out
+  (`is_visitor_peer`): they are not part of the cluster.
 - `webui/memberships_ui.rs` - the local operator's memberships routes
   (plan task 6.1): list with link state and credit, `PUT` quotas and
   delegation (applied to running contexts), `DELETE` to leave.

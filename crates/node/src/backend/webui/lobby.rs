@@ -853,7 +853,15 @@ pub async fn setup_lobby_info(Query(query): Query<LobbyQuery>) -> Response {
 /// way the Public networks screen computes them for the local network
 /// (`apps/frontend/src/lib/networkStats.ts`), so both rows agree.
 pub(crate) fn network_info_from_cluster(cluster: &serde_json::Value) -> network_lobby::NetworkInfo {
-    let peers = cluster["peers"].as_array().cloned().unwrap_or_default();
+    // Visitors are not part of the network: its published machines and VRAM
+    // are its members' (admins and workers).
+    let peers: Vec<serde_json::Value> = cluster["peers"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|peer| !is_visitor_peer(peer))
+        .collect();
     let mut models = std::collections::BTreeSet::new();
     let mut add = |value: &serde_json::Value| {
         if let Some(model) = value.as_str().filter(|model| !model.is_empty()) {
@@ -884,6 +892,11 @@ pub(crate) fn network_info_from_cluster(cluster: &serde_json::Value) -> network_
         node_count: peers.len() as u32,
         vram_total_mb,
     }
+}
+
+/// A peer of the cluster view the network admitted as a visitor.
+fn is_visitor_peer(peer: &serde_json::Value) -> bool {
+    peer["node"]["profile"].as_str() == Some("visitor")
 }
 
 /// Fills `PublicStats` on demand. The transport task cannot compute the stats
@@ -1055,6 +1068,9 @@ mod tests {
                 { "model": "", "node": { "system": { "gpus": [{ "vram_total_mb": null }] } } },
                 // A peer that could not be read still counts as a node.
                 { "model": "llama", "node": null },
+                // A visitor is not part of the network: neither its machine
+                // nor its VRAM is published as the network's.
+                { "model": "", "node": { "profile": "visitor", "system": { "gpus": [{ "vram_total_mb": 24000.0 }] } } },
             ],
         });
         let info = network_info_from_cluster(&cluster);

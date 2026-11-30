@@ -1,3 +1,4 @@
+import { splitVisitors } from "../lib/visitors";
 import clsx from "clsx";
 import { motion } from "framer-motion";
 import {
@@ -163,7 +164,11 @@ export function Dashboard() {
   // selector leaves the screen along with the tab it opened.
   const detailed = canSeePeerDetails(profile);
 
-  const c = cluster.data;
+  // Visitors are not part of the cluster: the map, the details, the coverage
+  // and the counts are the members'; visitors are counted apart.
+  const split = useMemo(() => (cluster.data ? splitVisitors(cluster.data) : null), [cluster.data]);
+  const c = split?.members;
+  const visitorCount = split?.visitors.length ?? 0;
   // Two lists: who serves the active model, in pipeline order, and the rest of
   // the network. The Details tab shows both - a connected machine with no slice
   // is exactly the one that shows up nowhere when one only looks at the pipeline.
@@ -308,7 +313,7 @@ export function Dashboard() {
               is the worst possible state of the screen - that is why amber wins.
             */}
             <ClusterStat label={t("dashboard.coverage")} value={c.total_layers > 0 ? pct((c.covered_layers / c.total_layers) * 100) : "—"} detail={coverageUnconfirmed > 0 ? t("dashboard.coverageUnconfirmed", { count: coverageUnconfirmed }) : c.total_layers > 0 ? t("dashboard.layers", { covered: c.covered_layers, total: c.total_layers }) : t("dashboard.noModelAssigned")} progress={c.total_layers > 0 ? (c.covered_layers / c.total_layers) * 100 : null} tone={c.complete && coverageUnconfirmed === 0 ? "aqua" : "amber"} />
-            <ClusterStat label={t("dashboard.machines")} value={num(c.peers.length)} detail={num(serving) + " " + t("dashboard.serving")} tone="iris" />
+            <ClusterStat label={t("dashboard.machines")} value={num(c.peers.length)} detail={num(serving) + " " + t("dashboard.serving") + (visitorCount > 0 ? " · " + t("dashboard.visitorsApart", { count: visitorCount }) : "")} tone="iris" />
             <ClusterStat label={t("dashboard.model")} value={c.active_model || "—"} detail={c.complete ? t("dashboard.closedPipeline") : t("dashboard.incompletePipeline")} tone={c.complete ? "aqua" : "amber"} />
             <ClusterStat label={t("dashboard.inFlight")} value={inFlight == null ? t("dashboard.unknown") : num(inFlight)} detail={inFlight == null ? t("dashboard.inFlightUnavailable") : t("dashboard.thisNode", { count: num(node.data?.load) })} tone={inFlight == null ? "amber" : inFlight > 0 ? "amber" : "neutral"} />
           </>

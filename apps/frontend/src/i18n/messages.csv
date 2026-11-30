@@ -3974,3 +3974,8 @@ cloudModels.yourNetwork,your network,sua rede
 cloudModels.open,open to visitors,aberta a visitantes
 cloudModels.byRequest,admission by request,admissão por pedido
 cloudModels.hint,Use in Chat goes through a network you are already in; otherwise it opens the best network's lobby to ask to join.,Usar no Chat passa por uma rede em que você já está; senão abre o lobby da melhor rede para pedir para entrar.
+dashboard.visitorsApart,"{count, plural, one {# visitor apart} other {# visitors apart}}","{count, plural, one {# visitante à parte} other {# visitantes à parte}}"
+topbar.visitorCount,"{count, plural, one {# visitor} other {# visitors}}","{count, plural, one {# visitante} other {# visitantes}}"
+network.visitorsCount,"{count, plural, one {# visitor} other {# visitors}}","{count, plural, one {# visitante} other {# visitantes}}"
+network.visitorsDetail,"Machines that use this network's models through an admin. They serve nothing and are not part of the cluster, so no count, total or map of the network includes them.","Máquinas que usam os modelos desta rede por meio de um admin. Elas não servem nada e não fazem parte do cluster, então nenhuma contagem, total ou mapa da rede as inclui."
+network.metricsVisitors,"+ {count, plural, one {# visitor} other {# visitors}}, apart","+ {count, plural, one {# visitante} other {# visitantes}}, à parte"

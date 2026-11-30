@@ -1,3 +1,4 @@
+import { isVisitorPeer, splitVisitors } from "../lib/visitors";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -48,7 +49,9 @@ function NodeChipItems() {
     );
 
   const n = node.data!;
-  const c = cluster.data;
+  // The network's machines are its members; visitors are counted apart.
+  const c = cluster.data ? splitVisitors(cluster.data).members : undefined;
+  const visitors = cluster.data ? cluster.data.peers.filter(isVisitorPeer).length : 0;
   const serving = isServing(n.status.state);
   const complete = c?.complete ?? false;
   // A machine alone in the network named after it: the network badge already
@@ -100,6 +103,11 @@ function NodeChipItems() {
       {profile !== "visitor" && !alone && c && c.peers.length > 0 && (
         <Badge tone={complete ? "aqua" : "amber"}>
           {t("topbar.nodeCount", { count: c.peers.length })}
+        </Badge>
+      )}
+      {profile !== "visitor" && visitors > 0 && (
+        <Badge tone="neutral" data-testid="topbar-visitors">
+          {t("topbar.visitorCount", { count: visitors })}
         </Badge>
       )}
     </>
