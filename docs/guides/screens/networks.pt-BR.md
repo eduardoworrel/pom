@@ -13,6 +13,10 @@ POM Cloud (Redes, nas versões anteriores) é o diretório: a sua própria rede 
 
 ![A tela Redes com a rede desta máquina fixada no topo da lista.](../images/pt-BR/networks.webp)
 
+## O mapa
+
+Acima da lista, o POM Cloud mostra totais - redes, máquinas, VRAM e modelos como as redes os publicam, quantas aceitam novos membros (pressione para ver só essas) e a mais próxima - e um mapa do mundo com cada rede que publicou onde fica. O tamanho do ponto é o número de máquinas e a cor, a latência que esta máquina mediu (pressione **Medir latência**; cinza até lá); um anel verde-água indica que aceita novos membros, um ponto vazado tracejado que roda outra versão, um halo suave que publicou só a cidade. A sua máquina é o pino **Você**, com uma linha até cada rede em que você está. Passe o mouse num ponto para ver os números e clique para abrir o painel; **Ocultar mapa** o mantém fechado neste navegador.
+
 ## Várias redes ao mesmo tempo
 
 A sua própria rede está sempre ligada. Entrar em outra rede a acrescenta ao lado da sua, e nada reinicia. Uma máquina trabalha para uma rede por vez: entrar numa como worker faz a sua rede parar de servir (você é perguntado antes, e é recusado enquanto a sua rede tem outros membros, pois ela continua servindo a eles). Como visitante ou validadora, ela pode entrar em quantas redes quiser. O ícone de redes na barra superior lista essas redes e sai de qualquer uma; Minha Máquina define o que cada uma pode usar aqui.

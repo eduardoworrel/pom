@@ -8,6 +8,7 @@ import { resetPublicStatsCache } from "../lib/publicStats";
 import { latencyBand, PublicNetworks } from "./PublicNetworks";
 
 const mocks = vi.hoisted(() => ({
+  memberships: undefined as unknown,
   chatOpen: false as boolean,
   chatUnread: 0,
   search: "",
@@ -83,6 +84,7 @@ vi.mock("../lib/queries", () => ({
   useNode: () => mocks.node,
   useNetworkInfo: () => mocks.networkInfo,
   useInvalidate: () => () => undefined,
+  useMemberships: () => ({ data: mocks.memberships }),
 }));
 // The network Chat tab: its screen, the address and the unread counts.
 vi.mock("./NetworkChat", () => ({ NetworkChat: () => <p>network chat screen</p> }));
@@ -115,7 +117,7 @@ const networks = [
     city: "Curitiba",
     geo_label: "br.curitiba",
     access_policy: "authorized" as const,
-    location: null,
+    location: { latitude: -25.43, longitude: -49.27 },
     discovered_via: "pkarr",
   },
   {
@@ -203,6 +205,23 @@ function openFilters() {
 }
 
 describe("PublicNetworks", () => {
+  it("draws the networks on the map over the list, and the map can be hidden", async () => {
+    render(
+      <LocaleProvider initialLocale="en">
+        <PublicNetworks />
+      </LocaleProvider>,
+    );
+    expect(await screen.findByText("Rede Curitiba")).toBeTruthy();
+    expect(screen.getByTestId("cloud-totals")).toBeTruthy();
+    expect(screen.getByTestId("cloud-map")).toBeTruthy();
+    // Every listed network with coordinates is a dot.
+    expect(screen.getByTestId("cloud-dot-fingerprint-curitiba")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("cloud-map-toggle"));
+    expect(screen.queryByTestId("cloud-map")).toBeNull();
+    fireEvent.click(screen.getByTestId("cloud-map-toggle"));
+    expect(screen.getByTestId("cloud-map")).toBeTruthy();
+  });
+
   it("filters networks by country and city", async () => {
     render(
       <LocaleProvider initialLocale="pt-BR">

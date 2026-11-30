@@ -441,6 +441,17 @@ while the node does not answer.
   deliberately invisible in a common browser and it only publishes `open` on the
   WebKit bridge `pomOpenWindow`, which opens the larger window without creating a parallel flow of
   authentication.
+- POM Cloud overview (`PublicNetworks.tsx`, over the list, hidden or shown
+  per browser with "Hide map"): `components/CloudTotals.tsx` (networks,
+  machines, VRAM and models as published, open to join as a filter, nearest by
+  latency) and `components/CloudMap.tsx` (one dot per network with
+  coordinates, sized by machines from `lib/publicStats.ts`
+  `usePublicStatsMany`, coloured by measured latency, ringed when joinable,
+  dashed when on another protocol, a halo for a city-level location; the
+  "You" pin from the browser's or the own network's location, with a line to
+  each membership, matched by name). The outline is `lib/worldOutline.ts`
+  (Natural Earth 1:110m land, public domain, bundled). Tests in
+  `components/CloudMap.test.tsx` and `PublicNetworks.test.tsx`.
 - Network protocol: `PublicNetworks.tsx` `protocolGap` greys a network on
   another protocol and hides its join ("Needs a newer POM" / "Runs an older
   POM"); `NetworkSettings.tsx` `IncompatiblePeersPanel` lists, on

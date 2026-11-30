@@ -19,8 +19,11 @@ import { since } from "../lib/format";
 import { networkStats, type NetworkStats } from "../lib/networkStats";
 import { usePublicLatencies, type PublicLatency } from "../lib/publicLatency";
 import { usePublicLocator, type PublicLocator } from "../lib/publicLocator";
-import { usePublicStats } from "../lib/publicStats";
-import { useCluster, useInvalidate, useNetworkInfo, useNode } from "../lib/queries";
+import { usePublicStats, usePublicStatsMany } from "../lib/publicStats";
+import { CloudMap, type MapNetwork } from "../components/CloudMap";
+import { CloudTotals } from "../components/CloudTotals";
+import { reloadPanel } from "../lib/windowFrame";
+import { useCluster, useInvalidate, useMemberships, useNetworkInfo, useNode } from "../lib/queries";
 import { useToast } from "../lib/toast";
 import { useI18n } from "../i18n/provider";
 import { ENROLLMENT_ROLES } from "../lib/types";
@@ -153,6 +156,10 @@ export function PublicNetworks() {
   const [sortOrder, setSortOrder] = useState<SortOrder>("distance");
   // The filters stay behind a "+": on a phone the full set took most of the screen.
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // The map over the list (POM Cloud overview); hidden or shown per browser.
+  const [mapShown, setMapShown] = useState(() => localStorage.getItem(MAP_HIDDEN) !== "1");
+  const [joinableOnly, setJoinableOnly] = useState(false);
+  const memberships = useMemberships();
   // "Do not show again" on the discovery-off card; the quick setup stays in the tab row.
   const [offCardDismissed, setOffCardDismissed] = useState(readOffCardDismissed);
   // "Share" and "Add network" explain the trust file's trip before acting.
@@ -393,11 +400,50 @@ export function PublicNetworks() {
       return leftValue - rightValue;
     });
   }, [latencies, latencyAsked, pageNetworks, sortOrder]);
-  const rows: Row[] = [
+  const allRows: Row[] = [
     ...(ownShown ? [{ network: ownShown, kind: "own" as const, visibility: pinned?.own?.visibility ?? "public" as const }] : []),
     ...customNetworks.map((entry) => ({ network: entry.network, kind: "custom" as const, visibility: entry.visibility })),
     ...orderedPage.map((entry) => ({ network: entry.network, kind: "public" as const, visibility: "public" as const, lastSeenAt: entry.last_seen_at })),
   ];
+  const ourProtocol = node.data?.network_protocol;
+  // A network a machine can join: it takes new members and speaks our protocol.
+  const joinable = (network: PublicNetwork) => network.accepted_enrollments?.length !== 0 && !protocolGap(network.protocol, ourProtocol);
+  const rows: Row[] = joinableOnly ? allRows.filter((row) => row.kind === "own" || joinable(row.network)) : allRows;
+  const others = allRows.filter((row) => row.kind !== "own");
+  const publishedStats = usePublicStatsMany(
+    "/api/ui/network-chat/lobby/info",
+    others.filter((row) => row.network.public_stats).map((row) => row.network.publisher_key),
+    mapShown,
+    reachabilityRefreshKey,
+  );
+  // This machine's role in a listed network, matched by name: the directory
+  // carries no membership id.
+  const roleIn = (network: PublicNetwork): MapNetwork["role"] => {
+    const found = memberships.data?.remote.find((m) => m.name.toLowerCase() === (network.name || network.cluster_id).toLowerCase());
+    if (!found) return undefined;
+    return found.validator ? "validator" : found.role === "worker" ? "worker" : "visitor";
+  };
+  const mapNetworks: MapNetwork[] = rows
+    .filter((row) => row.kind !== "own" && row.network.location)
+    .map((row) => {
+      const { network } = row;
+      const published = publishedStats[network.publisher_key];
+      return {
+        id: network.fingerprint,
+        name: network.name || network.cluster_id,
+        place: placeOf(network),
+        latitude: network.location!.latitude,
+        longitude: network.location!.longitude,
+        accuracyM: network.location!.accuracy_m,
+        latency: latencies[network.publisher_key],
+        machines: published?.nodeCount,
+        vramMb: published?.vramTotalMb,
+        models: published?.models,
+        joinable: joinable(network),
+        incompatible: Boolean(protocolGap(network.protocol, ourProtocol)),
+        role: roleIn(network),
+      };
+    });
   // The panel follows the freshest copy of the selected network.
   const selectedRow = selected ? rows.find((row) => row.network.fingerprint === selected.network.fingerprint) ?? selected : null;
   const metrics = networkStats(cluster.data);
@@ -451,7 +497,7 @@ export function PublicNetworks() {
     try {
       await api.post("/api/ui/network/leave");
       toast.success(t("network.forgetNetworkStarted"), t("network.forgetNetworkStartedDetail"));
-      window.setTimeout(() => window.location.assign("/admin-ui/"), 1500);
+      window.setTimeout(() => reloadPanel(), 1500);
     } catch (reason) {
       toast.fromError(t("network.forgetNetworkFailed"), reason);
       setLeaving(false);
@@ -601,6 +647,40 @@ export function PublicNetworks() {
               </div>
             )}
           </div>
+          {mapShown && (
+            <div data-testid="cloud-overview" className="shrink-0 space-y-3 border-b border-line px-3 py-3 sm:px-5">
+              <CloudTotals
+                networks={others.map((row) => ({ name: row.network.name || row.network.cluster_id, publisherKey: row.network.publisher_key, joinable: joinable(row.network), latency: latencies[row.network.publisher_key] }))}
+                stats={publishedStats}
+                joinableOnly={joinableOnly}
+                onToggleJoinable={() => setJoinableOnly((on) => !on)}
+                t={t}
+              />
+              <div className="mx-auto max-w-4xl">
+                <CloudMap
+                  networks={mapNetworks}
+                  viewer={viewerLocation ? { ...viewerLocation, label: ownNetwork?.name || node.data?.hostname || "" } : null}
+                  selectedId={selectedRow?.network.fingerprint ?? null}
+                  onSelect={(id) => {
+                    const row = rows.find((entry) => entry.network.fingerprint === id);
+                    if (row) setSelected(row);
+                  }}
+                  onSetLocation={canLocate ? useBrowserLocation : undefined}
+                  t={t}
+                />
+              </div>
+            </div>
+          )}
+          <div className="flex shrink-0 justify-end px-3 pt-1 sm:px-5">
+            <button
+              type="button"
+              data-testid="cloud-map-toggle"
+              onClick={() => setMapShown((shown) => { localStorage.setItem(MAP_HIDDEN, shown ? "1" : "0"); return !shown; })}
+              className="text-[0.68rem] text-faint hover:text-fg"
+            >
+              {t(mapShown ? "cloudMap.hide" : "cloudMap.show")}
+            </button>
+          </div>
           {body}
           {known && total > 0 && (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-raised/40 px-4 py-2 text-[0.7rem] text-muted sm:px-5" data-testid="public-networks-pagination">
@@ -669,6 +749,8 @@ export function PublicNetworks() {
 }
 
 const OFF_CARD_DISMISSED = storageKey("networks.discovery-off-card.dismissed");
+/** The POM Cloud map the operator hid, per browser. */
+const MAP_HIDDEN = storageKey("networks.map-hidden");
 
 /** Whether this browser asked not to see the discovery-off card again. */
 function readOffCardDismissed(): boolean {

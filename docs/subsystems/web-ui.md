@@ -218,8 +218,13 @@ confirmation (`DELETE /api/ui/memberships/{id}`). The Chat's model picker
 lists other networks' models as `<network> - <model>` (unreachable ones
 disabled) and sends `model@network`; the network Chat gets a network choice
 that reads and posts with `?network_id=` (plan task 6.3). The Networks
-screen's menu and dock entry is "<brand> Cloud" (`nav.cloud`, plan task 6.4):
-joining, the joined networks and leaving them live there. My Machine lists
+screen's menu and dock entry is "<brand> Cloud" (`nav.cloud`, plan task 6.4).
+Over its list sit a totals strip and a world map of the public networks
+(`components/CloudTotals.tsx`, `components/CloudMap.tsx`): the outline is
+bundled (`lib/worldOutline.ts`, Natural Earth 1:110m, public domain), so it
+draws with no tiles; dots are sized by machines, coloured by the latency the
+node measured, and this machine is a "You" pin linked to its memberships.
+Joining, the joined networks and leaving them live on that screen too. My Machine lists
 the joined networks (`components/MembershipsPanel.tsx`, plan task 6.5): disk
 limit for the worker and validator memberships, delegation for the one
 network the machine works for (marked "serving", also in the networks icon),

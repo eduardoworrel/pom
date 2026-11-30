@@ -13,6 +13,10 @@ POM Cloud (Networks, in earlier releases) is the directory: your own network sit
 
 ![The Networks screen with this machine's own network pinned at the top of the list.](../images/en/networks.webp)
 
+## The map
+
+Over the list, POM Cloud shows totals - networks, machines, VRAM and models as the networks publish them, how many take new members (press it to show only those) and the nearest one - and a map of the world with every network that published where it is. A dot's size is its machine count and its colour the latency this machine measured (press **Measure latency**; grey until then); a teal ring means it takes new members, a dashed hollow dot that it runs another release, a soft halo that it published only its city. Your machine is the **You** pin, with a line to each network you are in. Hover a dot for its numbers, click it to open its panel; **Hide map** keeps it closed in this browser.
+
 ## Several networks at once
 
 Your own network is always on. Joining another network adds it beside yours, and nothing restarts. A machine works for one network at a time: joining one as a worker stops your own network from serving (you are asked first, and refused while your own network has other members, since it keeps serving them). As a visitor or a validator it can join any number of networks. The networks icon in the top bar lists them and leaves any of them; My Machine sets what each one may use here.

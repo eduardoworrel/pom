@@ -3914,3 +3914,27 @@ memberships.role.validator,Validator,Validador
 myMachine.membershipsSubtitleWorking,This machine works for one of these networks: your own network serves no model until you leave it.,Esta máquina trabalha para uma destas redes: a sua rede não serve modelo até você sair dela.
 deploy.servingElsewhereTitle,This machine works for {name},Esta máquina trabalha para {name}
 deploy.servingElsewhereDetail,"A machine serves one network at a time, so your own network deploys no model while this machine works for {name}. Leave {name} from the networks icon to deploy here again.","Uma máquina serve uma rede por vez, então a sua rede não implanta modelo enquanto esta máquina trabalha para {name}. Saia de {name} pelo ícone de redes para implantar aqui de novo."
+cloudMap.label,"Map of {count, plural, one {# public network} other {# public networks}}","Mapa de {count, plural, one {# rede pública} other {# redes públicas}}"
+cloudMap.dotLabel,"{name}, {place}","{name}, {place}"
+cloudMap.you,You · {name},Você · {name}
+cloudMap.setLocation,Set your location to see where you are,Defina sua localização para ver onde você está
+cloudMap.notMeasured,not measured,não medida
+cloudMap.slower,slower,mais lenta
+cloudMap.open,open to join,aberta para entrar
+cloudMap.otherRelease,other release,outra versão
+cloudMap.sizeHint,Dot size is the machine count; a halo is a city-level location.,O tamanho do ponto é o número de máquinas; um halo é localização só da cidade.
+cloudMap.hide,Hide map,Ocultar mapa
+cloudMap.show,Show map,Mostrar mapa
+cloudTotals.label,Public network totals,Totais das redes públicas
+cloudTotals.networks,Networks,Redes
+cloudTotals.publishing,{count} publish their numbers,{count} publicam seus números
+cloudTotals.machines,Machines,Máquinas
+cloudTotals.published,as published,como publicado
+cloudTotals.vram,Total VRAM,VRAM total
+cloudTotals.models,Models,Modelos
+cloudTotals.modelsNote,served right now,servidos agora
+cloudTotals.joinable,Open to join,Abertas para entrar
+cloudTotals.filterOn,filter on - press to clear,filtro ligado - pressione para limpar
+cloudTotals.filterOff,press to show only these,pressione para mostrar só estas
+cloudTotals.nearest,Nearest,Mais próxima
+cloudTotals.measureHint,measure latency to see,meça a latência para ver
