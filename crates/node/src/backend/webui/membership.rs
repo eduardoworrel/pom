@@ -708,9 +708,13 @@ pub(crate) fn spawn_revocation_keeper(state: GatewayState) {
     });
 }
 
-/// Whether any of `added` bans this machine.
-pub(crate) fn bans_node(added: &[crate::membership::Revocation], node_id: &str) -> bool {
-    added.iter().any(|entry| entry.sub == node_id)
+/// Whether any of `added` bans this machine since it joined. A revocation
+/// lifts only through a later approval, so one older than the membership
+/// (`joined_at`, Unix seconds) is the ban that approval already undid: on a
+/// fresh join every revocation of that network arrives as "added", and an
+/// old ban of this machine used to end the membership seconds after it began.
+pub(crate) fn bans_node(added: &[crate::membership::Revocation], node_id: &str, joined_at: i64) -> bool {
+    added.iter().any(|entry| entry.sub == node_id && entry.revoked_at > joined_at)
 }
 
 /// The revocation exchange of each remote membership (plan task 3.3): one
@@ -779,7 +783,15 @@ pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
                     }
                 };
                 let added = trust.merge_revocations(entries);
-                if bans_node(&added, &context.node_id) {
+                let joined_at = state
+                    .auth
+                    .read()
+                    .await
+                    .memberships
+                    .get(&id)
+                    .map(|m| m.joined_at)
+                    .unwrap_or(0);
+                if bans_node(&added, &context.node_id, joined_at) {
                     warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %id.short(), "banned by a remote network; leaving that membership");
                     let _ = super::lifecycle::end_membership(&state, &id, false).await;
                 }

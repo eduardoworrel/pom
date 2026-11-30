@@ -630,8 +630,11 @@ mod leave_membership_tests {
                 .unwrap();
         let ban = crate::membership::revoke(&key, &principal, &b_trust.document(), "me", 100).unwrap();
         let added = b_trust.merge_revocations(vec![ban.clone()]);
-        assert!(bans_node(&added, "me"));
-        assert!(!bans_node(&added, "someone-else"));
+        // Revoked at 100: a ban for a membership joined before it...
+        assert!(bans_node(&added, "me", 50));
+        assert!(!bans_node(&added, "someone-else", 50));
+        // ...and the old ban an approval undid for one joined after it.
+        assert!(!bans_node(&added, "me", 150));
         // B's admin signs nothing the own network accepts.
         assert!(state.admin_trust.merge_revocations(vec![ban]).is_empty());
 
