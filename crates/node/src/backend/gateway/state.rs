@@ -473,6 +473,8 @@ pub struct GatewayState {
     /// Manager of the independent plugins (license, process host per
     /// plugin, own update). See `crate::plugins`.
     pub(crate) plugins: Arc<crate::plugins::PluginManager>,
+    /// The MCP sessions open at `/mcp` and their open plugins. See `crate::mcp`.
+    pub(crate) mcp: Arc<crate::mcp::McpSessions>,
     /// Detection/installation of the release of the `pom` binary itself. A product
     /// boundary separate from the plugins on purpose - see `crate::pom_core_update`.
     pub(crate) pom_core_update: Arc<crate::pom_core_update::PomCoreUpdater>,
@@ -774,7 +776,7 @@ impl GatewayState {
             .await
     }
 
-    async fn control_call(
+    pub(crate) async fn control_call(
         &self,
         peer: &crate::network::PeerInfo,
         method: reqwest::Method,
@@ -914,6 +916,10 @@ pub(super) fn is_pipeline_or_public_path(path: &str) -> bool {
         || path.starts_with("/api/internal/")
         || path.starts_with("/api/plugin-host/")
         || path.starts_with("/v1/")
+        // `/mcp` judges its own callers (`auth::PluginToolsAuth`): an
+        // operator-minted plugin-tools key from a harness, or the panel
+        // session, which the extractor asks the gate about itself.
+        || path == crate::mcp::MCP_PATH
         || path.starts_with(crate::user_session::AUTH_PREFIX)
 }
 
@@ -1239,9 +1245,9 @@ pub(crate) async fn require_admin_for_surface(
     };
     let internal_node_request = internal_node.is_some();
     let request = Request::from_parts(parts, body);
-    let (profile, validator) = {
+    let (profile, validator, admin_delegated) = {
         let cfg = state.auth.read().await;
-        (cfg.profile, cfg.validator)
+        (cfg.profile, cfg.validator, cfg.admin_delegated)
     };
     let scope = crate::webui::route_scope(&method, &path);
     // A validator re-runs samples from its own copy of the model and serves
@@ -1305,7 +1311,15 @@ pub(crate) async fn require_admin_for_surface(
             issuer => {
                 caller_may_ask(
                     &state,
-                    crate::webui::node_to_node_scope(&method, &path, scope),
+                    crate::webui::node_to_node_scope(
+                        &method,
+                        &path,
+                        scope,
+                        crate::webui::RemoteManagement {
+                            profile,
+                            admin_delegated,
+                        },
+                    ),
                     issuer,
                 )
                 .await

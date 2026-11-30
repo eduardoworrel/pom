@@ -42,8 +42,9 @@ release, host process). If this file and the code disagree, the code wins.
 | Operation | Request fields | Expected reply | Notes |
 |---|---|---|---|
 | `host.configure` | `gateway{openai_base_url, api_key}`, `workspace_root`, `host_api{base_url, token}`, `preferences{features, storage_directory}` | `{"status":"ok"}` | On every host start and whenever any part changes. Errors are ignored. |
-| `host.event` | `event` (envelope, section 6) | `{"status":"ok"}` | `preferences.changed` to the plugin itself; `deployment.started`, `model.serving`, `model.stopped` to every running plugin. |
-| `host.services` | - | `{"services":[{id, kind, name, status, version?, detail?, architectures?, settings?, stages?, pom_settings?}]}` | Polled at most every 5 s; at most 8 entries; published in `GET /api/ui/node.plugin_services` and drawn next to the machine. `status`: `ready`, `starting`, `installing`, `waiting`, `error`. |
+| `host.event` | `event` (envelope, section 6) | `{"status":"ok"}` | `preferences.changed` to the plugin itself; `deployment.started`, `model.serving`, `model.stopped`, `plugin.installed`, `plugin.updated`, `plugin.removed` to every running plugin. |
+| `host.services` | - | `{"services":[{id, kind, name, status, version?, detail?, architectures?, settings?, stages?, pom_settings?, logs?}]}` | Polled at most every 5 s; at most 8 entries; published in `GET /api/ui/node.plugin_services` and drawn next to the machine. `status`: `ready`, `starting`, `installing`, `waiting`, `error`. Kind `acp_agent` adds `acp{path, protocol_version}` for the Chat (`plugins-ui.md`). `logs: true` (any kind) gives the service a tab on the Logs screen, read through `rpc.logs`. |
+| `rpc.logs` | `{params:{service, lines}, profile, node_id}` | `{"lines": [string]}` | The service's own log, oldest first, at most `lines`. Asked by the node for the Logs screen (`GET /api/ui/logs/read`), with `profile: "admin"` when another machine's admin reads it. An `inference` service without it is read from `rpc.status`'s `log`. |
 | `ui.manifest` | - | the `pom-plugin-ui/v1` manifest | Saved in `pom.db`, so an `on_demand` menu survives a stopped process. |
 | `ui.asset` | `path` | `{"content_type", "base64"}` | Only paths listed in `assets`. Closed content-type list. |
 | `ui.upstream` | - | `{"status":"ready","port","token"}` or `{"status":"starting"}` / `{"status":"error","error"}` | Mounts the plugin's loopback HTTP server at `/api/ui/plugins/<code>/proxy/*`. Token is 16-512 ASCII bytes. |
@@ -69,6 +70,50 @@ Two files, never merged:
  "storage_directory": {"label": "Data directory", "default": null}}
 ```
 
+Optional `sandbox` (`enterprise_protocol::sandbox`): `{"network":
+"loopback"|"internet", "listen": "loopback"|"network", "gpu": bool,
+"read_paths": ["/abs", "~/rel"]}`. Absent = legacy plugin, run without a
+sandbox as before; present = the plugin declares what it needs and the
+Plugins card shows it. Declare `internet` when the plugin downloads anything
+or runs an engine whose processes talk over TCP (vLLM with several GPUs),
+`listen: "network"` only for a server other machines reach (Qdrant), `gpu` for
+any GPU work. Nodes released before this field refuse a manifest that has it.
+A sandboxed plugin on Linux and macOS writes only in its home
+(`dirname(POM_PLUGIN_DB)/<code>/`), the workspace and the model folders; its
+`HOME` and `TMPDIR` point inside its home (never hard-code `/tmp` or `~`), its
+`POM_PLUGIN_DB` becomes a symlink into its home, and it cannot see the node's
+files or touch other processes. Anything it runs that lives outside those
+folders and its install folder (an engine runtime in another directory) goes
+in `read_paths`.
+
+Optional `tools` (`enterprise_protocol::tools`): `{"summary": "<=200
+chars, one line", "list": [{"name": "send_message", "description": "...",
+"input_schema": {"type": "object", "properties": {...}}, "destructive":
+false}]}`. At most 16 tools; names `^[a-z][a-z0-9_]{0,47}$`, unique;
+`input_schema` must be a JSON object. The node exposes `<code>.<name>` over
+`/mcp`. Absent = no tools. A POM released before this section refuses the
+manifest: POM ships first. The dev rebuild reads it from the source's
+manifest. Not in the template manifest on purpose: add it only when the
+plugin has tools.
+
+**`rpc.tools.call`** (an `rpc.<op>` like any other): params `{name,
+arguments, profile, caller_plugin?}`, reply `{"content": [{"type": "text",
+"text": "..."}], "is_error": false}` (MCP content blocks; `is_error` optional;
+any other reply becomes one text block). **The call has 10 s** and the host
+serves one IPC request at a time, so a tool that may take longer starts the
+work in the background, returns a handle, and a second tool (`read_x`)
+polls it. Result at most 1 MiB. Mark a tool `destructive` when it changes or
+deletes something: the Chat asks first.
+
+**Pass `TMPDIR` to every child process.** `/tmp` is out of reach in the
+sandbox, so a child started with a cleared environment (`env_clear()`, a fixed
+list of kept variables in a Node launcher) falls back to `/tmp` and fails the
+first time it writes a temporary file: Triton's `gcc` under vLLM, pi's `jiti`
+cache in a terminal. Keep `TMPDIR` beside `PATH` and `HOME` in every such list
+(`.envs(std::env::var_os("TMPDIR").map(|dir| ("TMPDIR", dir)))`); the fixes in
+`pom-plugin-vllm`, `pom-plugin-goose`, `pom-plugin-harness`,
+`pom-plugin-code-server` and `pom-plugin-avalon` are the examples.
+
 Preference values live in `pom.db` per plugin, reach the plugin only through
 `host.configure` / `preferences.changed`, and never go to the license server.
 The Plugins card shows a gear while the plugin is active and has a schema.
@@ -79,7 +124,9 @@ The Plugins card shows a gear while the plugin is active and has a schema.
 |---|---|
 | `schema`, `plugin_code` | `pom-plugin-ui/v1`; code matches the installed plugin, `^[a-z][a-z0-9_]{1,63}$` |
 | `lifecycle` | `resident` (default) or `on_demand` (process only while open; menu X badge; `/open`, `/close` routes) |
-| `icon_image` | `.png` asset for the menu; `menu[].icon` is the fallback |
+| `icon_image` | `.png` asset for the menu (replaces every entry's icon); `menu[].icon` is the fallback |
+| `app_icon` | `.png` asset for the app on Services and Plugins, apart from the menu; falls back to `icon_image` |
+| `display_name` | product name per language, `en` required, at most 60 bytes; Services and notices call the plugin by it instead of its first menu label |
 | `description` | per language, `en` required, at most 2000 bytes each |
 | `screenshots` | up to 8, repository-relative (served from `raw.githubusercontent.com/<owner>/<repo>/HEAD/`) or `https://`; **not** assets |
 | `menu[]` | `id` (unique, children included), `label{en,...}`, `icon`, `to`, optional `children[]`, `roles`/`profiles` (validated, not enforced) |
@@ -101,14 +148,16 @@ Valid menu icons (`apps/frontend/src/components/nav.ts`, `PLUGIN_ICONS`):
 `folder-tree`, `send`, `messages-square`, `cpu`, `activity`, `search`. Anything else
 falls back to `blocks`.
 
-## 4. Browser SDK (`globalThis.__POM_HOST__`, `PLUGIN_HOST_VERSION = 8`)
+## 4. Browser SDK (`globalThis.__POM_HOST__`, `PLUGIN_HOST_VERSION = 9`)
 
 `React`, `ReactDOM`, `jsxRuntime`, `reactQuery`, `ui` (the design kit:
 `Panel`, `PanelHeader`, `PageHeader`, `FullBleedHeader`, `FullBleedToolbar`,
 `Button`, `Input`, `Select`, `Field`, `Badge`, `Tabs` (v5), `Dot`, `Progress`,
 `Meter`, `Empty`, `Skeleton`, `ErrorState`, `Mono`, `ScrollX`, `Footnote`,
 `KeyValue`, `InfoTip`, `IconTip`, `AlertTooltip`), `format`,
-`components{Modal, TelemetryLine, ExecutionTelemetry, Markdown}`,
+`components{Modal, TelemetryLine, ExecutionTelemetry, Markdown, Terminal}` (`Terminal` v9: the
+panel's log terminal, `lines` as strings or `{source?, time?, level?, text}`; use it for any
+engine or service output instead of drawing a terminal),
 `hooks{useI18n, useTheme, useCluster}`, `api.get`, `api.post` (v8), `storageKey`,
 `context()` (v2), `events{subscribe, last}` (v2), `protocol` (v2),
 `plugin(code)` -> `{events, notifications{notify, confirm}, rpc, loader}` (v2,
@@ -146,14 +195,28 @@ Rules the existing plugins follow:
 ## 5. Calling back into the node (`host_api`)
 
 From `host.configure.host_api`; send `x-pom-plugin-host-token: <token>` to
-loopback only. The token names the plugin, new at every node start.
+loopback only. The token names the plugin, new at every node start. On Unix,
+`host_api.socket_path` (when present) serves the same routes over a Unix
+socket (`http://localhost/api/plugin-host/...`); prefer it when present, it is
+the only way to the node from a sandbox with its own network namespace.
 
 | Route | Answer |
 |---|---|
 | `GET /api/plugin-host/node` | `{node_id, hostname, public_key, did_key, role, principal_node_id}` |
 | `GET /api/plugin-host/peers` | `{peers: [{node_id, hostname, principal, visitor}]}` |
+| `GET /api/plugin-host/plugins` | `{plugins: [{code, version, lifecycle, running}]}`: plugins installed on this machine (caller included) |
 | `POST /api/plugin-host/peer` | `{node_id, op, params}` -> `{reply}` from `peer.<op>` of the same plugin on that machine (`caller.local: true` for this node) |
+| `POST /api/plugin-host/message` | `{target, type, payload<=64KiB}` -> `{id}`; the target gets `plugin.message {id, from, type, payload}` natively and on its screens; 404 `not_installed`, 409 `not_running` |
+| `POST /api/plugin-host/notify` | `{title, body?, level?}` -> `{id}`: a notice in the bell and a toast, from the plugin's process |
+| `POST /api/plugin-host/event` | `{type, payload<=64KiB, notify?}` -> `202`, or `{notice_id}` with `notify`: MCP sessions that opened the plugin hear `notifications/message {plugin, type, payload}`. `notify` is `{title, body?, level?, actions?: [{id, label}] (1-3), expires_in_s?}`; with `actions` it is a confirmation shown in the bell |
+| `POST /api/plugin-host/tools/call` | `{name, arguments}` (`<code>.<tool>`, another plugin's, never your own: 409) -> `{content, is_error}`; 404 unknown, 409 `not_running`, 504 timeout |
 | `POST /api/plugin-host/sign` | `{statement}` -> `{signature, public_key, did_key}`; only known identity statements naming this node's `did:key` |
+
+A confirmation is answered by the operator in the bell, never by a plugin
+screen; the plugin receives the native event `notification.answer
+{notice_id, action, by: "operator"}`, or `action: "expired"` with `by: null`
+when time ran out or the node restarted (delivered when the host next starts).
+Apply your own timeout too and never wait forever.
 
 Reference client: `pom-plugin-ghostly/src/node_api.rs`.
 
@@ -174,7 +237,9 @@ Envelope: `{protocol, id, type, target ("*" or code), source: "pom", at, payload
 | `notification.response` | `{request_id, kind, action, error?}` |
 | `deployment.started` | `{kind, deploy_id, job_id, model, nodes, deployment_name?, reused?, version?}` |
 | `model.serving` / `model.stopped` | `{model, deploy_ids, node_ids}` / `{model}` |
+| `plugin.installed` / `plugin.updated` / `plugin.removed` | `{code, version}` / `{code, version}` / `{code}` |
 | `loader.retry` | `{}` ("Try again" on this plugin's loader error) |
+| `plugin.message` | `{id, from, type, payload}` (from another plugin of this machine, to this one only) |
 
 Browser channels: SDK `plugin(code).events.subscribe(type|"*", h, {replay})`,
 DOM `pom:plugin-event` on `window`, `postMessage` to
@@ -215,7 +280,8 @@ and the `loader.*` commands (section 4) through the SDK or `pom:plugin-request`.
 | `pom-plugin-base` | minimal ABI, every UI feature, events and notifications, workspace listing, loopback upstream |
 | `pom-plugin-jev` | gateway use through a loopback upstream that hides the key, `on_demand` |
 | `pom-plugin-hugging-face` | screen-only plugin over node routes: `api.get`/`api.post` (v8) to `/api/ui/model-provider/*`, tabs, the first run guide's `data-guide` marks |
-| `pom-plugin-qdrant` | supervised third-party binary (verified download), `host.services` kind `rag`, `peer.search`/`peer.connection`/`peer.collections`, admin-gated `rpc.*`, upstream that rewrites a dashboard |
+| `pom-plugin-qdrant` | supervised third-party binary (verified download), `host.services` kind `rag` with `logs: true` and `rpc.logs`, `peer.search`/`peer.connection`/`peer.collections`, admin-gated `rpc.*`, upstream that rewrites a dashboard |
+| `pom-plugin-vllm` / `pom-plugin-strata` | an engine's log: `rpc.logs` for the Logs screen, drawn on the screen with `hostTerminal()` (POM `components.Terminal`, host 9) and a plain fallback |
 | `pom-plugin-logs` | licensed plugin, `ingest`, SQLite in `POM_PLUGIN_DB`, profile/node scoped `rpc.*`, `peer.quota.*`, `chat.telemetry` slot |
 | `pom-plugin-ghostly` | `host_api` client (`node`, `peers`, `peer`, `sign`), `peer.group_link`, `peer.whoami` |
 | `pom-plugin-code-server`, `pom-plugin-harness`, `pom-plugin-deepseek-harness` | `on_demand` web apps behind `ui.upstream` with WebSockets, pinned runtime archives, `development.rebuild` with runtime steps, `rpc.runtime.*` |

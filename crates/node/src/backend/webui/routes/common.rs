@@ -33,6 +33,10 @@ pub(super) fn routes() -> Router<GatewayState> {
             get(crate::plugins::list_plugin_events),
         )
         .route(
+            "/api/ui/notifications/:id/answer",
+            post(crate::plugins::answer_plugin_notice),
+        )
+        .route(
             "/api/ui/plugins/:code/assets/*path",
             get(crate::plugin_ui::plugin_asset),
         )
@@ -49,6 +53,11 @@ pub(super) fn routes() -> Router<GatewayState> {
             post(crate::plugin_ui::plugin_close),
         )
         .route(
+            "/api/ui/plugins/:code/lifecycle",
+            post(crate::plugin_ui::plugin_lifecycle_set),
+        )
+        .route("/api/ui/chat/agents", get(crate::plugin_ui::chat_agents))
+        .route(
             "/api/internal/plugins/services",
             get(crate::rag::list_services),
         )
@@ -56,55 +65,7 @@ pub(super) fn routes() -> Router<GatewayState> {
             "/api/internal/plugins/:code/peer/:op",
             post(crate::plugin_services::plugin_peer_call),
         )
-        .route("/api/plugin-host/node", get(crate::plugin_host_api::node))
-        .route("/api/plugin-host/peers", get(crate::plugin_host_api::peers))
-        .route(
-            "/api/plugin-host/peer",
-            post(crate::plugin_host_api::peer_call),
-        )
-        .route("/api/plugin-host/sign", post(crate::plugin_host_api::sign))
-        .route(
-            "/api/plugin-host/catalog/images",
-            get(crate::plugin_host_api::catalog_images),
-        )
-        .route(
-            "/api/plugin-host/catalog/refresh",
-            post(crate::plugin_host_api::catalog_refresh),
-        )
-        .route(
-            "/api/plugin-host/components",
-            get(crate::plugin_host_api::components),
-        )
-        .route(
-            "/api/plugin-host/image-deployments",
-            get(crate::plugin_host_api::image_deployments),
-        )
-        .route(
-            "/api/plugin-host/image-files",
-            get(crate::plugin_host_api::image_files),
-        )
-        .route(
-            "/api/plugin-host/image-deploy",
-            post(crate::plugin_host_api::image_deploy),
-        )
-        .route(
-            "/api/plugin-host/image-undeploy",
-            post(crate::plugin_host_api::image_undeploy),
-        )
-        .route(
-            "/api/plugin-host/image-job/begin",
-            post(crate::plugin_host_api::image_job_begin),
-        )
-        .route(
-            "/api/plugin-host/image-job/complete",
-            post(crate::plugin_host_api::image_job_complete),
-        )
-        .route(
-            "/api/plugin-host/component/:deploy_id/:component/:op",
-            post(crate::plugin_host_api::component_call).layer(
-                axum::extract::DefaultBodyLimit::max(crate::components::MAX_COMPONENT_BODY),
-            ),
-        )
+        .merge(crate::plugin_host_api::routes())
         .route(
             "/api/internal/gpu/yield",
             post(crate::gpu_arbiter::yield_route),

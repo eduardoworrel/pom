@@ -8,6 +8,7 @@
     "dark": "assets/brand/pom-logo-dark.png"
   },
   "mark": "assets/brand/pom-mark.png",
+  "menubar": "assets/brand/macos/pom-status-template@3x.png",
   "icon": "assets/brand/pom-icon-512.png",
   "favicon": "assets/brand/favicon.ico",
   "icons": {

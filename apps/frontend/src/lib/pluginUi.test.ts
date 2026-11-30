@@ -64,6 +64,16 @@ const otherPlugin: ActivePluginUi = {
 describe("plugin UI registry", () => {
   afterEach(() => setPluginUi([]));
 
+  it("names a plugin by the product name its manifest gives, else by its menu", () => {
+    setPluginUi([plugin]);
+    const before = pluginDisplayName("acme", "en");
+    setPluginUi([{ ...plugin, manifest: { ...plugin.manifest, display_name: { en: "Business Pack", "pt-BR": "Pacote" } } }]);
+    expect(pluginDisplayName("acme", "en")).toBe("Business Pack");
+    expect(pluginDisplayName("acme", "pt-BR")).toBe("Pacote");
+    expect(pluginDisplayName("acme", "fr")).toBe("Business Pack");
+    expect(before).not.toBe("Business Pack");
+  });
+
   it("is empty without plugins: no route, no profile rule", () => {
     expect(resolvePluginRoute("/logs")).toBeNull();
     expect(pluginRouteProfiles("/logs")).toBeNull();
@@ -295,9 +305,10 @@ describe("plugin UI registry", () => {
     expect(admin[logsIndex]).toMatchObject({ labelKey: "plugin:acme:logs", pluginCode: "acme" });
     // The plugin already holds the Logs entry, so its new entry follows it.
     expect(admin[logsIndex + 1]).toMatchObject({ labelKey: "plugin:acme:extra", to: "/acme/extra" });
-    // Without a plugin again, POM's fallback comes back, as one entry for the one purchase.
+    // Without a plugin again, Logs is the POM's and Statistics advertises the purchase.
     setPluginUi([]);
-    expect(navForProfile("admin").find((s) => s.labelKey === "nav.businessPack")).toMatchObject({ to: "/logs" });
+    expect(navForProfile("admin").find((s) => s.labelKey === "nav.logs")).toMatchObject({ to: "/logs" });
+    expect(navForProfile("admin").find((s) => s.labelKey === "nav.businessPack")).toMatchObject({ to: "/statistics" });
   });
 
   it("replaces both native Enterprise menu destinations when claimed by plugin manifests", () => {
@@ -354,8 +365,8 @@ describe("plugin UI registry", () => {
       ["plugin:base:plugin", "/base/plugin-de-base"],
       ["plugin:base:example", "/base/example"],
     ]);
-    // No plugin serves the logs here, so that section is the one Business Pack entry.
-    expect(navigation.find((section) => section.labelKey === "nav.businessPack")).toMatchObject({ to: "/logs" });
+    // No plugin serves Statistics here, so it is the Business Pack entry.
+    expect(navigation.find((section) => section.labelKey === "nav.businessPack")).toMatchObject({ to: "/statistics" });
     expect(JSON.stringify(navigation.find((section) => section.labelKey === "nav.businessPack"))).not.toContain("plugin:base:example");
   });
 

@@ -4,6 +4,8 @@ import {
   Globe2,
   Info,
   Menu,
+  Server,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -16,20 +18,27 @@ import { ConnectionBadge } from "./ConnectionStatus";
 import { NatBadge } from "./NatBadge";
 import { Notifications } from "./Notifications";
 import { UsageButton } from "./UsageButton";
+import { useWindows } from "./pieces/windows";
+import { SystemAppIcon, useSettingsApp } from "./pieces/systemApps";
+import { NotificationCenter } from "./pieces/NotificationCenter";
 import { DemoClock } from "./DemoMode";
 import { SidebarContent } from "./Sidebar";
 import { Badge, Dot, Skeleton } from "./ui";
+import { PomMenu } from "./pieces/PomMenu";
+import { DesktopModeButton } from "./pieces/DesktopModeButton";
 import { OpenNativeChatWindowButton, QuitNativeAppButton } from "./OpenNativeChatWindowButton";
 export { TlsChip } from "./TlsIndicator";
 
 /** What this node is and whether the pipeline is closed: a line of badges. */
 function NodeChipItems() {
+  const windows = useWindows();
+  const settingsApp = useSettingsApp();
   const { t } = useI18n();
   const node = useNode();
   const cluster = useCluster();
   const { profile } = useProfile();
 
-  if (node.isLoading) return <Skeleton className="h-8 w-56" />;
+  if (node.isLoading) return <Skeleton className="h-5 w-56" />;
   if (node.isError)
     return (
       <Badge tone="rose">
@@ -56,6 +65,12 @@ function NodeChipItems() {
       {n.network_name && (
         <Link
           to="/config/network"
+          onClick={(event) => {
+            // Settings opens on Network information, in a window outside full screen mode.
+            if (!windows || windows.mode === "full" || !settingsApp) return;
+            event.preventDefault();
+            windows.open({ key: `system:${settingsApp.key}`, title: t(settingsApp.labelKey), path: "/config/network", icon: <SystemAppIcon app={settingsApp} /> });
+          }}
           data-testid="topbar-network"
           title={t("topbar.network", { name: n.network_name })}
           aria-label={t("topbar.network", { name: n.network_name })}
@@ -76,7 +91,7 @@ function NodeChipItems() {
         </Badge>
       )}
       <NatBadge />
-      {/* The machine count and the layer coverage are the network's operator
+      {/* The machine count is the network's operator
           summary. A visitor is not shown a network: admin-hub routing keeps it
           on the admin entry nodes and itself, so this count says something the
           visitor neither sees nor acts on - "1 node" reads as a network of one.
@@ -84,11 +99,6 @@ function NodeChipItems() {
       {profile !== "visitor" && !alone && c && c.peers.length > 0 && (
         <Badge tone={complete ? "aqua" : "amber"}>
           {t("topbar.nodeCount", { count: c.peers.length })}
-          {c.total_layers > 0 && (
-            <span className="font-mono">
-              · {t("topbar.layers", { covered: c.covered_layers, total: c.total_layers })}
-            </span>
-          )}
         </Badge>
       )}
     </>
@@ -137,13 +147,11 @@ function NodeChipButton() {
         aria-label={t("topbar.details")}
         aria-expanded={open}
         className={clsx(
-          "flex h-9 w-9 items-center justify-center rounded-lg border transition-colors duration-150",
-          open
-            ? "border-iris/40 bg-iris/12 text-iris"
-            : "border-line bg-raised text-muted hover:border-line-strong hover:text-fg",
+          "flex h-6 w-7 items-center justify-center rounded-md transition-colors duration-150",
+          open ? "bg-fg/15 text-fg" : "text-fg/85 hover:bg-fg/10 hover:text-fg",
         )}
       >
-        <Info className="h-4 w-4" />
+        <Info className="h-[15px] w-[15px]" />
       </button>
       <AnimatePresence>
         {open && (
@@ -153,7 +161,7 @@ function NodeChipButton() {
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             data-testid="topbar-details-popover"
-            className="absolute left-0 top-11 z-50 w-[min(18rem,calc(100vw-2rem))] origin-top-left overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
+            className="absolute left-0 top-8 z-50 w-[min(18rem,calc(100vw-2rem))] origin-top-left overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
           >
             <div className="border-b border-line px-4 py-3 font-display text-sm font-semibold text-fg">{t("topbar.details")}</div>
             <div className="flex flex-col items-start gap-2 px-4 py-3 [&>*]:max-w-full">
@@ -168,22 +176,33 @@ function NodeChipButton() {
 }
 
 /** The persisted profile, for an admin or a worker; a visitor's needs no label. */
+/** This machine's role as a glyph; its name shows on hover, like a menu bar icon's tooltip. */
+const PROFILE_ICONS = { admin: ShieldCheck, worker: Server } as const;
+
 function ProfileBadge() {
   const { profile } = useProfile();
   const { t } = useI18n();
   if (profile === "visitor") return null;
+  const Icon = PROFILE_ICONS[profile as keyof typeof PROFILE_ICONS] ?? ShieldCheck;
+  const label = t(`profile.${profile}`);
 
   return (
-    <Badge
+    <span
       data-testid="node-profile"
-      tone="iris"
-      className="max-w-[9rem] truncate"
+      tabIndex={0}
+      aria-label={label}
+      className="group relative flex h-6 w-7 items-center justify-center rounded-md text-fg/85 outline-none hover:bg-fg/10 hover:text-fg focus-visible:bg-fg/10"
     >
-      {t(`profile.${profile}`)}
-    </Badge>
+      <Icon className="h-[15px] w-[15px]" aria-hidden="true" />
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute right-0 top-full z-50 mt-1.5 whitespace-nowrap rounded-md border border-white/10 bg-black/75 px-2 py-0.5 text-xs font-medium text-white opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+      >
+        {label}
+      </span>
+    </span>
   );
 }
-
 
 export function Topbar() {
   const { t } = useI18n();
@@ -191,28 +210,53 @@ export function Topbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface/85 px-4 backdrop-blur-md sm:px-6">
+      {/* Like the macOS menu bar: a thin translucent strip over the top of the
+          content column (absolute; the content scrolls under it), its badges
+          drawn as plain text and its buttons as bare glyphs. */}
+      <header
+        data-menubar
+        className={clsx(
+          "absolute inset-x-0 top-0 z-40 flex h-8 shrink-0 items-center gap-2 border-b border-fg/5 bg-surface/40 px-3 text-[0.8rem] shadow-[0_1px_12px_rgb(0_0_0/0.12)] backdrop-blur-2xl backdrop-saturate-150 sm:px-4",
+          "[&_[data-badge]]:gap-1 [&_[data-badge]]:rounded [&_[data-badge]]:border-transparent [&_[data-badge]]:bg-transparent [&_[data-badge]]:px-1.5 [&_[data-badge]]:py-0 [&_[data-badge]]:text-[0.78rem] [&_[data-badge]]:!text-fg/90",
+        )}
+      >
         <button
           onClick={() => setDrawer(true)}
           aria-label={t("topbar.openMenu")}
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-raised text-muted transition-colors hover:text-fg lg:hidden"
+          className="flex h-6 w-7 items-center justify-center rounded-md text-fg/85 transition-colors hover:bg-fg/10 hover:text-fg lg:hidden"
         >
-          <Menu className="h-4 w-4" />
+          <Menu className="h-[15px] w-[15px]" />
         </button>
 
+        {/* The POM menu, like the Apple menu: a desktop's way to Pieces, Plugins,
+            Settings, Documentation and About now that it has no Sidebar. */}
+        <span className="hidden lg:contents">
+          <PomMenu />
+        </span>
         <NodeChipButton />
         <div className="min-w-0 flex-1 overflow-hidden">
           <NodeChip />
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-0.5">
           <OpenNativeChatWindowButton />
           <span className="hidden md:contents">
             <ProfileBadge />
           </span>
           <DemoClock />
-          <UsageButton />
-          <Notifications />
+          {/* On a phone they stay at the foot of the Sidebar's drawer. */}
+          <span className="hidden lg:contents">
+            <DesktopModeButton />
+          </span>
+          {/* A phone keeps the usage popover and the bell; a desktop has the
+              Notification Center, opened by the date and time. */}
+          <span className="contents lg:hidden">
+            <UsageButton />
+            <Notifications />
+          </span>
+          <span className="hidden lg:contents">
+            <NotificationCenter />
+          </span>
           <QuitNativeAppButton />
         </div>
       </header>

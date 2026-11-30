@@ -25,7 +25,7 @@ Chat traffic yields to inference: a message never slows a question being answere
 :::
 
 :::note Unread messages
-The menu entry counts the messages you have not read; opening the screen marks them as read.
+Network Chat is a tab of the Networks screen. The Networks menu entry, its dock icon and the tab count the messages you have not read (the lobby included, for an admin); opening the tab marks them as read.
 :::
 
 :::deep docs/subsystems/p2p-network.md

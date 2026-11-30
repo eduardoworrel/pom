@@ -17,6 +17,13 @@ export const POM_LICENSE = {
 
 export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   {
+    "name": "@agentclientprotocol/sdk",
+    "version": "1.5.0",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/agentclientprotocol/typescript-sdk",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "@babel/runtime",
     "version": "7.29.7",
     "license": "MIT",
@@ -63,6 +70,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "2.1.11",
     "license": "MIT",
     "repository": "https://github.com/formatjs/formatjs",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "@hono/node-server",
+    "version": "2.1.11",
+    "license": "MIT",
+    "repository": "https://github.com/honojs/node-server",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "@modelcontextprotocol/sdk",
+    "version": "1.32.2",
+    "license": "MIT",
+    "repository": "https://github.com/modelcontextprotocol/typescript-sdk",
     "ecosystem": "frontend"
   },
   {
@@ -132,7 +153,7 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "name": "@napi-rs/canvas-linux-x64-musl",
     "version": "1.1.0",
     "license": "MIT",
-    "repository": "https://www.npmjs.com/package/@napi-rs/canvas-linux-x64-musl",
+    "repository": "https://github.com/Brooooooklyn/canvas",
     "ecosystem": "frontend"
   },
   {
@@ -353,6 +374,27 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "accepts",
+    "version": "2.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/accepts",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "ajv",
+    "version": "8.20.0",
+    "license": "MIT",
+    "repository": "https://github.com/ajv-validator/ajv",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "ajv-formats",
+    "version": "3.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/ajv-validator/ajv-formats",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "bail",
     "version": "2.0.2",
     "license": "MIT",
@@ -374,10 +416,38 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "body-parser",
+    "version": "2.4.0",
+    "license": "MIT",
+    "repository": "https://github.com/expressjs/body-parser",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "boolbase",
     "version": "1.0.0",
     "license": "ISC",
     "repository": "https://github.com/fb55/boolbase",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "bytes",
+    "version": "3.1.2",
+    "license": "MIT",
+    "repository": "https://github.com/visionmedia/bytes.js",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "call-bind-apply-helpers",
+    "version": "1.0.2",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/call-bind-apply-helpers",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "call-bound",
+    "version": "1.0.4",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/call-bound",
     "ecosystem": "frontend"
   },
   {
@@ -427,6 +497,55 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "2.0.3",
     "license": "MIT",
     "repository": "https://github.com/wooorm/comma-separated-tokens",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "content-disposition",
+    "version": "2.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/content-disposition",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "content-type",
+    "version": "2.1.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/content-type",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "content-type",
+    "version": "1.0.5",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/content-type",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "cookie",
+    "version": "0.7.2",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/cookie",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "cookie-signature",
+    "version": "1.2.2",
+    "license": "MIT",
+    "repository": "https://github.com/visionmedia/node-cookie-signature",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "cors",
+    "version": "2.8.6",
+    "license": "MIT",
+    "repository": "https://github.com/expressjs/cors",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "cross-spawn",
+    "version": "7.1.2",
+    "license": "MIT",
+    "repository": "https://github.com/moxystudio/node-cross-spawn",
     "ecosystem": "frontend"
   },
   {
@@ -542,6 +661,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "depd",
+    "version": "2.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/dougwilson/nodejs-depd",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "dequal",
     "version": "2.0.3",
     "license": "MIT",
@@ -570,10 +696,59 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "dunder-proto",
+    "version": "1.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/es-shims/dunder-proto",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "ee-first",
+    "version": "1.1.1",
+    "license": "MIT",
+    "repository": "https://github.com/jonathanong/ee-first",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "encodeurl",
+    "version": "2.0.3",
+    "license": "MIT",
+    "repository": "https://github.com/pillarjs/encodeurl",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "entities",
     "version": "6.0.1",
     "license": "BSD-2-Clause",
     "repository": "https://github.com/fb55/entities",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "es-define-property",
+    "version": "1.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/es-define-property",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "es-errors",
+    "version": "1.3.0",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/es-errors",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "es-object-atoms",
+    "version": "1.1.2",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/es-object-atoms",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "escape-html",
+    "version": "1.0.3",
+    "license": "MIT",
+    "repository": "https://github.com/component/escape-html",
     "ecosystem": "frontend"
   },
   {
@@ -591,10 +766,45 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "etag",
+    "version": "1.8.1",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/etag",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "eventemitter3",
     "version": "4.0.7",
     "license": "MIT",
     "repository": "https://github.com/primus/eventemitter3",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "eventsource",
+    "version": "3.0.7",
+    "license": "MIT",
+    "repository": "https://git@github.com/EventSource/eventsource",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "eventsource-parser",
+    "version": "3.1.1",
+    "license": "MIT",
+    "repository": "https://github.com/ssh://git@github.com/rexxars/eventsource-parser",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "express",
+    "version": "5.3.0",
+    "license": "MIT",
+    "repository": "https://github.com/expressjs/express",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "express-rate-limit",
+    "version": "8.7.5",
+    "license": "MIT",
+    "repository": "https://github.com/express-rate-limit/express-rate-limit",
     "ecosystem": "frontend"
   },
   {
@@ -605,10 +815,38 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "fast-deep-equal",
+    "version": "3.1.3",
+    "license": "MIT",
+    "repository": "https://github.com/epoberezkin/fast-deep-equal",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "fast-equals",
     "version": "5.4.1",
     "license": "MIT",
     "repository": "https://github.com/planttheidea/fast-equals",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "fast-uri",
+    "version": "3.1.9",
+    "license": "BSD-3-Clause",
+    "repository": "https://github.com/fastify/fast-uri",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "finalhandler",
+    "version": "2.1.1",
+    "license": "MIT",
+    "repository": "https://github.com/pillarjs/finalhandler",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "forwarded",
+    "version": "0.2.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/forwarded",
     "ecosystem": "frontend"
   },
   {
@@ -619,10 +857,59 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "fresh",
+    "version": "2.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/fresh",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "function-bind",
+    "version": "1.1.2",
+    "license": "MIT",
+    "repository": "https://github.com/Raynos/function-bind",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "get-intrinsic",
+    "version": "1.3.0",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/get-intrinsic",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "get-proto",
+    "version": "1.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/get-proto",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "github-slugger",
     "version": "2.0.0",
     "license": "ISC",
     "repository": "https://github.com/Flet/github-slugger",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "gopd",
+    "version": "1.2.0",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/gopd",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "has-symbols",
+    "version": "1.1.0",
+    "license": "MIT",
+    "repository": "https://github.com/inspect-js/has-symbols",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "hasown",
+    "version": "2.0.4",
+    "license": "MIT",
+    "repository": "https://github.com/inspect-js/hasOwn",
     "ecosystem": "frontend"
   },
   {
@@ -745,6 +1032,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "hono",
+    "version": "4.13.23",
+    "license": "MIT",
+    "repository": "https://github.com/honojs/hono",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "html-url-attributes",
     "version": "3.0.1",
     "license": "MIT",
@@ -759,10 +1053,31 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "http-errors",
+    "version": "2.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/http-errors",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "iconv-lite",
+    "version": "0.7.3",
+    "license": "MIT",
+    "repository": "https://github.com/pillarjs/iconv-lite",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "idb-keyval",
     "version": "6.3.0",
     "license": "Apache-2.0",
     "repository": "https://github.com/jakearchibald/idb-keyval",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "inherits",
+    "version": "2.0.4",
+    "license": "ISC",
+    "repository": "https://github.com/isaacs/inherits",
     "ecosystem": "frontend"
   },
   {
@@ -784,6 +1099,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "11.2.14",
     "license": "BSD-3-Clause",
     "repository": "https://github.com/formatjs/formatjs",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "ip-address",
+    "version": "10.7.7",
+    "license": "MIT",
+    "repository": "https://github.com/beaugunderson/ip-address",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "ipaddr.js",
+    "version": "1.9.1",
+    "license": "MIT",
+    "repository": "https://github.com/whitequark/ipaddr.js",
     "ecosystem": "frontend"
   },
   {
@@ -822,6 +1151,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "is-promise",
+    "version": "4.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/then/is-promise",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "is-url",
     "version": "1.2.4",
     "license": "MIT",
@@ -829,10 +1165,38 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "isexe",
+    "version": "2.0.0",
+    "license": "ISC",
+    "repository": "https://github.com/isaacs/isexe",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "jose",
+    "version": "6.2.18",
+    "license": "MIT",
+    "repository": "https://github.com/panva/jose",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "js-tokens",
     "version": "4.0.0",
     "license": "MIT",
     "repository": "https://github.com/lydell/js-tokens",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "json-schema-traverse",
+    "version": "1.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/epoberezkin/json-schema-traverse",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "json-schema-typed",
+    "version": "8.0.2",
+    "license": "BSD-2-Clause",
+    "repository": "https://github.com/RemyRylan/json-schema-typed",
     "ecosystem": "frontend"
   },
   {
@@ -882,6 +1246,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "3.0.4",
     "license": "MIT",
     "repository": "https://github.com/wooorm/markdown-table",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "math-intrinsics",
+    "version": "1.1.0",
+    "license": "MIT",
+    "repository": "https://github.com/es-shims/math-intrinsics",
     "ecosystem": "frontend"
   },
   {
@@ -987,6 +1358,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "4.0.0",
     "license": "MIT",
     "repository": "https://github.com/syntax-tree/mdast-util-to-string",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "media-typer",
+    "version": "1.1.1",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/media-typer",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "merge-descriptors",
+    "version": "2.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/sindresorhus/merge-descriptors",
     "ecosystem": "frontend"
   },
   {
@@ -1186,6 +1571,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "mime-db",
+    "version": "1.54.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/mime-db",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "mime-types",
+    "version": "3.0.2",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/mime-types",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "motion-dom",
     "version": "11.18.1",
     "license": "MIT",
@@ -1207,6 +1606,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "negotiator",
+    "version": "1.1.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/negotiator",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "node-fetch",
     "version": "2.7.0",
     "license": "MIT",
@@ -1225,6 +1631,27 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "4.1.1",
     "license": "MIT",
     "repository": "https://github.com/sindresorhus/object-assign",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "object-inspect",
+    "version": "1.14.0",
+    "license": "MIT",
+    "repository": "https://github.com/ssh://github.com/inspect-js/object-inspect",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "on-finished",
+    "version": "2.4.2",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/on-finished",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "once",
+    "version": "1.4.0",
+    "license": "ISC",
+    "repository": "https://github.com/isaacs/once",
     "ecosystem": "frontend"
   },
   {
@@ -1256,10 +1683,38 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "parseurl",
+    "version": "1.3.3",
+    "license": "MIT",
+    "repository": "https://github.com/pillarjs/parseurl",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "path-key",
+    "version": "3.1.1",
+    "license": "MIT",
+    "repository": "https://github.com/sindresorhus/path-key",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "path-to-regexp",
+    "version": "8.4.2",
+    "license": "MIT",
+    "repository": "https://github.com/pillarjs/path-to-regexp",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "pdfjs-dist",
     "version": "6.4.299",
     "license": "Apache-2.0",
     "repository": "https://github.com/mozilla/pdf.js",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "pkce-challenge",
+    "version": "5.0.2",
+    "license": "MIT",
+    "repository": "https://github.com/crouchcd/pkce-challenge",
     "ecosystem": "frontend"
   },
   {
@@ -1274,6 +1729,34 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "7.2.0",
     "license": "MIT",
     "repository": "https://github.com/wooorm/property-information",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "proxy-addr",
+    "version": "2.0.8",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/proxy-addr",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "qs",
+    "version": "6.17.1",
+    "license": "BSD-3-Clause",
+    "repository": "https://github.com/ljharb/qs",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "range-parser",
+    "version": "1.3.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/range-parser",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "raw-body",
+    "version": "3.0.2",
+    "license": "MIT",
+    "repository": "https://github.com/stream-utils/raw-body",
     "ecosystem": "frontend"
   },
   {
@@ -1494,6 +1977,27 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "require-from-string",
+    "version": "2.0.2",
+    "license": "MIT",
+    "repository": "https://github.com/floatdrop/require-from-string",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "router",
+    "version": "2.3.0",
+    "license": "MIT",
+    "repository": "https://github.com/pillarjs/router",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "safer-buffer",
+    "version": "2.1.2",
+    "license": "MIT",
+    "repository": "https://github.com/ChALkeR/safer-buffer",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "scheduler",
     "version": "0.23.2",
     "license": "MIT",
@@ -1501,10 +2005,80 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "send",
+    "version": "1.2.1",
+    "license": "MIT",
+    "repository": "https://github.com/pillarjs/send",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "serve-static",
+    "version": "2.2.1",
+    "license": "MIT",
+    "repository": "https://github.com/expressjs/serve-static",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "setprototypeof",
+    "version": "1.2.0",
+    "license": "ISC",
+    "repository": "https://github.com/wesleytodd/setprototypeof",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "shebang-command",
+    "version": "2.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/kevva/shebang-command",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "shebang-regex",
+    "version": "3.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/sindresorhus/shebang-regex",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "side-channel",
+    "version": "1.1.1",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/side-channel",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "side-channel-list",
+    "version": "1.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/side-channel-list",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "side-channel-map",
+    "version": "1.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/side-channel-map",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "side-channel-weakmap",
+    "version": "1.0.2",
+    "license": "MIT",
+    "repository": "https://github.com/ljharb/side-channel-weakmap",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "space-separated-tokens",
     "version": "2.0.2",
     "license": "MIT",
     "repository": "https://github.com/wooorm/space-separated-tokens",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "statuses",
+    "version": "2.0.2",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/statuses",
     "ecosystem": "frontend"
   },
   {
@@ -1550,6 +2124,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "toidentifier",
+    "version": "1.0.1",
+    "license": "MIT",
+    "repository": "https://github.com/component/toidentifier",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "tr46",
     "version": "0.0.3",
     "license": "MIT",
@@ -1575,6 +2156,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "2.8.1",
     "license": "0BSD",
     "repository": "https://github.com/Microsoft/tslib",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "type-is",
+    "version": "2.1.0",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/type-is",
     "ecosystem": "frontend"
   },
   {
@@ -1641,6 +2229,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "unpipe",
+    "version": "1.0.0",
+    "license": "MIT",
+    "repository": "https://github.com/stream-utils/unpipe",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "vary",
+    "version": "1.1.2",
+    "license": "MIT",
+    "repository": "https://github.com/jshttp/vary",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "vfile",
     "version": "6.0.3",
     "license": "MIT",
@@ -1697,10 +2299,38 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "frontend"
   },
   {
+    "name": "which",
+    "version": "2.0.2",
+    "license": "ISC",
+    "repository": "https://github.com/isaacs/node-which",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "wrappy",
+    "version": "1.0.2",
+    "license": "ISC",
+    "repository": "https://github.com/npm/wrappy",
+    "ecosystem": "frontend"
+  },
+  {
     "name": "zlibjs",
     "version": "0.3.1",
     "license": "MIT",
     "repository": "https://github.com/imaya/zlib.js",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "zod",
+    "version": "4.6.7",
+    "license": "MIT",
+    "repository": "https://github.com/colinhacks/zod",
+    "ecosystem": "frontend"
+  },
+  {
+    "name": "zod-to-json-schema",
+    "version": "3.25.2",
+    "license": "ISC",
+    "repository": "https://github.com/StefanTerdell/zod-to-json-schema",
     "ecosystem": "frontend"
   },
   {
@@ -2768,6 +3398,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "enumflags2",
+    "version": "0.7.12",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/meithecatte/enumflags2",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "enumflags2_derive",
+    "version": "0.7.12",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/meithecatte/enumflags2",
+    "ecosystem": "rust"
+  },
+  {
     "name": "equivalent",
     "version": "1.0.2",
     "license": "Apache-2.0 OR MIT",
@@ -3483,21 +4127,21 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "iroh",
-    "version": "1.3.0",
+    "version": "1.4.1",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/n0-computer/iroh",
     "ecosystem": "rust"
   },
   {
     "name": "iroh-base",
-    "version": "1.3.0",
+    "version": "1.4.1",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/n0-computer/iroh",
     "ecosystem": "rust"
   },
   {
     "name": "iroh-dns",
-    "version": "1.3.0",
+    "version": "1.4.1",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/n0-computer/iroh",
     "ecosystem": "rust"
@@ -3532,7 +4176,7 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "iroh-relay",
-    "version": "1.3.0",
+    "version": "1.4.1",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/n0-computer/iroh",
     "ecosystem": "rust"
@@ -3570,6 +4214,27 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "1.0.18",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/dtolnay/itoa",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "jiff",
+    "version": "1.0.3",
+    "license": "Unlicense OR MIT",
+    "repository": "https://github.com/BurntSushi/jiff",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "jiff-core",
+    "version": "1.0.2",
+    "license": "Unlicense OR MIT",
+    "repository": "https://github.com/BurntSushi/jiff",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "jiff-static",
+    "version": "1.0.3",
+    "license": "Unlicense OR MIT",
+    "repository": "https://github.com/BurntSushi/jiff",
     "ecosystem": "rust"
   },
   {
@@ -3636,6 +4301,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "landlock",
+    "version": "0.4.8",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/landlock-lsm/rust-landlock",
+    "ecosystem": "rust"
+  },
+  {
     "name": "lazy_static",
     "version": "1.5.0",
     "license": "MIT OR Apache-2.0",
@@ -3651,7 +4323,7 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "libc",
-    "version": "0.2.183",
+    "version": "0.2.191",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/rust-lang/libc",
     "ecosystem": "rust"
@@ -4008,21 +4680,21 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "noq",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/n0-computer/noq",
     "ecosystem": "rust"
   },
   {
     "name": "noq-proto",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/n0-computer/noq",
     "ecosystem": "rust"
   },
   {
     "name": "noq-udp",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/n0-computer/noq",
     "ecosystem": "rust"
@@ -4357,6 +5029,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "pastey",
+    "version": "0.2.3",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/as1100k/pastey",
+    "ecosystem": "rust"
+  },
+  {
     "name": "pem",
     "version": "3.0.6",
     "license": "MIT",
@@ -4515,6 +5194,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "1.13.1",
     "license": "Apache-2.0 OR MIT",
     "repository": "https://github.com/taiki-e/portable-atomic",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "portable-atomic-util",
+    "version": "0.2.8",
+    "license": "Apache-2.0 OR MIT",
+    "repository": "https://github.com/taiki-e/portable-atomic-util",
     "ecosystem": "rust"
   },
   {
@@ -4680,14 +5366,14 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "rand",
-    "version": "0.9.4",
+    "version": "0.10.3",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/rust-random/rand",
     "ecosystem": "rust"
   },
   {
     "name": "rand",
-    "version": "0.10.3",
+    "version": "0.9.4",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/rust-random/rand",
     "ecosystem": "rust"
@@ -4770,6 +5456,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "ref-cast",
+    "version": "1.0.27",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/dtolnay/ref-cast",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "ref-cast-impl",
+    "version": "1.0.27",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/dtolnay/ref-cast",
+    "ecosystem": "rust"
+  },
+  {
     "name": "regex",
     "version": "1.12.3",
     "license": "MIT OR Apache-2.0",
@@ -4826,6 +5526,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "rmcp",
+    "version": "3.12.0",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/modelcontextprotocol/rust-sdk",
+    "ecosystem": "rust"
+  },
+  {
     "name": "rusqlite",
     "version": "0.32.1",
     "license": "MIT",
@@ -4862,7 +5569,7 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "rustls",
-    "version": "0.23.37",
+    "version": "0.23.46",
     "license": "Apache-2.0 OR ISC OR MIT",
     "repository": "https://github.com/rustls/rustls",
     "ecosystem": "rust"
@@ -4918,7 +5625,7 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "rustls-webpki",
-    "version": "0.103.10",
+    "version": "0.103.17",
     "license": "ISC",
     "repository": "https://github.com/rustls/webpki",
     "ecosystem": "rust"
@@ -4952,6 +5659,20 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "schemars",
+    "version": "1.2.3",
+    "license": "MIT",
+    "repository": "https://github.com/GREsau/schemars",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "schemars_derive",
+    "version": "1.2.3",
+    "license": "MIT",
+    "repository": "https://github.com/GREsau/schemars",
+    "ecosystem": "rust"
+  },
+  {
     "name": "scoped-tls",
     "version": "1.0.1",
     "license": "MIT/Apache-2.0",
@@ -4963,6 +5684,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "version": "1.2.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/bluss/scopeguard",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "seccompiler",
+    "version": "0.4.0",
+    "license": "Apache-2.0 OR BSD-3-Clause",
+    "repository": "https://github.com/rust-vmm/seccompiler",
     "ecosystem": "rust"
   },
   {
@@ -5045,6 +5773,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   {
     "name": "serde_derive",
     "version": "1.0.228",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/serde-rs/serde",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "serde_derive_internals",
+    "version": "0.30.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/serde-rs/serde",
     "ecosystem": "rust"
@@ -5281,6 +6016,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "sse-stream",
+    "version": "0.2.6",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/4t145/sse-stream",
+    "ecosystem": "rust"
+  },
+  {
     "name": "stable_deref_trait",
     "version": "1.2.1",
     "license": "MIT OR Apache-2.0",
@@ -5436,20 +6178,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "thiserror",
-    "version": "1.0.69",
+    "version": "2.0.18",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/dtolnay/thiserror",
     "ecosystem": "rust"
   },
   {
     "name": "thiserror",
-    "version": "2.0.18",
-    "license": "MIT OR Apache-2.0",
-    "repository": "https://github.com/dtolnay/thiserror",
-    "ecosystem": "rust"
-  },
-  {
-    "name": "thiserror-impl",
     "version": "1.0.69",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/dtolnay/thiserror",
@@ -5458,6 +6193,13 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   {
     "name": "thiserror-impl",
     "version": "2.0.18",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/dtolnay/thiserror",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "thiserror-impl",
+    "version": "1.0.69",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/dtolnay/thiserror",
     "ecosystem": "rust"
@@ -5729,10 +6471,24 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
     "ecosystem": "rust"
   },
   {
+    "name": "unicode-general-category",
+    "version": "1.1.0",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/yeslogic/unicode-general-category",
+    "ecosystem": "rust"
+  },
+  {
     "name": "unicode-ident",
     "version": "1.0.24",
     "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
     "repository": "https://github.com/dtolnay/unicode-ident",
+    "ecosystem": "rust"
+  },
+  {
+    "name": "unicode-normalization",
+    "version": "0.1.26",
+    "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "repository": "https://github.com/unicode-rs/unicode-normalization",
     "ecosystem": "rust"
   },
   {
@@ -5905,14 +6661,14 @@ export const THIRD_PARTY_LICENSES: readonly LicenseEntry[] = [
   },
   {
     "name": "wasm-streams",
-    "version": "0.4.2",
+    "version": "0.5.0",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/MattiasBuelens/wasm-streams",
     "ecosystem": "rust"
   },
   {
     "name": "wasm-streams",
-    "version": "0.5.0",
+    "version": "0.4.2",
     "license": "MIT OR Apache-2.0",
     "repository": "https://github.com/MattiasBuelens/wasm-streams",
     "ecosystem": "rust"

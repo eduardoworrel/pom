@@ -19,10 +19,17 @@ const pluginUi = vi.hoisted(() => ({ plugins: [] as unknown[] }));
  * That is why it mounts the real `App`, with the screens swapped for markers:
  * what is under test is the guard, not the content of each screen.
  */
+// No node behind the tests: the Chat's MCP session fails at once instead of dialing.
+vi.mock("./lib/mcpClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./lib/mcpClient")>()),
+  McpClient: { connect: () => Promise.reject(new Error("no /mcp in tests")) },
+}));
+
 vi.mock("./lib/queries", () => ({
   useAdminSurface: () => ({ data: adminSurface.value, isLoading: false, isError: false }),
   useAdminAccess: () => ({ data: { default_password: false } }),
   useNetworkChat: () => ({ data: { notices: [] } }),
+  useNetworkInfo: () => ({ data: { network: { chat_visitors: false } } }),
   usePluginUi: () => ({ data: { plugins: pluginUi.plugins }, isLoading: false, isError: false }),
   // Node complete enough for the top bar and the menu footer to
   // render: a `data: null` brings down the `NodeChip` at `node.data!` and the
@@ -60,6 +67,8 @@ vi.mock("./components/Logo", () => ({
 // marker is written by hand instead of coming from a shared helper.
 vi.mock("./routes/DeployModel", () => ({ DeployModel: () => <div>tela-implantar</div> }));
 vi.mock("./routes/Deployments", () => ({ Deployments: () => <div>tela-implantacoes</div> }));
+vi.mock("./routes/LogsConsole", () => ({ LogsConsole: () => <div>tela-console</div> }));
+vi.mock("./routes/LogSource", () => ({ LogSource: () => <div>tela-log</div> }));
 vi.mock("./components/PluginScreen", () => ({
   PluginScreen: ({ resolved }: { resolved: { code: string; route: { path: string; screen: string } } }) => {
     // Simulates the real screen keeping the component loaded while the parent swaps
@@ -232,10 +241,19 @@ describe("profile guard per route", () => {
     },
   };
 
-  it("shows the advertising fallback when no plugin provides /logs or /statistics", async () => {
+  it("shows the advertising fallback when no plugin provides /statistics, and the POM's logs at /logs", async () => {
     open("/logs", "admin");
-    expect(await screen.findAllByRole("button", { name: "Comprar agora" })).toBeTruthy();
-    expect(screen.queryByText(/^tela-plugin:/)).toBeNull();
+    expect(await screen.findByText("tela-console")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Comprar agora" })).toBeNull();
+    cleanup();
+    // A worker lands on its own engines; a visitor has no Logs screen of its own.
+    open("/logs", "worker");
+    await new Promise((r) => setTimeout(r, 300));
+    console.log("DOM>>", document.body.textContent?.slice(0, 300));
+    expect(await screen.findByText("tela-log")).toBeTruthy();
+    cleanup();
+    open("/logs/console", "worker");
+    expect(screen.queryByText("tela-console")).toBeNull();
     cleanup();
     open("/statistics", "admin");
     expect(await screen.findAllByRole("button", { name: "Comprar agora" })).toBeTruthy();
@@ -301,6 +319,40 @@ describe("profile guard per route", () => {
     expect(await screen.findByText("tela-plugin:analytics:example")).toBeTruthy();
   });
 
+  it("keeps the POM's Logs tabs reachable while the logs plugin claims /logs", async () => {
+    pluginUi.plugins = [{
+      code: "logs",
+      version: "1.0.0",
+      manifest: {
+        schema: "pom-plugin-ui/v1",
+        plugin_code: "logs",
+        menu: [],
+        routes: [{ path: "/logs", screen: "logs", profiles: ["admin"] }],
+        screens: { logs: { module: "ui/logs.js" } },
+        assets: ["ui/logs.js"],
+      },
+    }];
+    open("/logs", "admin");
+    expect(await screen.findByText("tela-plugin:logs:logs")).toBeTruthy();
+    cleanup();
+    // A child of the plugin's `/logs` is the POM's own tab, not the plugin's screen.
+    open("/logs/console", "admin");
+    expect(await screen.findByText("tela-console")).toBeTruthy();
+    expect(screen.queryByText("tela-plugin:logs:logs")).toBeNull();
+    cleanup();
+    // The old deployment logs address lands on the console.
+    open("/deployments/logs?deploy_id=d1", "admin");
+    expect(await screen.findByText("tela-console")).toBeTruthy();
+    cleanup();
+    // A worker opens its engine tabs and, beside them, the plugin's Request logs.
+    open("/logs/source/llama.cpp", "worker");
+    expect(await screen.findByText("tela-log")).toBeTruthy();
+    cleanup();
+    open("/logs", "worker");
+    expect(await screen.findByText("tela-plugin:logs:logs")).toBeTruthy();
+    pluginUi.plugins = [];
+  });
+
   it("namespaces competing claims to a native plugin route and keeps the native fallback", async () => {
     const logsPlugin = (code: string) => ({
       code,
@@ -324,7 +376,7 @@ describe("profile guard per route", () => {
     open("/audit/logs", "admin");
     expect(await screen.findByText("tela-plugin:audit:logs")).toBeTruthy();
     cleanup();
-    open("/logs", "admin");
+    open("/statistics", "admin");
     expect(await screen.findAllByRole("button", { name: "Comprar agora" })).toBeTruthy();
   });
 

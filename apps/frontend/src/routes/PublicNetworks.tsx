@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDemoUser } from "../lib/session";
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Gauge, Globe2, House, LoaderCircle, LocateFixed, Lock, LogIn, LogOut, Maximize2, MessageCircle, Plus, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, WandSparkles, Laptop, Waypoints, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Gauge, Globe2, House, LoaderCircle, LocateFixed, Lock, LogIn, LogOut, Maximize2, MessageCircle, MessagesSquare, Plus, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, WandSparkles, Laptop, Waypoints, X } from "lucide-react";
 import { ConnectionBadge } from "../components/ConnectionStatus";
 import { Confirm, Modal } from "../components/Confirm";
 import { LobbyChat } from "../components/LobbyChat";
+import { useSearchParams } from "react-router-dom";
+import { NetworkChat } from "./NetworkChat";
+import { useChatUnread, useNetworkChatOpen } from "../lib/networkChatUnread";
 import { Markdown } from "../components/Markdown";
 import { MissingPiece } from "../components/MissingPiece";
 import { ENROLLMENT_ICONS, NetworkQuickSetup, VISIBILITY_ICONS, VISIBILITY_LABELS } from "../components/NetworkQuickSetup";
@@ -161,7 +164,25 @@ export function PublicNetworks() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   /** Lobbies kept open, each a full-screen tab; `activeLobby` is the one shown. */
   const [lobbies, setLobbies] = useState<OpenLobby[]>([]);
-  const [activeLobby, setActiveLobby] = useState<string | null>(null);
+  /** The tab shown besides the list: the network Chat (`CHAT_TAB`) or a lobby's fingerprint. */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const chatOpen = useNetworkChatOpen();
+  const unread = useChatUnread();
+  const [activeLobby, setActiveTab] = useState<string | null>(() => (searchParams.get("tab") === "chat" ? CHAT_TAB : null));
+  // `?tab=chat` (the dock, the old `/network-chat`) keeps the address in step with the tab.
+  const setActiveLobby = (value: string | null) => {
+    setActiveTab(value);
+    const next = new URLSearchParams(searchParams);
+    if (value === CHAT_TAB) next.set("tab", "chat");
+    else {
+      next.delete("tab");
+      next.delete("lobby");
+    }
+    setSearchParams(next, { replace: true });
+  };
+  useEffect(() => {
+    if (searchParams.get("tab") === "chat") setActiveTab(CHAT_TAB);
+  }, [searchParams]);
   /** A network whose lobby does not answer: only the request, in a window over the list. */
   // A network with its Chat off has nothing to talk in: only the admission request, in a dialog.
   const [requestLobby, setRequestLobby] = useState<PublicNetwork | null>(null);
@@ -420,7 +441,7 @@ export function PublicNetworks() {
 
   function closeLobby(fingerprint: string) {
     setLobbies((open) => open.filter((entry) => entry.network.fingerprint !== fingerprint));
-    setActiveLobby((active) => active === fingerprint ? null : active);
+    if (activeLobby === fingerprint) setActiveLobby(null);
   }
 
   async function leave() {
@@ -480,7 +501,7 @@ export function PublicNetworks() {
           : <div className="min-h-0 flex-1 overflow-auto"><table className="min-w-[960px] w-full border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-raised text-[0.66rem] uppercase tracking-[0.12em] text-faint"><tr>{[t("publicNetworks.name"), t("publicNetworks.location"), `${t("publicNetworks.reach")} · ${t("publicNetworks.latency")}`, `${t("publicNetworks.nodes")} · ${t("publicNetworks.vram")}`, t("publicNetworks.models"), "", t("publicNetworks.action")].map((column, index, all) => <th key={column || "accepting"} className={`border-b border-line px-4 py-3 font-medium ${index === all.length - 1 ? "text-right" : ""}`}>{column || <span className="sr-only">{t("publicNetworks.accepting")}</span>}</th>)}</tr></thead><tbody className="divide-y divide-line">{rows.map((row) => { const { network, kind } = row; const isLocal = kind === "own"; return <NetworkRow key={`${network.cluster_id}:${network.fingerprint}`} network={network} kind={kind} visibility={row.visibility} selected={selectedRow?.network.fingerprint === network.fingerprint} cachedSince={kind === "public" && liveFingerprints && !liveFingerprints.has(network.fingerprint) ? row.lastSeenAt : undefined} onExport={() => setGuide({ direction: "share", network })} onRemove={() => setRemoveTarget(network)} distance={distanceKm(network.location, viewerLocation)} latency={isLocal ? undefined : latencies[network.publisher_key]} stats={isLocal ? metrics : null} membership={membershipOf(kind)} leaving={leaving} onLeave={() => setLeaveConfirm(true)} onChat={() => openLobby(network, network.accepted_enrollments?.length !== 0)} onQuickSetup={isLocal && canQuickSetup ? () => setQuickSetupOpen(true) : undefined} onSelect={() => setSelected(row)} t={t} refreshKey={reachabilityRefreshKey} />; })}</tbody></table>{discoveryOffCard}</div>;
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-ink">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       {/* One header only. On a phone the actions are icons; the names stay in the accessible label and the tooltip. */}
       {/* No page title: the tab row is the header, with the list's actions on its right. */}
       <input ref={importInput} type="file" accept=".json,application/json" className="hidden" data-testid="network-import-file" onChange={(event) => void importNetwork(event.target.files?.[0])} />
@@ -499,12 +520,25 @@ export function PublicNetworks() {
           onChange={(value) => setActiveLobby(value === NETWORKS_TAB ? null : value)}
           items={[
             { value: NETWORKS_TAB, label: t("publicNetworks.title"), icon: <Globe2 /> },
+            ...(chatOpen
+              ? [{
+                  value: CHAT_TAB,
+                  label: t("nav.networkChat"),
+                  icon: <MessagesSquare />,
+                  badge: unread.total > 0 && activeLobby !== CHAT_TAB ? <UnreadCount count={unread.total} /> : undefined,
+                }]
+              : []),
             ...lobbies.map(({ network }) => {
               const name = network.name || network.cluster_id;
               return { value: network.fingerprint, label: name, icon: <MessageCircle />, onClose: () => closeLobby(network.fingerprint), closeLabel: t("publicNetworks.closeLobby", { name }) };
             }),
           ]}
         />
+      )}
+      {chatOpen && activeLobby === CHAT_TAB && (
+        <div className="min-h-0 flex-1" data-testid="networks-chat-tab">
+          <NetworkChat />
+        </div>
       )}
       {lobbies.map(({ network, focusAdmission }) => (
         <div key={network.fingerprint} className={activeLobby === network.fingerprint ? "min-h-0 flex-1 bg-surface/35" : "hidden"}>
@@ -653,6 +687,17 @@ function writeOffCardDismissed() {
 
 /** The list's own tab value; lobby tabs use the network's fingerprint. */
 const NETWORKS_TAB = "__networks__";
+/** The network Chat's tab, which used to be its own screen (`/network-chat`). */
+const CHAT_TAB = "__chat__";
+
+/** The red count of unread Chat and lobby messages, on the tab. */
+function UnreadCount({ count }: { count: number }) {
+  return (
+    <span data-testid="networks-chat-unread" className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ff3b30] px-1 text-[0.6rem] font-semibold leading-none text-white">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
 
 /** Saves a network's trust document as the file another node imports. */
 function exportTrustDocument(network: PublicNetwork) {

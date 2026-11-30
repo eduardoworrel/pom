@@ -121,7 +121,9 @@ export const keys = {
   openaiModels: ["openai-models"] as const,
   deployments: ["deployments"] as const,
   pluginUi: ["plugin-ui"] as const,
+  chatAgents: ["chat-agents"] as const,
   clusterLogs: (deployId: string | undefined) => ["cluster-logs", deployId ?? "all"] as const,
+  clusterConsole: (deployId: string | undefined) => ["cluster-console", deployId ?? "all"] as const,
   remoteModels: (query: string, ggufOnly: boolean, page: number) =>
     ["remote-models", query, ggufOnly, page] as const,
   remoteModelDetails: (repoId: string, revision: string | undefined) =>
@@ -668,6 +670,61 @@ export function useClusterLogs(deployId?: string, enabled = true) {
 }
 
 /**
+ * The cluster console: the last lines the admin received, kept by the core
+ * with no plugin (`GET /api/ui/cluster-console`). The plugin's history is
+ * `useClusterLogs`.
+ */
+export function useClusterConsole(deployId?: string, enabled = true) {
+  const query = new URLSearchParams();
+  if (deployId) query.set("deploy_id", deployId);
+  const suffix = query.toString();
+  return useQuery<ClusterLogResponse>({
+    queryKey: keys.clusterConsole(deployId),
+    queryFn: () =>
+      api.get<ClusterLogResponse>(`/api/ui/cluster-console${suffix ? `?${suffix}` : ""}`),
+    enabled,
+    refetchInterval: enabled ? 1000 : false,
+  });
+}
+
+/** One log source of one machine (`GET /api/ui/logs/read`). */
+export interface LogSourceRead {
+  source: string;
+  name?: string;
+  /** The engine or service runs now. */
+  running?: boolean;
+  /** The lines are what the previous process left before it went down. */
+  previous_run?: boolean;
+  /** An on-demand engine whose process is stopped. */
+  stopped?: boolean;
+  lines: string[];
+  /** An inference engine's facts, from its own status; `null` when it serves nothing. */
+  engine?: {
+    state?: string | null;
+    model?: string | null;
+    n_ctx?: number | null;
+    in_flight?: number | null;
+    runtime?: string | null;
+  } | null;
+}
+
+/**
+ * A log source of a machine: `llama.cpp`, or a plugin's service. Another
+ * machine's (`nodeId`) is read through this node, which forwards it signed;
+ * only an admin may.
+ */
+export function useLogSource(source: string, nodeId: string | undefined, enabled = true) {
+  const query = new URLSearchParams({ source });
+  if (nodeId) query.set("node_id", nodeId);
+  return useQuery<LogSourceRead>({
+    queryKey: ["log-source", source, nodeId ?? "self"],
+    queryFn: () => api.get<LogSourceRead>(`/api/ui/logs/read?${query.toString()}`),
+    enabled,
+    refetchInterval: enabled ? 2000 : false,
+  });
+}
+
+/**
  * File transfers of this machine. `enabled` is false on a `visitor`: it holds
  * no model, and its node refuses every `/api/transfer` route.
  */
@@ -851,4 +908,18 @@ export function invalidateAfterAction(qc: QueryClient) {
 export function useInvalidate() {
   const qc = useQueryClient();
   return () => invalidateAfterAction(qc);
+}
+
+/**
+ * The ACP agents this machine's plugins serve, for the Chat
+ * (`GET /api/ui/chat/agents`). A failed request or an older node means none.
+ * Polls faster while `waking` (a chosen agent is starting up).
+ */
+export function useChatAgents(waking = false) {
+  return useQuery<{ agents: import("./types").ChatAgent[] }>({
+    queryKey: keys.chatAgents,
+    queryFn: () => optional(api.get<{ agents: import("./types").ChatAgent[] }>("/api/ui/chat/agents"), { agents: [] }),
+    retry: false,
+    refetchInterval: waking ? 2_000 : 15_000,
+  });
 }

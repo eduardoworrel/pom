@@ -205,7 +205,7 @@ The native windows load the port the gateway reports through
      process and an immediate `429` when all are occupied.
    - Only with the gateway up does it inspect the slice's persistent journal
      (`lastslice::inspect()`) and restore only `Serving` or `Idle`. A `Pending`
-     slice counts attempts on disk and, after `MAX_AUTOMATIC_ATTEMPTS=3`, comes
+     slice counts attempts on disk and, after `MAX_PROCESS_RESUMES` (3, or 1 on Windows), comes
      up empty with `note_unloadable_slice`. The deployment through the UI calls
      `NodeRuntime::apply` with its `NodeConfig` (it brings up the Rust inference
      server **in-process** and supervises it); the `NodeConfig` also carries the
@@ -409,7 +409,42 @@ directory and sends the host the native `host.event` (`preferences.changed`, the
 `PluginManager::publish_event` keeps node events in a short queue
 (`GET /api/ui/plugins/events`) and delivers them through `host.event` to every
 running host: `deployment.started` comes from the deploy and redeploy handlers,
-`model.serving`/`model.stopped` from `spawn_serving_watcher`. Batch license
+`model.serving`/`model.stopped` from `spawn_serving_watcher`. `plugin.installed`/`plugin.updated`/`plugin.removed` come
+from `spawn_installed_watcher` (a 5 s diff of `installed_summaries`, so every
+install path is covered), and `plugin_host_api::plugins` serves the same summary
+to plugins at `GET /api/plugin-host/plugins`. `PluginManager::send_plugin_message`
+(`POST /api/plugin-host/message`) delivers `plugin.message` to one running
+target only, natively and in the queue with that `target`; `plugin_confirm`
+(`POST /api/plugin-host/notify`) queues a `plugin.notice` the interface shows
+in the bell, with optional confirmation buttons (`actions`,
+`expires_in_s`) kept in `PluginManager.confirms` (`Confirms`, open ids also
+persisted per plugin and flushed as `expired` when the host starts after a
+node restart; operator session only) until the first
+`answer_notice` (`POST /api/ui/notifications/:id/answer`,
+`plugins::answer_plugin_notice`) or the expiry task delivers
+`notification.answer` to the plugin. `POST /api/plugin-host/event` forwards a
+plugin's event to its open MCP sessions (`McpSessions::publish`) and, with
+`notify`, raises the notice too; `POST /api/plugin-host/tools/call` calls
+another plugin's tool through `plugin_tools::call` with `caller_plugin` set
+(its own tools are 409). `plugin_host_api::routes` is every `host_api` route; on Unix
+`main` also serves it on `<project root>/.pom-host-api.sock` (0600,
+`spawn_unix_server`), named to plugins as `host_api.socket_path`. Each install state keeps the release's `sandbox` declaration
+(`PluginStatus.sandbox`, the running artifact's: a development build wins);
+`sandbox_enforced` is `true` once the running host reported a level. An install
+starts the new host through `start_host_in` with the release's own `sandbox`,
+because `start_host` reads the stored state, which still names the previous
+artifact at that point (a fresh GitHub install used to run unsandboxed until the
+node restarted). The same states keep the release's `tools` section
+(`enterprise_protocol::PluginTools`, from the release manifest, the GitHub manifest or the development source's `manifest.json`/`release/manifest.json`); install and the
+development rebuild refuse a section that fails `PluginTools::validate`. `PluginManager::acp_agents` merges the live `acp_agent`
+services with the ones saved under `plugin_acp_agents:<code>` for stopped
+on-demand plugins (`plugin_services::chat_agents`); `deactivate` forgets them. `plugin_ui::chat_agents`
+serves them at `GET /api/ui/chat/agents` (empty for a user session), and
+every agent plugin seen is noted in `user_session::agent_plugins`, which keeps
+its proxy off the demonstration user surface. `process_memory.rs` sums `VmRSS` over a
+process tree from `/proc` (Linux; `None` elsewhere) for the `memory_bytes` of
+running plugins in `GET /api/ui/plugins/ui` (`PluginManager::memory_bytes`,
+`PluginHost::pid`). Batch license
 activation validates once, then activates/installs each granted code separately.
 Plugin features come from the manifest, NOT from the license. The server's public
 catalog remains the commercial storefront; `GET /api/ui/plugins` publishes the local
@@ -509,6 +544,46 @@ to one plugin). The `GatewayState` exposes the `PluginManager` to the backend,
 `webui` publishes list/activation/per-plugin update and `reqlog` routes events and
 queries to the `enterprise` plugin specifically. Both sides of the IPC use the
 shared limit `enterprise_protocol::MAX_IPC_FRAME_BYTES` of 16 MiB.
+
+`src/plugin_tools.rs` is the registry of the MCP tools plugins declare in their
+release manifest (`tools`, persisted with the plugin's state): `groups` lists the
+active plugins' tools by code, and `call` resolves `<code>.<name>` (split on the
+first `.`), starts an on-demand plugin if needed and forwards the call as
+`rpc.tools.call` with `params {name, arguments}`, `profile` and, for a plugin
+caller, `caller_plugin` (10 s timeout, the `rpc.tools.call` IPC query also 10 s through `query_audit_with_timeout` while other host queries keep 3 s; 1 MiB limit on the serialized content; a
+reply that is not `{content}` becomes one text block). `call` returns a
+`ToolOutput {content, is_error}` (the plugin's blocks verbatim and its own
+`is_error` flag); `ToolError` is only the node's side: not found, not running,
+timeout, failed. `PluginManager::tools_changed()` fires on activation,
+deactivation, update, installation and a failed heartbeat (which may stop the host).
+
+`src/mcp.rs` is the node's MCP server at `/mcp` (`GET`/`POST`/`DELETE`, merged
+in `gateway/http.rs`), built on the official Rust SDK `rmcp` (streamable HTTP,
+`LocalSessionManager`, 30 min idle expiry). `mcp_route` checks
+`auth::PluginToolsAuth` (a key minted with `plugin_tools`, or the operator's
+panel session through `plugins::operator_panel_request`; never the connection
+key, an inference-only key or another node, `local_only`; `/mcp` is on the
+gate's pipeline/public list so a harness key reaches it),
+puts the `GatewayState` in the request extensions and hands the request to the
+one `StreamableHttpService` kept in `GatewayState.mcp` (`McpSessions`). Each
+session is a `PomMcp` handler with its own open-plugin set and peer: a new
+session lists only `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`,
+`pom.plugin_tools {code}` (describes a plugin's tools and schemas, opens
+nothing) and `pom.call {tool, arguments}` (runs `<code>.<name>` through the
+same `run_plugin_tool` as a direct call, without opening the plugin; `pom.*`
+refused), for clients that do not refresh tools on `list_changed`;
+opening a plugin (the tool, `?plugins=a,b` on `initialize`, or calling one of
+its tools) adds its `<code>.<name>` tools and sends `tools/list_changed`, as
+does `tools_changed` for every session with an open plugin. Tool and node
+errors are `isError` results with the reason text; `destructive` becomes
+`annotations.destructiveHint`. `McpSessions::publish(plugin, kind, payload)`
+sends a `notifications/message` (`logger` = plugin, `data {plugin, type, payload}`) to
+the sessions that have the plugin open; failed sends are dropped. Only the
+protocol versions with an `initialize` handshake (up to 2025-11-25) are
+offered, since the open set lives in the session. `Caller.profile` is this
+node's own profile (the API key carries none). An open set keeps a stopped
+plugin's code, so its tools come back when it restarts. Notifications are
+spawned with a 2 s timeout and dropped on timeout.
 
 `src/plugin_ui.rs` is the interface provided by plugins: it validates the
 `pom-plugin-ui/v1` manifest a plugin returns in the `query` operation's

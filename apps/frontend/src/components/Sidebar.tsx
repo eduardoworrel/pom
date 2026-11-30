@@ -12,6 +12,9 @@ import { closePlugin, openPlugin } from "../lib/api";
 import { useProfile } from "../lib/profile";
 import { hasConversations, useOptionalChatSessionController } from "../lib/chatStore";
 import { useLobbyUnread, useNetworkChatOpen, useNetworkChatUnread } from "../lib/networkChatUnread";
+
+/** The network Chat is a tab of Networks: its unread counts go on that entry. */
+const NETWORKS_ROUTE = "/public-networks";
 import { keys, useNode, usePluginUi, usePomCoreUpdateStatus } from "../lib/queries";
 import { canAccessRoute } from "../lib/access";
 import { useTheme } from "../lib/theme";
@@ -797,7 +800,7 @@ function InferenceMainMenu({
             section={section}
             onNavigate={onNavigate}
             collapsed={collapsed}
-            badge={section.to === "/network-chat" ? unreadCount : undefined}
+            badge={section.to === NETWORKS_ROUTE ? unreadCount : undefined}
           />
         ))}
       </div>
@@ -837,8 +840,8 @@ export function SidebarContent({
                 section={s}
                 onNavigate={onNavigate}
                 collapsed={collapsed}
-                badge={s.to === "/network-chat" ? unreadCount : undefined}
-                lobbyBadge={s.to === "/network-chat" ? lobbyUnread : undefined}
+                badge={s.to === NETWORKS_ROUTE ? unreadCount : undefined}
+                lobbyBadge={s.to === NETWORKS_ROUTE ? lobbyUnread : undefined}
               />
             ))}
           </ScrollableNav>
@@ -862,7 +865,9 @@ export function Sidebar() {
   return (
     <aside
       className={clsx(
-        "relative hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 lg:flex",
+        // A desktop has the dock and the top bar instead: the Sidebar is the
+        // phone's menu, opened from the top bar as a drawer (`Topbar.tsx`).
+        "relative hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200",
         collapsed ? "w-[68px]" : "w-[248px]",
       )}
     >

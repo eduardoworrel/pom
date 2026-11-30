@@ -38,6 +38,9 @@ separately). Layout:
 
 ## reports/
 
+- `2026-11-29-plugin-tools-release-notes.md` - draft release notes of plugin
+  tools over MCP: the `/mcp` door, the plugin-tools key permission, the
+  breaking manifest change and the 10 s rule for plugin authors.
 - `hf-provider-reuse.md` - pre-implementation survey and reuse boundaries of
   the `ModelProvider` integration with the Hugging Face CLI.
 - `hf-provider.md` - delivery report of that integration: authenticated CLI
@@ -58,6 +61,15 @@ separately). Layout:
 - `gpu-work-metering-live-run.md` - the metering checked on three real nodes
   (CPU, f16 and f8 wires): the two defects it found and the re-executions that
   passed.
+- `2026-11-27-plugin-sandbox-linux-spike.md` - phase 0 of the plugin sandbox
+  on Linux: Landlock + seccomp works unprivileged on the host and in Docker
+  (GPU included); process listing needs a PID namespace, which AppArmor and
+  Docker's seccomp refuse by default; Landlock filters TCP by port only.
+- `2026-11-28-plugin-sandbox-live-run.md` - the sandbox run for real: the
+  plugins sandboxed on the cluster's GPU node (baseline level in Docker), the
+  `TMPDIR` rule it found, and the macOS Seatbelt tests.
+- `2026-11-28-plugin-sandbox-release-notes.md` - draft notes for the POM
+  release that ships the sandbox, with the breaking change for plugin releases.
 - `pipeline-telemetry.md` - distributed pipeline telemetry: the
   `outside-node` math, the missing second peer in decode and the
   `remote-stream` instrumentation.
@@ -168,6 +180,13 @@ Notable pairs:
 - `2026-11-10-validators-design.md` - validators (workers that re-run sampled
   work, several per sample, paid a share) and keeping the first and last
   layers on trusted machines so other machines see no prompts.
+- `2026-11-28-multi-network-membership-design.md` - the own network always
+  on plus many remote memberships (visitor or worker) without restart or
+  standby; `model@network` selection and no transitive access.
+- `2026-11-27-plugin-sandbox-design.md` and its plan - every plugin in its
+  own sandbox on Linux, macOS and Windows, applied by `pom-plugin-host`: the
+  manifest's `sandbox` section, the shared workspace and plugin-to-plugin
+  messages through `host_api`.
 
 Plans worth knowing: `2026-09-12-windows-crash-root-cause.md` (`model_loaded`
 tracing and the native `/health` boundaries),

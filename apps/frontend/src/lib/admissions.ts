@@ -18,6 +18,12 @@ export interface AdmissionRecord {
   account?: string | null;
   /** A worker asking to join, or admitted, as a validator. */
   validator?: boolean;
+  /**
+   * A worker that asked to join with its management delegated to the admins
+   * (they may download models and manage plugins on it). What it said when it
+   * asked; a member's live state is its `admin/delegated-v1` announce.
+   */
+  admin_delegated?: boolean;
 }
 
 /** An admission request this node made to another network. Never the grant. */

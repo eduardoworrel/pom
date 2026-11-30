@@ -45,6 +45,12 @@ const timings = {
 
 let streamIndex = 0;
 
+// No node behind the tests: the Chat's MCP session fails at once instead of dialing.
+vi.mock("../lib/mcpClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/mcpClient")>()),
+  McpClient: { connect: () => Promise.reject(new Error("no /mcp in tests")) },
+}));
+
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return {
@@ -65,6 +71,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 // Simulates react-query resolving *after* the stream has already finished and
 // the assistant bubble has already rendered once without network data.
 vi.mock("../lib/queries", () => ({
+  useChatAgents: () => ({ data: { agents: [] }, isLoading: false }),
   useConnection: () => ({ data: { phase: "connected", since: 0, last_error: null } }),
   useNode: () => ({
     data: { active_model: "qwen", config: { n_ctx: 4, max_new_tokens: 64 } },

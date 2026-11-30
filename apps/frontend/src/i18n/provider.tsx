@@ -51,6 +51,17 @@ export function LocaleProvider({
     document.documentElement.lang = locale;
   }, [locale]);
 
+  // Another page of this panel chose a language (the shell, while this is a
+  // dock window, or another tab): follow it. The browser fires `storage` only
+  // in the other pages, never in the one that wrote.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY && event.newValue) setLocaleState(resolveLocale(event.newValue, []));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   const setLocale = useCallback((nextLocale: Locale) => {
     setLocaleState(nextLocale);
     try {

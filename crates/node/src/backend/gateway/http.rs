@@ -114,6 +114,7 @@ pub(crate) async fn start_gateway_with_ready(
         )
         .merge(crate::openai::routes())
         .merge(crate::chat_tools::routes())
+        .merge(crate::mcp::routes())
         .merge(crate::messages::routes())
         .merge(crate::webui::routes())
         .merge(crate::transfer::routes())
@@ -138,6 +139,13 @@ pub(crate) async fn start_gateway_with_ready(
             state.clone(),
             crate::delegation::member_layer,
         ))
+        // A plugin call that names another machine (`?node_id=`) goes to it,
+        // after this node's own gate let its operator through
+        // (`crate::remote_management`); the worker decides whether it takes it.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::remote_management::forward_layer,
+        ))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             require_admin_for_surface,
@@ -157,8 +165,12 @@ pub(crate) async fn start_gateway_with_ready(
     crate::delegation::install_router(app.clone());
     crate::payments::runtime::install(&warm);
     crate::home_statement::install_issuer(&warm);
-    let validator = warm.auth.read().await.validator;
+    let (validator, admin_delegated) = {
+        let config = warm.auth.read().await;
+        (config.validator, config.admin_delegated)
+    };
     warm.network.set_validator(validator);
+    warm.network.set_admin_delegated(admin_delegated);
     if validator {
         info!("this machine is a validator: it re-runs sampled work and serves no model");
     }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../i18n/provider";
@@ -80,8 +80,8 @@ describe("PluginScreen opening", () => {
 
     // The module is on its way: the puzzle is up, the plugin is not.
     const loading = await screen.findByTestId("plugin-loading-piece");
-    expect(screen.getAllByTestId("puzzle-piece")).toHaveLength(3);
-    expect(screen.getByTestId("loading-piece")).toBeTruthy();
+    // The Pieces wallpaper's animation, looping while the screen opens.
+    expect(within(loading).getByTestId("puzzle-backdrop")).toBeTruthy();
     expect(loading.textContent).toContain("Opening logs");
     // The plugin gets mounted as soon as its module arrives, but out of sight:
     // it cannot be read or used until the animation is taken away.

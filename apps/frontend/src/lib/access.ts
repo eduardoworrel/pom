@@ -30,6 +30,10 @@ import { DEMO_USER_ROUTES, isDemoUser, isUserSession, sessionInfo, USER_ROUTES }
  */
 const RESTRICTED: Readonly<Record<string, readonly Profile[]>> = {
   "/deploy": ["admin"],
+  // The network's process log is the admins'; engine and service logs are
+  // every machine's that holds models (`lib/logsHub.ts`).
+  "/logs/console": ["admin"],
+  "/logs/source": ["admin", "worker"],
   "/deployments": ["admin"],
   "/config/administration": ["admin", "worker"],
   "/config/network/participants": ["admin", "worker"],
@@ -61,6 +65,8 @@ const INFER_ROUTES = [
   // catalog and installs plugins on itself, and their menus join the list
   // below its conversations.
   "/plugins",
+  // Plugins are local to every machine, and so is their desktop.
+  "/pieces",
   "/config/network",
   "/config/my-machine",
   // Its own token usage and budget: every profile that runs inference has one.
@@ -70,6 +76,8 @@ const INFER_ROUTES = [
   "/config/credit",
   "/config/sharing",
   "/config/preferences",
+  // The Pieces wallpaper is this browser's.
+  "/config/appearance",
   // The panel password belongs to every profile's own machine.
   "/config/password",
   // Anchoring trust precedes authority and is not the privilege of any
@@ -93,6 +101,9 @@ function isUnder(path: string, prefix: string): boolean {
 }
 
 export function isEnterprisePath(path: string): boolean {
+  // The Logs screen's own tabs (cluster console, engine and service logs)
+  // are the POM's, not a plugin surface (`lib/logsHub.ts`).
+  if (isUnder(path, "/logs/console") || isUnder(path, "/logs/source")) return false;
   return isUnder(path, "/logs") || isUnder(path, "/statistics");
 }
 
@@ -123,7 +134,14 @@ export function canAccessRoute(path: string, profile: Profile): boolean {
   // Plugin UIs are local to this node and open to every profile.
   // The explicit blocks on native `infer` surfaces still apply.
   if (profile === "visitor" && INFER_DENIED_ROUTES.some((prefix) => isUnder(path, prefix))) return false;
-  const pluginProfiles = pluginRouteProfiles(path);
+  // The Logs screen's own tabs are native even under a plugin's `/logs`
+  // claim, which matches them by prefix (`lib/logsHub.ts`).
+  const logsHub = isUnder(path, "/logs/console") || isUnder(path, "/logs/source");
+  // `/logs` itself opens for every admin and worker: the plugin's Request
+  // logs for the profiles it serves, the POM's tabs for the rest.
+  const logsEntry = path.split(/[?#]/, 1)[0] === "/logs" && (profile === "admin" || profile === "worker");
+  if (logsEntry) return true;
+  const pluginProfiles = logsHub ? null : pluginRouteProfiles(path);
   if (pluginProfiles) return pluginProfiles.includes(profile);
   // Request logs and statistics: a visitor sees the requests that entered
   // through its own node once a plugin serves them, but gets no advertising

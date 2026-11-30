@@ -101,10 +101,23 @@ export interface RuntimeStatus {
    *  Negative is "all", in llama.cpp's convention. See `layerPlacement`. */
   reported_gpu_layers: number | null;
   changed_at: string;
+  /** Why the last load failed, in the engine's words. Absent on older nodes. */
+  failure?: EngineFailure | null;
+}
+
+/** A failed load, the same for every engine (`EngineFailure` in `src/inference/runtime.rs`). */
+export interface EngineFailure {
+  engine: string;
+  message: string;
+  log_tail: string[];
+  attempts: number;
+  at: string;
 }
 
 export interface NodeConfig {
   model_path: string;
+  /** The plugin inference service that runs this slice; absent or null is llama.cpp. */
+  inference_service?: string | null;
   /** Multimodal projector loaded on this node, when vision is on. */
   mmproj_path?: string | null;
   model_label: string;
@@ -154,6 +167,8 @@ export interface NodeConfig {
   n_ubatch?: number;
   /** Token limit of a thinking block; -1 (or absent) is no limit. */
   reasoning_budget?: number;
+  /** The deployment's own Jinja chat template; absent or null keeps the GGUF's. */
+  chat_template?: string | null;
   no_thinking: boolean;
   single_peer: boolean;
   no_embeddings: boolean;
@@ -275,6 +290,8 @@ export interface GithubRepositoryManifest {
   feature_set: string[];
   artifacts: Record<string, string>;
   preferences: PluginPreferencesSchema | null;
+  /** The sandbox the plugin asks for; absent for a legacy plugin. */
+  sandbox?: PluginSandbox | null;
 }
 
 export interface GithubRepositoryRelease {
@@ -364,6 +381,20 @@ export interface PluginStatus {
   github_repository?: string | null;
   preferences_schema?: PluginPreferencesSchema | null;
   preferences?: PluginPreferences | null;
+  /** The sandbox the installed release declares; null for a legacy plugin, which runs without one. */
+  sandbox?: PluginSandbox | null;
+  /** The host runs inside that sandbox; false while the node only reads the declaration. */
+  sandbox_enforced?: boolean;
+  /** The isolation the running host reported. */
+  sandbox_level?: "baseline" | "pid_namespace" | null;
+}
+
+/** The `sandbox` section of a plugin's release manifest (`enterprise_protocol::sandbox`). */
+export interface PluginSandbox {
+  network: "loopback" | "internet";
+  listen: "loopback" | "network";
+  gpu: boolean;
+  read_paths?: string[];
 }
 
 /**
@@ -448,6 +479,8 @@ export interface NodeInfo {
   pom_dev_mode: boolean;
   /** A worker admitted as a validator: it re-runs sampled work, serves no model. */
   validator?: boolean;
+  /** A worker whose operator delegated its management to the admins. */
+  admin_delegated?: boolean;
   /** The name the operator gave this machine; `null` means the system hostname. */
   node_name: string | null;
   /** Address pinned by the operator. `null` when nothing was pinned. */
@@ -665,6 +698,8 @@ export interface LobbyExchange {
     standing?: boolean;
     /** When declined: the Unix second from which this machine may ask again. */
     retry_at?: number | null;
+    /** This machine asked to join with its management delegated to the admins. */
+    admin_delegated?: boolean;
   } | null;
 }
 
@@ -806,9 +841,12 @@ export interface PluginService {
   /** What it is for: `rag`. Open vocabulary; an unknown kind shows up as it came. */
   kind: string;
   name: string;
-  status: "ready" | "starting" | "installing" | "waiting" | "error";
+  /** `stopped`: an on-demand engine whose process is stopped; a deployment starts it. */
+  status: "ready" | "starting" | "installing" | "waiting" | "error" | "stopped";
   version?: string;
   detail?: string;
+  /** Any kind: the plugin answers `rpc.logs` with this service's log (Logs screen tab). */
+  logs?: boolean;
   /** Kind `inference`: the GGUF architectures its engine runs. */
   architectures?: string[];
   /** Kind `inference`: the settings its engine takes, drawn by the deploy inspector. */
@@ -1213,6 +1251,8 @@ export interface DeploymentNode {
   peer_count: number;
   primary: boolean;
   part_sha256?: string | null;
+  /** The file this node loaded, on its own disk (absent on old records). */
+  source_model_path?: string | null;
   tp_rank?: number | null;
   config: RuntimeParams;
 }
@@ -2013,6 +2053,8 @@ export interface ApiKey {
   origin_node_id?: string;
   active: boolean;
   created_at: string;
+  /** Whether the key also opens this machine's plugin tools at `/mcp`. */
+  plugin_tools?: boolean;
 }
 
 /** The response that mints a key: the only one that carries the secret. */
@@ -2444,6 +2486,8 @@ export interface RuntimeParams {
   n_ubatch?: number;
   /** Token limit of a thinking block; -1 (or absent) is no limit. */
   reasoning_budget?: number;
+  /** The deployment's own Jinja chat template; absent or null keeps the GGUF's. */
+  chat_template?: string | null;
   no_thinking: boolean;
   no_embeddings: boolean;
   /** Operator's kill-switch: even with every peer capable,
@@ -2664,3 +2708,20 @@ export interface PlannedCopy {
 /** The network's relay policy (`NetworkSettings.relay_policy`), decided by the principal. */
 export type RelayPolicy = "all" | "members" | "none";
 export const RELAY_POLICIES: readonly RelayPolicy[] = ["all", "members", "none"];
+
+/** An ACP agent a plugin of this machine serves (`GET /api/ui/chat/agents`). */
+export interface ChatAgent {
+  plugin_code: string;
+  id: string;
+  name: string;
+  version: string | null;
+  /** The service status, or `stopped` for a stopped on-demand plugin. */
+  status: string;
+  /** Where the browser opens the agent's WebSocket (`/api/ui/plugins/<code>/proxy<path>`). */
+  proxy_path: string;
+  protocol_version: number;
+  /** The machine's shared projects workspace, where sessions start. */
+  cwd: string;
+}
+
+export const chatAgentKey = (agent: Pick<ChatAgent, "plugin_code" | "id">) => `${agent.plugin_code}/${agent.id}`;

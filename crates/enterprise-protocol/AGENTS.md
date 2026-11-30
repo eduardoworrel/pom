@@ -13,7 +13,17 @@ activatable release, expiration and activation usage per `plugin_code`; POM
 keeps this data in the local status without exposing tokens.
 `PluginManifest.preferences` is optional and typed to preserve older responses;
 it only defines the schema of the local preferences interface and is never an
-entitlement.
+entitlement. `PluginManifest.sandbox` (`src/sandbox.rs`) is optional the same
+way: absent is a legacy plugin, run without a sandbox; present, it declares
+network, listening, GPU and extra read-only paths, ignores unknown fields and
+reads an unknown value as the narrowest one, so a newer release installs on an
+older node. `sandbox_widens` decides whether an update asks for more.
+`PluginManifest.tools` (`src/tools.rs`) is optional too: the MCP tools the
+release offers (`summary`, and `list` of name, description, object
+`input_schema`, `destructive`). `PluginTools::validate` refuses a bad name
+(`[a-z][a-z0-9_]{0,47}`, at most 48 characters), a duplicate, a summary over 200 characters, a non-object
+schema or more than 16 tools; the node refuses to install a release that
+fails it.
 
 It also publishes `MAX_IPC_FRAME_BYTES`, the shared limit for JSON frames in
 the local stdin/stdout communication between `pom` and `pom-plugin-host`.

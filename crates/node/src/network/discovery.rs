@@ -2088,6 +2088,7 @@ async fn answer_lobby_request(
         role,
         home,
         validator,
+        admin_delegated,
         ..
     } = &request
     {
@@ -2099,6 +2100,10 @@ async fn answer_lobby_request(
         chat.set_admission_validator(
             &node_id,
             *validator && *role == crate::config::EnrollmentRole::Worker,
+        );
+        chat.set_admission_admin_delegated(
+            &node_id,
+            *admin_delegated && *role == crate::config::EnrollmentRole::Worker,
         );
         match status {
             Ok(crate::network_lobby::AdmissionStatus::Pending) if chat.auto_approves().await => {

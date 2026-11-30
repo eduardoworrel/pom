@@ -26,6 +26,7 @@ mod tests {
                 active: true,
                 created_at: "2026-09-07T00:00:00Z".into(),
                 user_id: String::new(),
+                plugin_tools: false,
             })
             .unwrap();
         let app = Router::new()
@@ -849,6 +850,65 @@ mod tests {
         let (status, reason) = ask(admin).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(reason, "principal_required");
+    }
+
+    /// Admin delegation is the worker's own consent, enforced by the worker:
+    /// without it an admin's signed request to download a model or to touch
+    /// its plugins is refused as the operator's; with it the same request
+    /// passes. Delegation opens nothing else of the operator's.
+    #[tokio::test]
+    async fn a_worker_takes_plugin_and_download_requests_from_an_admin_only_when_delegated() {
+        let secondary_node = testkit::state_with_secondary_admin("secondary", vec![]).await;
+        let chain = secondary_node.admin_trust.document();
+        let secondary = secondary_node.authority_principal.clone();
+        let mut seen = testkit::peer("secondary", "secondary", 8092);
+        seen.pubkey = secondary.pubkey.clone();
+        seen.endpoint_id = Some(secondary.pubkey.clone());
+        let mut worker = testkit::state_with("worker", vec![seen]).await;
+        worker.admin_trust = Arc::new(crate::admin_trust::AdminTrust::in_memory(chain).unwrap());
+        worker.auth.write().await.profile = crate::profile::NodeProfile::Worker;
+        let paths = [
+            "/api/ui/plugins/activate",
+            "/api/ui/plugins/github-repositories/repo/install",
+            "/api/ui/model-provider/downloads",
+            "/api/ui/network/node-name",
+        ];
+        let app = router_with_surface_gate(&worker, &paths);
+        let ask = |path: &'static str| {
+            let app = app.clone();
+            let signed = secondary_node
+                .signed_control_headers("POST", path, b"")
+                .unwrap();
+            async move {
+                let response = app
+                    .oneshot(from_another_node(
+                        axum::http::Method::POST,
+                        path,
+                        Some(signed),
+                    ))
+                    .await
+                    .unwrap();
+                let status = response.status();
+                if status.is_success() {
+                    return (status, serde_json::Value::Null);
+                }
+                (status, testkit::body_of(response).await["reason"].clone())
+            }
+        };
+
+        for path in &paths {
+            let (status, reason) = ask(path).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+            assert_eq!(reason, "local_operator_only", "{path}");
+        }
+
+        worker.auth.write().await.admin_delegated = true;
+        for path in &paths[..3] {
+            assert_eq!(ask(path).await.0, StatusCode::OK, "{path}");
+        }
+        let (status, reason) = ask("/api/ui/network/node-name").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(reason, "local_operator_only");
     }
 
     /// API keys, plugins, the machine's name, relay and networks belong to
@@ -2837,6 +2897,7 @@ mod budget_tests {
             dry_allowed_length: 2,
             dry_penalty_last_n: 1024,
             reasoning_budget: -1,
+            chat_template: None,
             no_thinking: true,
             single_peer: false,
             no_embeddings: false,
@@ -4186,6 +4247,7 @@ pub(crate) mod testkit {
         let auth = Arc::new(RwLock::new(Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: Some(bench_dir.join("pom.json")),
             gpus: None,
@@ -4253,6 +4315,7 @@ pub(crate) mod testkit {
             ),
             audit: crate::reqlog::AuditLog::new(database.clone()),
             plugins,
+            mcp: Default::default(),
             pom_core_update,
             database,
             gateway_port: 8080,
@@ -4337,6 +4400,7 @@ pub(crate) mod testkit {
             dry_allowed_length: 2,
             dry_penalty_last_n: 1024,
             reasoning_budget: -1,
+            chat_template: None,
             no_thinking: true,
             single_peer: false,
             no_embeddings: false,

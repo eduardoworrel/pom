@@ -18,6 +18,8 @@ Plugins is the store of this machine: every plugin of the catalog, free or paid,
 :::cards
 ### Badges
 **License active** or **No license required**, **Featured** and **PoM team** for plugins published by the PoM team, and where it came from: GitHub, or a **Local build**.
+
+An installed plugin also says whether it runs isolated: **Not sandboxed** for a plugin that declares no sandbox, which runs like any program of the machine, as plugins always have; **Sandbox declared** for one that declares what it needs (network, GPU, folders) but that this version of POM does not isolate yet; **Sandbox** once POM runs it in its own sandbox (on Linux and macOS; Windows comes later). A sandboxed plugin cannot touch other processes or reach the node's files and other plugins' folders; where the machine allows it, it does not even see other processes. Its network is not isolated yet. Point at the badge to see what the plugin asks for. Before installing a plugin from GitHub that declares a sandbox, the dialog lists what it asks for, and an update that asks for more than the installed version (or leaves the sandbox) is marked in amber, in that dialog and in the updates list.
 ### Version and platforms
 The installed version (or the newest this machine can install) and the systems the plugin supports. A release built for another system is never offered.
 ### Activations
@@ -35,6 +37,8 @@ Free plugins install with one click. A paid plugin opens the purchase page in yo
 **Add from GitHub** takes the address of a public repository and installs its newest release compatible with this machine. A plugin outside the PoM team asks for a confirmation first: its code was not reviewed.
 ### Keeping them current
 **Check for updates** asks every installed plugin and PoM itself at once, and lists what is newer. PoM installs last, because it restarts the node.
+### The cluster
+Install and the other card buttons act on this machine. On an admin, when workers have delegated their management, each plugin card also gets **Cluster** and a line saying on how many machines it is installed. Cluster opens a window with the version on every machine and the step it can take - install, update to the newest version for that machine, or activate the license - and uninstall it, one machine at a time or several checked at once. Workers that did not delegate are listed greyed: their operator manages their plugins.
 :::
 
 :::note Develop your plugin

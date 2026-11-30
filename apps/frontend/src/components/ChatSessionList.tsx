@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { isWindowFrame } from "../lib/windowFrame";
 import { Trash2, Plus } from "lucide-react";
 import { Button } from "./ui";
 import { useI18n } from "../i18n/provider";
@@ -28,7 +29,9 @@ export function ChatSessionList({
   return (
     <Wrapper
       className={clsx(
-        "flex min-h-0 flex-col border-line bg-surface",
+        "flex min-h-0 flex-col border-line",
+        // In a dock window the list lets the desktop through, like a sidebar.
+        isWindowFrame() ? "bg-surface/50" : "bg-surface",
         compact ? "flex-1" : "hidden w-[248px] shrink-0 border-r md:flex",
       )}
     >

@@ -8,7 +8,7 @@ order: 110
 ---
 
 :::lead
-Implantações é o histórico, aberto pelo botão Histórico ao lado de Implantar na tela Implantar: cada implantação que a rede registrou, da ativação mais recente para a mais antiga, com as máquinas que ela usa, se está no ar e qual responde quando uma requisição dá só o nome do modelo.
+Implantações é o histórico, a aba Histórico ao lado da aba Implantar: cada implantação que a rede registrou, da ativação mais recente para a mais antiga, com as máquinas que ela usa, se está no ar e qual responde quando uma requisição dá só o nome do modelo.
 :::
 
 ![Implantações: uma linha por implantação, com o formato, as máquinas, a última ativação, o estado e as ações.](../images/pt-BR/deployments.webp)
@@ -21,7 +21,7 @@ Uma implantação guarda uma versão a cada mudança de configuração ou de má
 ### Reimplantar com novos parâmetros
 Abre o mesmo inspetor da tela Implantar, preenchido com a versão ativa; **Recarregar com estes valores** manda só o que mudou, nas mesmas máquinas e nas mesmas camadas.
 ### Ver logs de processo
-Abre os Logs da implantação filtrados para esta implantação.
+Abre o Console do cluster da tela Logs filtrado para esta implantação.
 :::
 
 :::note O painel da direita

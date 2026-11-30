@@ -62,10 +62,8 @@ export function UsageButton() {
         aria-label={t("nav.budget")}
         aria-expanded={open}
         className={clsx(
-          "relative flex h-9 w-9 items-center justify-center rounded-lg border transition-colors duration-150",
-          open
-            ? "border-iris/40 bg-iris/12 text-iris"
-            : "border-line bg-raised text-muted hover:border-line-strong hover:text-fg",
+          "relative flex h-6 w-7 items-center justify-center rounded-md transition-colors duration-150",
+          open ? "bg-fg/15 text-fg" : "text-fg/85 hover:bg-fg/10 hover:text-fg",
         )}
       >
         <Gauge className="h-4 w-4" />
@@ -82,7 +80,7 @@ export function UsageButton() {
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             data-testid="usage-popover"
-            className="fixed right-3 top-[3.75rem] z-50 w-[min(22rem,calc(100vw-1.5rem))] origin-top-right sm:absolute sm:right-0 sm:top-11 overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
+            className="fixed right-3 top-9 z-50 w-[min(22rem,calc(100vw-1.5rem))] origin-top-right sm:absolute sm:right-0 sm:top-8 overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
           >
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <span className="font-display text-sm font-semibold text-fg">{t("budget.title")}</span>

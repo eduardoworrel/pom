@@ -40,6 +40,18 @@ For privacy, another machine shares only a summary of itself: its disks come as 
 It is the read-only view of the deployment's active version: the same inspector the Deploy screen edits, with the context, sessions, sampling and the PoM settings it came up with.
 :::
 
+### When a machine fails to load
+
+If a machine could not load its slice, its card shows a red line with the
+engine's own error (for example a CUDA out of memory): at the foot of the card
+on the Flow (an alert icon on a compact card) and at the top of the card in
+Details. **Details** opens a window with the engine, the attempts, the whole
+message, the engine's last log lines and a button to copy it all. No plugin
+needed. Every machine's card
+shows its own reason, so the administrator reads all of them here. On Windows a
+slice that crashed POM is not retried after the restart; deploy it again with
+fewer layers or other settings.
+
 ## Image models
 
 An image model picked in the model chip (marked with an image icon) shows as its pipeline: the **text encoder**, the **diffusion model** and the **VAE**, in the order the image is made, each stage with the machines that serve it. Each machine shows whether it is ready, the round trip from this node and the calls it is serving now. ComfyUI calls each stage from the machine it runs on, and each call goes to the nearest ready replica. **Add replica** puts one more machine on a stage, among those that hold its file; **Undeploy** releases the model on every machine of the list it shows first, from any administrator's node.
@@ -54,7 +66,7 @@ Drag the dotted background to move the map anywhere, past any edge, and drop it 
 ### Undeploy
 **Undeploy** takes the model out of service on every machine of the list it shows first.
 ### Follow the console
-The **Cluster console** at the bottom opens upwards with the process logs of the machines, live.
+The **Cluster console** at the bottom opens upwards with the process and engine logs of the machines, live. It needs no plugin; turn on the collection in Administrative preferences. The Logs plugin keeps the history in Deployment Logs.
 :::
 
 :::warn Other profiles see less

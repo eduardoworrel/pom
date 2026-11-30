@@ -1,0 +1,330 @@
+// @vitest-environment jsdom
+/** The Chat as an MCP client: `@` mentions, plugin tools in the request, confirmation, event cards. */
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Chat } from "./Chat";
+import { LocaleProvider } from "../i18n/provider";
+import { ProfileProvider } from "../lib/profile";
+import { ThemeProvider } from "../lib/theme";
+import { ToastProvider } from "../lib/toast";
+import { ChatSessionProvider } from "../lib/chatStore";
+import type { InferenceHeadsResponse } from "../lib/types";
+import type { McpTool, PluginEvent } from "../lib/mcpClient";
+
+const headQuery = vi.hoisted(() => ({
+  data: undefined as InferenceHeadsResponse | undefined,
+  isLoading: false,
+  isError: false,
+}));
+const thinkingScenario = vi.hoisted(() => ({ enabled: false }));
+const ragScenario = vi.hoisted(() => ({ available: false, collections: [] as string[] }));
+const imageResizeScenario = vi.hoisted(() => ({ calls: [] as number[], reject: false }));
+
+const stream = vi.hoisted(() => ({
+  bodies: [] as Array<Record<string, unknown>>,
+  /** Rounds that answer with a tool call instead of text. */
+  toolCalls: [] as Array<{ name: string; arguments: string }>,
+}));
+
+const fake = vi.hoisted(() => ({
+  open: new Set<string>(),
+  calls: [] as Array<{ name: string; args: unknown }>,
+  eventListener: null as null | ((event: PluginEvent) => void),
+  /** When set, `pom.open_plugin` waits for it. */
+  gate: null as null | Promise<void>,
+}));
+
+vi.mock("../lib/mcpClient", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/mcpClient")>();
+  const builtIns: McpTool[] = [
+    { name: "pom.plugins", inputSchema: { type: "object" }, destructive: false },
+    { name: "pom.open_plugin", inputSchema: { type: "object" }, destructive: false },
+    { name: "pom.close_plugin", inputSchema: { type: "object" }, destructive: false },
+  ];
+  class FakeClient {
+    static async connect() {
+      return new FakeClient();
+    }
+    async plugins() {
+      return [
+        { code: "harness", summary: "Coding agents", tools: 2, open: fake.open.has("harness") },
+        { code: "notes", summary: "Notes", tools: 1, open: fake.open.has("notes") },
+      ];
+    }
+    async listTools(): Promise<McpTool[]> {
+      return fake.open.has("harness")
+        ? [
+            ...builtIns,
+            { name: "harness.send_message", inputSchema: { type: "object" }, destructive: false },
+            { name: "harness.kill", inputSchema: { type: "object" }, destructive: true },
+          ]
+        : builtIns;
+    }
+    async open(code: string) {
+      fake.open.add(code);
+    }
+    async close(code: string) {
+      fake.open.delete(code);
+    }
+    async call(name: string, args: unknown) {
+      fake.calls.push({ name, args });
+      if (name === "pom.open_plugin" && fake.gate) await fake.gate;
+      const code = (args as { code?: string }).code;
+      if (name === "pom.open_plugin" && code) fake.open.add(code);
+      if (name === "pom.close_plugin" && code) fake.open.delete(code);
+      return { text: "done", isError: false, content: [] };
+    }
+    onEvent(fn: (event: PluginEvent) => void) {
+      fake.eventListener = fn;
+      return () => undefined;
+    }
+    onToolsChanged() {
+      return () => undefined;
+    }
+    dispose() {}
+  }
+  return { ...actual, McpClient: FakeClient };
+});
+
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return {
+    ...actual,
+    streamSse: async function* (_path: string, body: unknown) {
+      stream.bodies.push(body as Record<string, unknown>);
+      const call = stream.toolCalls.shift();
+      if (call) {
+        yield JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: call }] } }] });
+      } else {
+        yield JSON.stringify({ choices: [{ delta: { content: "pronto" } }] });
+      }
+      yield "[DONE]";
+    },
+  };
+});
+
+vi.mock("../lib/queries", () => ({
+  useChatAgents: () => ({ data: { agents: [] }, isLoading: false }),
+  useConnection: () => ({ data: { phase: "connected", since: 0, last_error: null } }),
+  useNode: () => ({
+    data: {
+      active_model: "qwen",
+      config: { n_ctx: 4, max_new_tokens: 64 },
+    },
+    isLoading: false,
+    isError: false,
+  }),
+  useCluster: () => ({ data: null }),
+  useLocalCatalog: () => ({ data: undefined }),
+  useChatCapabilities: () => ({
+    data: {
+      vision: "supported",
+      coverage: "complete",
+      thinking: thinkingScenario.enabled ? "supported" : "unsupported",
+      rag: ragScenario.available ? "supported" : "unavailable",
+      rag_collections: ragScenario.collections,
+    },
+  }),
+  useServableModels: () => ({ data: [{ id: "qwen", context_length: 4, max_tokens: 3 }] }),
+  useInferenceHeads: () => headQuery,
+  useChatTelemetryNetwork: () => ({ data: undefined, isLoading: false, isError: false }),
+  usePeerRuntimes: () => [],
+  usePluginUi: () => ({ data: { plugins: [] }, isLoading: false, isError: false }),
+}));
+
+vi.mock("../lib/imageResize", () => {
+  class ImageResizeLimitError extends Error {}
+  return {
+    imageBudgetBytes: (contextTokens: number, usedBytes = 0) => Math.max(0, Math.floor(contextTokens * 0.9) * 4 - usedBytes),
+    ImageResizeLimitError,
+    resizeImageForVision: async (_file: File, maxBytes?: number) => {
+      imageResizeScenario.calls.push(maxBytes ?? 0);
+      if (imageResizeScenario.reject) throw new ImageResizeLimitError();
+      return {
+        data: "data:image/jpeg;base64,ZmFrZQ==",
+        size: 4,
+        width: 512,
+        height: 256,
+        resized: true,
+      };
+    },
+  };
+});
+
+const pdfMock = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock("../lib/pdfDocument", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/pdfDocument")>()),
+  readPdfAsText: pdfMock.read,
+}));
+
+vi.mock("../components/Logo", () => ({
+  LogoFull: () => <div aria-hidden="true" />,
+  LogoMark: () => <div aria-hidden="true" />,
+}));
+
+function mountChat() {
+  return render(
+    <LocaleProvider initialLocale="pt-BR">
+      <ProfileProvider initialProfile="admin">
+        <ThemeProvider>
+          <ToastProvider>
+            <ChatSessionProvider>
+              <Chat />
+            </ChatSessionProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </ProfileProvider>
+    </LocaleProvider>,
+  );
+}
+
+const toolNames = (body: Record<string, unknown> | undefined) =>
+  ((body?.tools as Array<{ function: { name: string } }> | undefined) ?? []).map((tool) => tool.function.name);
+
+async function pickHarness() {
+  const box = screen.getByRole("textbox");
+  fireEvent.change(box, { target: { value: "@" } });
+  const option = await screen.findByRole("option", { name: /@harness/ });
+  fireEvent.mouseDown(option);
+  await waitFor(() => expect(fake.open.has("harness")).toBe(true));
+}
+
+async function sendText(text: string) {
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: /enviar/i }));
+}
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  stream.bodies = [];
+  stream.toolCalls = [];
+  fake.open.clear();
+  fake.calls = [];
+  fake.eventListener = null;
+  fake.gate = null;
+});
+
+describe("Chat with plugin tools", () => {
+  it("typing @ lists plugins from pom.plugins", async () => {
+    mountChat();
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "olá @ha" } });
+    expect(await screen.findByRole("option", { name: /@harness/ })).toBeTruthy();
+    expect(screen.getByText("Coding agents")).toBeTruthy();
+  });
+
+  it("picking harness saves it in the session and sends its tools", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    expect(screen.getByRole("textbox")).toHaveProperty("value", "");
+    await sendText("oi");
+    await screen.findByText("pronto");
+    expect(toolNames(stream.bodies[0])).toContain("harness__send_message");
+    const saved = JSON.parse(window.localStorage.getItem(Object.keys(window.localStorage).find((key) => key.endsWith("chat.sessions"))!)!);
+    expect(saved[0].openPlugins).toEqual(["harness"]);
+  });
+
+  it("without a mention only the built-in tools are sent", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await waitFor(() => expect(fake.eventListener).not.toBeNull());
+    await sendText("oi");
+    await screen.findByText("pronto");
+    expect(toolNames(stream.bodies[0])).toEqual(["pom__plugins", "pom__open_plugin", "pom__close_plugin"]);
+  });
+
+  it("a destructive tool asks for confirmation before calling", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    stream.toolCalls.push({ name: "harness__kill", arguments: "{\"id\":1}" });
+    await sendText("mata");
+    const run = await screen.findByRole("button", { name: "Executar" });
+    expect(fake.calls).toEqual([]);
+    fireEvent.click(run);
+    await screen.findByText("pronto");
+    expect(fake.calls).toEqual([{ name: "harness.kill", args: { id: 1 } }]);
+    const second = stream.bodies[1].messages as Array<{ role: string; tool_call_id?: string; content?: string }>;
+    expect(second.at(-1)).toMatchObject({ role: "tool", content: "done" });
+  });
+
+  it("an event from an open plugin renders a card", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    await waitFor(() => expect(fake.eventListener).not.toBeNull());
+    act(() => {
+      fake.eventListener!({ plugin: "other", type: "x", payload: {} });
+      fake.eventListener!({ plugin: "harness", type: "agent.finished", payload: { agent: "a1" } });
+    });
+    const cards = await screen.findAllByTestId("plugin-event-card");
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain("agent.finished");
+  });
+
+  it("a plugin the model opens gets its chip and its events render", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await waitFor(() => expect(fake.eventListener).not.toBeNull());
+    stream.toolCalls.push({ name: "pom__open_plugin", arguments: "{\"code\":\"harness\"}" });
+    await sendText("abre o harness");
+    await screen.findByText("pronto");
+    expect(screen.getByRole("button", { name: "Remover harness desta conversa" })).toBeTruthy();
+    expect(toolNames(stream.bodies[1])).toContain("harness__send_message");
+    act(() => fake.eventListener!({ plugin: "harness", type: "agent.finished", payload: {} }));
+    expect(await screen.findByTestId("plugin-event-card")).toBeTruthy();
+  });
+
+  it("a plugin the model closes loses its chip", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    expect(screen.getByRole("button", { name: "Remover harness desta conversa" })).toBeTruthy();
+    stream.toolCalls.push({ name: "pom__close_plugin", arguments: "{\"code\":\"harness\"}" });
+    await sendText("fecha o harness");
+    await screen.findByText("pronto");
+    expect(screen.queryByRole("button", { name: "Remover harness desta conversa" })).toBeNull();
+    expect(fake.open.has("harness")).toBe(false);
+  });
+
+  it("switching conversation during a round that opens a plugin leaves the other conversation's plugins alone", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await waitFor(() => expect(fake.eventListener).not.toBeNull());
+    let release!: () => void;
+    fake.gate = new Promise<void>((resolve) => (release = resolve));
+    stream.toolCalls.push({ name: "pom__open_plugin", arguments: "{\"code\":\"harness\"}" });
+    await sendText("abre o harness");
+    await waitFor(() => expect(fake.calls.some((call) => call.name === "pom.open_plugin")).toBe(true));
+    fireEvent.click(screen.getAllByRole("button", { name: /conversa nova/i })[0]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "@no" } });
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /@notes/ }));
+    expect(await screen.findByRole("button", { name: "Remover notes desta conversa" })).toBeTruthy();
+    act(() => release());
+    const key = () => Object.keys(window.localStorage).find((name) => name.endsWith("chat.sessions"))!;
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(key()) ?? "[]") as Array<{ openPlugins?: string[]; messages: Array<{ content: string }> }>;
+      const streamed = saved.find((entry) => entry.messages.some((message) => message.content === "pronto"));
+      expect(streamed?.openPlugins).toEqual(["harness"]);
+    });
+    expect(screen.getByRole("button", { name: "Remover notes desta conversa" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remover harness desta conversa" })).toBeNull();
+  });
+
+  it("a chip removed while the answer streams stays removed", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    let release!: () => void;
+    fake.gate = new Promise<void>((resolve) => (release = resolve));
+    stream.toolCalls.push({ name: "pom__open_plugin", arguments: "{\"code\":\"notes\"}" });
+    await sendText("abre notes");
+    await waitFor(() => expect(fake.calls.some((call) => call.name === "pom.open_plugin")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Remover harness desta conversa" }));
+    act(() => release());
+    await screen.findByText("pronto");
+    expect(screen.queryByRole("button", { name: "Remover harness desta conversa" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remover notes desta conversa" })).toBeTruthy();
+  });
+});

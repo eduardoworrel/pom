@@ -323,8 +323,8 @@ impl PomDb {
             connection.execute(
                 "INSERT INTO api_keys
                     (id, key_hash, key_hint, label, node_id, origin_node_id, active, created_at,
-                     user_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     user_id, plugin_tools)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(id) DO UPDATE SET
                     label = excluded.label,
                     node_id = excluded.node_id,
@@ -354,6 +354,7 @@ impl PomDb {
                     key.active as i64,
                     &key.created_at,
                     &key.user_id,
+                    key.plugin_tools as i64,
                 ],
             )?;
             Ok(())
@@ -445,6 +446,26 @@ impl PomDb {
                 params![NODE_API_KEY_SECRET, value],
             )?;
             Ok(())
+        })
+    }
+
+    /// Turn the `/mcp` permission of an existing active key on or off. Returns
+    /// the updated row, or `None` for an unknown or revoked key.
+    pub fn set_api_key_plugin_tools(&self, id: &str, enabled: bool) -> Result<Option<ApiKey>> {
+        self.with_write("set API key plugin tools", |connection| {
+            let changed = connection.execute(
+                "UPDATE api_keys SET plugin_tools = ? WHERE id = ? AND active = 1",
+                params![enabled as i64, id],
+            )?;
+            if changed == 0 {
+                return Ok(None);
+            }
+            let key = connection.query_row(
+                &format!("SELECT {API_KEY_COLUMNS} FROM api_keys WHERE id = ?"),
+                params![id],
+                api_key_from_row,
+            )?;
+            Ok(Some(key))
         })
     }
 
@@ -1575,6 +1596,7 @@ impl PomDb {
             active: true,
             created_at: marker.into(),
             user_id: String::new(),
+            plugin_tools: false,
         };
         self.insert_api_key(&key)
     }
@@ -1929,6 +1951,21 @@ fn ensure_schema(connection: &Connection) -> Result<()> {
             [],
         )?;
     }
+    let has_plugin_tools = connection
+        .prepare("PRAGMA table_info(api_keys)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .iter()
+        .any(|column| column == "plugin_tools");
+    if !has_plugin_tools {
+        // Keys that also open this machine's plugin tools at `/mcp`. Every
+        // key minted before the column stays inference only.
+        connection.execute(
+            "ALTER TABLE api_keys ADD COLUMN plugin_tools INTEGER NOT NULL DEFAULT 0
+                CHECK (plugin_tools IN (0, 1))",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -2026,7 +2063,8 @@ pub(crate) fn secure_database_permissions(path: &Path) -> Result<()> {
 
 /// Columns of an `ApiKey`, in `api_key_from_row` order.
 const API_KEY_COLUMNS: &str =
-    "id, key_hash, key_hint, label, node_id, origin_node_id, active, created_at, user_id";
+    "id, key_hash, key_hint, label, node_id, origin_node_id, active, created_at, user_id,
+     plugin_tools";
 
 /// `local_secrets` row holding this node's own API key (`node_api_key`).
 const NODE_API_KEY_SECRET: &str = "node_api_key";
@@ -2042,6 +2080,7 @@ fn api_key_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApiKey> {
         active: row.get::<_, i64>(6)? != 0,
         created_at: row.get(7)?,
         user_id: row.get(8)?,
+        plugin_tools: row.get::<_, i64>(9)? != 0,
     })
 }
 
@@ -2255,6 +2294,7 @@ mod tests {
             active: true,
             created_at: "2026-09-02T10:00:00Z".into(),
             user_id: String::new(),
+            plugin_tools: false,
         })
         .unwrap();
         assert!(db.api_key_for_token("sk-secret").unwrap().is_some());
@@ -2274,6 +2314,7 @@ mod tests {
             active: true,
             created_at: "2026-09-02T10:00:00Z".into(),
             user_id: String::new(),
+            plugin_tools: false,
         };
         reopened.insert_api_key(&key).unwrap();
         assert!(reopened.api_key_for_token("sk-secret").unwrap().is_none());
@@ -2304,6 +2345,7 @@ mod tests {
                 active: true,
                 created_at: "2026-09-07T00:00:00Z".into(),
                 user_id: String::new(),
+                plugin_tools: false,
             })
             .unwrap();
         }
@@ -2635,6 +2677,7 @@ mod tests {
             active: true,
             created_at: created.into(),
             user_id: String::new(),
+            plugin_tools: false,
         };
         db.insert_api_key(&key("old", "pom-n1", "n1", "2026-01-01"))
             .unwrap();
@@ -2723,6 +2766,65 @@ mod tests {
                 );
             }
         }
+        remove_database(&path);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A database from before `plugin_tools`: opening adds the column and
+    /// every key already there stays inference only.
+    #[test]
+    fn an_older_database_gets_plugin_tools_off() {
+        let root = temporary_path("plugin-tools-migration");
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join(DATABASE_FILENAME);
+        let secret = "sk-pom-older-key";
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch(&format!(
+                    "CREATE TABLE api_keys (
+                        id TEXT PRIMARY KEY,
+                        key_hash TEXT NOT NULL UNIQUE,
+                        key_hint TEXT NOT NULL DEFAULT '',
+                        label TEXT NOT NULL,
+                        node_id TEXT NOT NULL,
+                        origin_node_id TEXT NOT NULL DEFAULT '',
+                        active INTEGER NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL,
+                        user_id TEXT NOT NULL DEFAULT ''
+                     );
+                     INSERT INTO api_keys VALUES
+                        ('older', '{}', '', 'older', 'n1', 'n1', 1, '2026-01-01', '');",
+                    crate::auth::api_key_hash(secret)
+                ))
+                .unwrap();
+        }
+        let db = PomDb::open(&path).expect("open and migrate");
+        let key = db.api_key_for_token(secret).unwrap().expect("the key survives");
+        assert!(!key.plugin_tools);
+        db.insert_api_key(&ApiKey {
+            id: "newer".into(),
+            key_hash: crate::auth::api_key_hash("sk-pom-newer-key"),
+            key_hint: String::new(),
+            label: "newer".into(),
+            node_id: "n1".into(),
+            origin_node_id: "n1".into(),
+            active: true,
+            created_at: "2026-01-02".into(),
+            user_id: String::new(),
+            plugin_tools: true,
+        })
+        .unwrap();
+        drop(db);
+        let reopened = PomDb::open(&path).expect("reopen already migrated");
+        let flags: Vec<_> = reopened
+            .api_keys()
+            .unwrap()
+            .into_iter()
+            .map(|key| (key.id, key.plugin_tools))
+            .collect();
+        assert_eq!(flags, vec![("older".into(), false), ("newer".into(), true)]);
+        drop(reopened);
         remove_database(&path);
         let _ = std::fs::remove_dir_all(root);
     }

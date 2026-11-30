@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { LobbyHardwareCard } from "../components/LobbyHardwareCard";
 import { Button, Empty, Input, PageHeader, Tabs } from "../components/ui";
+import { delegationLabel } from "../lib/adminDelegation";
 import { admissionsApi, useAdmissions, type AdmissionRecord } from "../lib/admissions";
 import { downloadNetworkChatFile, postNetworkChat } from "../lib/api";
 import { isNearBottom } from "../lib/chatScroll";
@@ -199,6 +200,7 @@ function LobbyThreadHeader({ candidate, request, nodeName, deciding, onDecide }:
           <span className="font-mono">{shortNodeId(candidate)}</span>
           {" · "}
           {request ? t("lobby.threadRequest", { role: request.validator ? t("lobby.validatorRole") : t(`network.enrollment.${request.role}`) }) : t("lobby.threadNoRequest")}
+          {request && delegationLabel(request, t) && <span data-testid="lobby-thread-delegation">{" · "}{delegationLabel(request, t)}</span>}
         </p>
       </div>
       {request && (

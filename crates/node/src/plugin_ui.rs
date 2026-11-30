@@ -92,6 +92,17 @@ pub(crate) struct PluginUiManifest {
     /// Optional PNG served by the plugin and used in the navigation menu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_image: Option<String>,
+    /// Optional PNG for the app itself (Services, Plugins), apart from the
+    /// menu: `icon_image` replaces the icon of every menu entry, which a
+    /// plugin with several entries (the logs plugin) does not want. Without
+    /// it, the screens use `icon_image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_icon: Option<String>,
+    /// The product's name per language (`en` required when present): what
+    /// Services and the other plugin lists call the app, instead of its first
+    /// menu label (the logs plugin is "Business Pack", not "Logs").
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub display_name: std::collections::BTreeMap<String, String>,
     /// Short description per language (`en` required when present), shown on
     /// the Plugins screen.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -263,6 +274,8 @@ fn normalize_ui_manifest_documentation(value: Value) -> Result<Value, String> {
 }
 
 const MAX_SCREENSHOTS: usize = 8;
+/// Longest product name a manifest gives per language.
+const MAX_DISPLAY_NAME_TEXT: usize = 60;
 const MAX_DESCRIPTION_TEXT: usize = 2000;
 
 /// Safe relative path inside the repository or `https://` URL without
@@ -304,10 +317,23 @@ impl PluginUiManifest {
         if manifest.plugin_code != expected_code {
             return Err("manifest plugin_code is not that of the installed plugin".into());
         }
+        if let Some(icon) = &manifest.app_icon {
+            if !icon.ends_with(".png") || !manifest.assets.iter().any(|asset| asset == icon) {
+                return Err("app_icon must be a declared PNG asset".into());
+            }
+        }
         if let Some(icon) = &manifest.icon_image {
             if !icon.ends_with(".png") || !manifest.assets.iter().any(|asset| asset == icon) {
                 return Err("icon_image must be a declared PNG asset".into());
             }
+        }
+        if !manifest.display_name.is_empty()
+            && (!manifest.display_name.contains_key("en")
+                || manifest.display_name.iter().any(|(locale, text)| {
+                    !valid_locale(locale) || text.trim().is_empty() || text.len() > MAX_DISPLAY_NAME_TEXT
+                }))
+        {
+            return Err("display_name needs en and short names per language".into());
         }
         if !manifest.description.is_empty()
             && (!manifest.description.contains_key("en")
@@ -419,7 +445,7 @@ impl PluginUiManifest {
     }
 
     pub(crate) fn is_icon_image(&self, asset: &str) -> bool {
-        self.icon_image.as_deref() == Some(asset)
+        self.icon_image.as_deref() == Some(asset) || self.app_icon.as_deref() == Some(asset)
     }
 
     /// What the shell loads for an installed plugin even while its process is
@@ -431,6 +457,7 @@ impl PluginUiManifest {
     pub(crate) fn shell_assets(&self) -> Vec<String> {
         let mut assets: Vec<String> = self.i18n.values().cloned().collect();
         assets.extend(self.icon_image.clone());
+        assets.extend(self.app_icon.clone());
         assets.extend(
             self.assets
                 .iter()
@@ -498,7 +525,15 @@ struct ActivePluginUi {
     manifest: PluginUiManifest,
     /// On-demand plugin: the menu shows the X when `running` and opens the process on click.
     on_demand: bool,
+    /// The manifest's lifecycle and the operator's override on this machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lifecycle_default: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lifecycle_override: Option<String>,
     running: bool,
+    /// Resident memory of the running host's process tree, where measurable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memory_bytes: Option<u64>,
 }
 
 /// `GET /api/ui/plugins/ui`: manifests of the active plugins. An on-demand plugin
@@ -517,11 +552,63 @@ pub(crate) async fn list_plugin_ui(State(state): State<crate::gateway::GatewaySt
                 version: status.plugin_version.clone(),
                 manifest,
                 on_demand: status.on_demand,
+                lifecycle_default: status.lifecycle_default.clone(),
+                lifecycle_override: status.lifecycle_override.clone(),
                 running: status.running,
+                memory_bytes: if status.running {
+                    state.plugins.memory_bytes(&status.code).await
+                } else {
+                    None
+                },
             });
         }
     }
     axum::Json(json!({ "plugins": out })).into_response()
+}
+
+/// The Chat's agent list: each ACP agent with the proxy path the browser
+/// opens (`/api/ui/plugins/<code>/proxy<acp.path>`) and the folder its
+/// sessions start in (`cwd`: the machine's shared projects workspace, which
+/// ACP's `session/new` needs as an absolute path).
+pub(crate) fn chat_agents_json(
+    agents: &[crate::plugin_services::PluginService],
+    cwd: &str,
+) -> serde_json::Value {
+    let agents: Vec<serde_json::Value> = agents
+        .iter()
+        .filter_map(|agent| {
+            let acp = agent.acp.as_ref()?;
+            Some(json!({
+                "plugin_code": agent.plugin_code,
+                "id": agent.id,
+                "name": agent.name,
+                "version": agent.version,
+                "status": agent.status,
+                "proxy_path": format!("{}{}", crate::plugin_proxy::proxy_prefix(&agent.plugin_code), acp.path),
+                "protocol_version": acp.protocol_version,
+                "cwd": cwd,
+            }))
+        })
+        .collect();
+    json!({ "agents": agents })
+}
+
+/// `GET /api/ui/chat/agents`: the ACP agents of this machine's plugins, for
+/// the operator. A user session gets an empty list: an agent runs commands
+/// on the machine, and the plugin proxy is not on the user surface either.
+pub(crate) async fn chat_agents(
+    State(state): State<crate::gateway::GatewayState>,
+    principal: Option<axum::Extension<crate::user_session::SessionPrincipal>>,
+) -> Response {
+    if principal.is_some_and(|axum::Extension(principal)| principal.is_user()) {
+        return axum::Json(json!({ "agents": [] })).into_response();
+    }
+    let cwd = state.auth.read().await.workspace_root_path();
+    axum::Json(chat_agents_json(
+        &state.plugins.acp_agents().await,
+        &cwd.display().to_string(),
+    ))
+    .into_response()
 }
 
 /// `POST /api/ui/plugins/:code/open`: starts the process of an on-demand plugin.
@@ -565,13 +652,84 @@ async fn plugin_lifecycle(
         )
             .into_response();
     }
+    // Stopping the engine this machine serves its model with releases that
+    // model first, as an unload: otherwise the supervisor sees the engine go
+    // and starts it again (`plugin_engine::run` opens an on-demand engine).
+    if !open
+        && state
+            .runtime
+            .config()
+            .await
+            .is_some_and(|cfg| cfg.inference_service.as_deref() == Some(code))
+    {
+        state.runtime.stop().await;
+        tracing::info!(plugin_code = %code, "model released: its inference engine was stopped from the interface");
+    }
     let result = if open {
         state.plugins.open_on_demand(code).await
     } else {
         state.plugins.close_on_demand(code).await
     };
+    crate::plugin_services::invalidate_services();
     match result {
         Ok(()) => axum::Json(json!({ "code": code, "running": open })).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            axum::Json(json!({ "error": error })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct LifecycleRequest {
+    /// `on_demand`, `resident`, or absent/null to follow the manifest again.
+    #[serde(default)]
+    lifecycle: Option<String>,
+}
+
+/// `POST /api/ui/plugins/:code/lifecycle`: how a plugin loads on this
+/// machine - on demand (started when opened or needed, closed to free its
+/// memory) or always on (started with POM, restarted by the heartbeat). The
+/// operator's choice wins over the manifest's `lifecycle`; `null` gives it
+/// back. Local to the machine, like every plugin route.
+pub(crate) async fn plugin_lifecycle_set(
+    State(state): State<crate::gateway::GatewayState>,
+    Path(code): Path<String>,
+    headers: axum::http::HeaderMap,
+    axum::Json(request): axum::Json<LifecycleRequest>,
+) -> Response {
+    if !crate::plugin_proxy::same_origin(&headers) {
+        return (
+            StatusCode::FORBIDDEN,
+            axum::Json(json!({ "error": "cross-origin plugin call" })),
+        )
+            .into_response();
+    }
+    let choice = match request.lifecycle.as_deref() {
+        None => None,
+        Some("on_demand") => Some(true),
+        Some("resident") => Some(false),
+        Some(other) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                axum::Json(json!({ "error": format!("unknown lifecycle {other:?}: on_demand or resident") })),
+            )
+                .into_response()
+        }
+    };
+    match state.plugins.set_lifecycle(&code, choice).await {
+        Ok(()) => {
+            crate::plugin_services::invalidate_services();
+            let status = state.plugins.status(&code).await;
+            axum::Json(json!({
+                "code": code,
+                "on_demand": status.as_ref().map(|s| s.on_demand),
+                "running": status.as_ref().map(|s| s.running),
+                "lifecycle_override": status.and_then(|s| s.lifecycle_override),
+            }))
+            .into_response()
+        }
         Err(error) => (
             StatusCode::BAD_GATEWAY,
             axum::Json(json!({ "error": error })),
@@ -741,6 +899,41 @@ pub(crate) async fn plugin_asset(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn goose_agent(status: &str) -> crate::plugin_services::PluginService {
+        let answer = serde_json::json!({"services": [{"id": "goose", "kind": "acp_agent",
+            "name": "Goose", "status": status, "version": "1.57.0",
+            "acp": {"path": "/acp", "protocol_version": 1}}]});
+        crate::plugin_services::parse_services("goose", &answer).remove(0)
+    }
+
+    #[test]
+    fn chat_agents_lists_agents_with_their_proxy_path() {
+        let shown = chat_agents_json(&[goose_agent("ready")], "/data/workspace");
+        assert_eq!(
+            shown,
+            serde_json::json!({"agents": [{"plugin_code": "goose", "id": "goose", "name": "Goose",
+                "version": "1.57.0", "status": "ready", "proxy_path": "/api/ui/plugins/goose/proxy/acp",
+                "protocol_version": 1, "cwd": "/data/workspace"}]})
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_agents_is_empty_for_a_user_session() {
+        let state = crate::gateway::testkit::state_with("node", vec![]).await;
+        let user = crate::user_session::SessionPrincipal::User(crate::user_session::UserIdentity {
+            user_id: "u1".into(),
+            label: "U".into(),
+            email: None,
+            provider: "p".into(),
+            plugin: "p".into(),
+        });
+        let response = chat_agents(State(state.clone()), Some(axum::Extension(user))).await;
+        let body = crate::gateway::testkit::body_of(response).await;
+        assert_eq!(body, serde_json::json!({"agents": []}));
+        let response = chat_agents(State(state), None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
 
     fn manifest() -> Value {
         json!({
@@ -1052,12 +1245,34 @@ mod tests {
         assert!(PluginUiManifest::parse("base", manifest(duplicated, json!({}))).is_err());
         for extra in [
             json!({ "description": { "pt-BR": "without en" } }),
+            json!({ "display_name": { "pt-BR": "without en" } }),
+            json!({ "display_name": { "en": "" } }),
             json!({ "screenshots": ["../fora.png"] }),
             json!({ "screenshots": ["docs/script.js"] }),
             json!({ "screenshots": ["http://example.com/a.png"] }),
         ] {
             assert!(PluginUiManifest::parse("base", manifest(menu.clone(), extra)).is_err());
         }
+    }
+
+    /// A product name per language reaches the screens as it came.
+    #[test]
+    fn a_display_name_is_kept_for_the_screens() {
+        let mut value = manifest();
+        value["display_name"] = json!({ "en": "Business Pack", "pt-BR": "Business Pack" });
+        value["app_icon"] = json!("ui/icon.png");
+        value["assets"].as_array_mut().unwrap().push(json!("ui/icon.png"));
+        let parsed = PluginUiManifest::parse("logs", value.clone()).expect("valid manifest");
+        assert_eq!(parsed.display_name.get("en").map(String::as_str), Some("Business Pack"));
+        let shown = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(shown["display_name"]["en"], "Business Pack");
+        assert_eq!(shown["app_icon"], "ui/icon.png");
+        // The app icon is served as PNG and kept for a stopped plugin.
+        assert!(parsed.is_icon_image("ui/icon.png"));
+        assert!(parsed.shell_assets().contains(&"ui/icon.png".to_string()));
+        // An app icon outside the declared assets is refused.
+        value["app_icon"] = json!("ui/other.png");
+        assert!(PluginUiManifest::parse("logs", value).is_err());
     }
 
     /// The manifest the `logs` plugin (pom-plugin-logs) ships today.

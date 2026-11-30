@@ -91,6 +91,13 @@ body,
   height: 100%;
 }
 
+/* A dock window's frame (`?pom-window=1`, `lib/windowFrame.ts`): see-through,
+   so the window's blur of the desktop shows behind a translucent side list. */
+html[data-window-frame],
+html[data-window-frame] body {
+  background: transparent;
+}
+
 body {
   @apply bg-ink text-fg font-sans antialiased;
   /* This is a full-screen app: scroll belongs to internal panels, never the
@@ -1051,4 +1058,15 @@ body {
 }
 .pom-plugin-open {
   display: contents;
+}
+
+/* A Notification Center widget (components/pieces/NotificationCenter.tsx):
+   translucent and blurred over whatever is behind it, like macOS's. */
+.pom-widget {
+  border-radius: 1.1rem;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(var(--surface) / 0.55);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
 }

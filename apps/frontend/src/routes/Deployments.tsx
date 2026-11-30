@@ -180,6 +180,10 @@ function RedeployPanel({
       <DeploymentInspector
         value={params}
         onChange={setParams}
+        chatTemplateSource={(() => {
+          const node = row.deployment.nodes.find((n) => n.primary) ?? row.deployment.nodes[0];
+          return node?.source_model_path ? { path: node.source_model_path, nodeId: node.node_id } : null;
+        })()}
         pomDevMode={pomDevMode}
         showHiddenStateDtype={params.hidden_state_dtype != null}
         inferenceService={engine ?? undefined}
@@ -444,7 +448,7 @@ function Row({
         <td className="whitespace-nowrap px-5 py-3">
           <div className="flex flex-col items-start gap-1">
             <a
-              href={`/deployments/logs?deploy_id=${encodeURIComponent(d.deploy_id)}`}
+              href={`/logs/console?deploy_id=${encodeURIComponent(d.deploy_id)}`}
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-line px-2.5 text-[0.8rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-fg"
             >
               <Terminal className="h-3.5 w-3.5" />

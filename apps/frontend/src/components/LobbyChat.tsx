@@ -84,6 +84,9 @@ export function LobbyChat({ network, endpoint, onClose, layout = "modal", backLa
   // Validators are still in development: the option stays hidden for now.
   // A worker may ask to join as a validator: it re-runs sampled work and serves no model.
   const [asValidator, setAsValidator] = useState(false);
+  // A worker may let the admins manage it on its behalf (download models,
+  // send files, manage plugins). Off unless the operator checks it.
+  const [delegated, setDelegated] = useState<boolean | null>(null);
   const [asking, setAsking] = useState(false);
   const [joinConfirm, setJoinConfirm] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -191,6 +194,8 @@ export function LobbyChat({ network, endpoint, onClose, layout = "modal", backLa
           role,
           name: network?.name ?? "",
           ...(role === "worker" && asValidator ? { validator: true } : {}),
+          // Asking again keeps what the pending request already said.
+          ...(role === "worker" ? { admin_delegated: delegated ?? admission?.admin_delegated === true } : {}),
         }),
       );
     } catch {
@@ -280,6 +285,15 @@ export function LobbyChat({ network, endpoint, onClose, layout = "modal", backLa
                       <span>
                         <span className="block text-fg">{t("lobby.asValidator")}</span>
                         <span className="block text-[0.68rem] text-faint">{t("lobby.asValidatorHint")}</span>
+                      </span>
+                    </label>
+                  )}
+                  {askRole === "worker" && (
+                    <label className="flex items-start gap-2 text-xs text-muted">
+                      <input type="checkbox" className="mt-0.5" data-testid="lobby-delegated" checked={delegated === true} onChange={(event) => setDelegated(event.target.checked)} />
+                      <span>
+                        <span className="block text-fg">{t("lobby.delegation.delegated")}</span>
+                        <span className="block text-[0.68rem] text-faint">{t("lobby.delegation.delegatedHint")}</span>
                       </span>
                     </label>
                   )}

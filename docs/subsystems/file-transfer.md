@@ -274,7 +274,17 @@ is lost, the remote side falls into the dead-connection path and reports the
 real reason. A job cancelled by someone is never overwritten by an anonymous
 "failed".
 
-## 7. Automatic accept - development only
+## 7. Automatic accept
+
+**On a delegated worker.** A worker whose operator delegated its management to
+the admins (`Config.admin_delegated`, `security-model.md`) accepts an offer
+without a click when an admin of the trust chain signed it
+(`accepts_for_admin`): the offer is a signed control call
+(`control_post_json`), so the signer is known. An offer from a non-admin, or on
+a worker that did not delegate, waits on the shelf as before. If the accept
+cannot start, the offer goes back to the shelf, as below.
+
+**Development only.**
 
 `POM_DEV_AUTO_ACCEPT_TRANSFERS` makes the **receiver** accept every offer
 without a click. It is a variable of the receiving process, read **once** at

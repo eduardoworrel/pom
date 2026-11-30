@@ -37,6 +37,10 @@ export type PluginEventType =
   | "deployment.started"
   | "model.serving"
   | "model.stopped"
+  /** A message from another plugin of this machine (`POST /api/plugin-host/message`), to the target only. */
+  | "plugin.message"
+  /** The operator answered (or let expire) a plugin notice with buttons, to that plugin only. */
+  | "notification.answer"
   /** The person clicked "Try again" on the plugin's loader error (`lib/pluginLoader.ts`). */
   | "loader.retry";
 
@@ -46,6 +50,8 @@ const NODE_EVENT_TYPES: readonly PluginEventType[] = [
   "deployment.started",
   "model.serving",
   "model.stopped",
+  "plugin.message",
+  "notification.answer",
 ];
 
 export interface PluginEvent<P = Record<string, unknown>> {
@@ -138,6 +144,68 @@ export function publishPluginEvent<P extends Record<string, unknown>>(
   target = "*",
 ): PluginEvent<P> {
   return deliver(envelope(type, payload, target));
+}
+
+export interface NodeNotice {
+  id: string | null;
+  code: string;
+  title: string;
+  body?: string;
+  level: "info" | "success" | "warning" | "error";
+  createdAt: string;
+  /** Confirmation buttons (`notify.actions`), answered from the bell. */
+  actions?: { id: string; label: string }[];
+  /** When an unanswered confirmation expires (ISO 8601). */
+  expiresAt?: string;
+}
+
+/**
+ * A `plugin.notice` the node published for a notice a plugin's own process
+ * raised (`POST /api/plugin-host/notify`). `undefined`: not a notice; `null`: a
+ * notice too malformed to show.
+ */
+export function readNodeNotice(value: unknown): NodeNotice | null | undefined {
+  const event = value as { type?: unknown; payload?: unknown } | null;
+  if (typeof event !== "object" || event === null || event.type !== "plugin.notice") return undefined;
+  const payload = event.payload as Record<string, unknown> | null;
+  if (typeof payload !== "object" || payload === null) return null;
+  const code = typeof payload.plugin_code === "string" ? payload.plugin_code : "";
+  const title = typeof payload.title === "string" ? payload.title.trim() : "";
+  if (!code || !title) return null;
+  const levels = ["info", "success", "warning", "error"] as const;
+  return {
+    id: typeof payload.message_id === "string" ? payload.message_id : null,
+    code,
+    title,
+    body: typeof payload.body === "string" && payload.body ? payload.body : undefined,
+    level: levels.find((level) => level === payload.level) ?? "info",
+    createdAt: typeof payload.sent_at === "string" ? payload.sent_at : new Date().toISOString(),
+    ...readNoticeActions(payload),
+  };
+}
+
+function readNoticeActions(payload: Record<string, unknown>): Pick<NodeNotice, "actions" | "expiresAt"> {
+  if (!Array.isArray(payload.actions)) return {};
+  const actions = payload.actions.filter(
+    (action): action is { id: string; label: string } =>
+      typeof action === "object" && action !== null
+      && typeof (action as { id?: unknown }).id === "string"
+      && typeof (action as { label?: unknown }).label === "string",
+  ).map(({ id, label }) => ({ id, label }));
+  if (actions.length === 0) return {};
+  return {
+    actions,
+    expiresAt: typeof payload.expires_at === "string" ? payload.expires_at : undefined,
+  };
+}
+
+/** A `notification.answer` the node published: which notice closed and how. */
+export function readNoticeAnswer(value: unknown): { noticeId: string; action: string } | undefined {
+  const event = value as { type?: unknown; payload?: unknown } | null;
+  if (typeof event !== "object" || event === null || event.type !== "notification.answer") return undefined;
+  const payload = event.payload as { notice_id?: unknown; action?: unknown } | null;
+  if (typeof payload?.notice_id !== "string" || typeof payload.action !== "string") return undefined;
+  return { noticeId: payload.notice_id, action: payload.action };
 }
 
 /**
@@ -276,7 +344,18 @@ export async function runPluginCommand(command: unknown): Promise<NotificationRe
     if (outcome !== "delivered") return fail(outcome);
     return respond(code, { request_id: requestId, kind, action: "delivered" });
   }
-  if (!executor) return fail("host_unavailable");
+  if (!executor) {
+    // A plugin screen in a dock window (an iframe of this panel) has no
+    // executor of its own: the shell's runs the command - its bell, dialog
+    // and toasts - and the answer is published here, where the plugin listens.
+    const shell = parentRunner();
+    if (!shell) return fail("host_unavailable");
+    try {
+      return respond(code || "*", await shell(command));
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error));
+    }
+  }
   if (!code || !executor.isPlugin(code)) return fail("plugin_unknown");
   try {
     if (value.type === "notification.notify") {
@@ -295,6 +374,24 @@ export async function runPluginCommand(command: unknown): Promise<NotificationRe
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));
   }
+}
+
+type Runner = (command: unknown) => Promise<NotificationResponse>;
+const RUNNER = "__pomRunPluginCommand";
+
+/** The shell's command runner, seen from a dock window's frame (same origin). */
+function parentRunner(): Runner | null {
+  try {
+    if (typeof window === "undefined" || window.parent === window) return null;
+    return ((window.parent as unknown as Record<string, unknown>)[RUNNER] as Runner | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// The top window offers its runner to the frames of its dock windows.
+if (typeof window !== "undefined" && window.parent === window) {
+  (window as unknown as Record<string, unknown>)[RUNNER] = runPluginCommand;
 }
 
 /** Channels without the SDK: `CustomEvent` on the `window` and same-origin `postMessage`. */

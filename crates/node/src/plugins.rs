@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, RwLock as StdRwLock};
+use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use tokio::sync::{Mutex, RwLock};
 
 /// The Request Statistics/Logs plugin. It is named because `crate::reqlog`,
@@ -66,6 +66,15 @@ const DEVELOPMENT_INSTALL_SETTING_PREFIX: &str = "plugin_dev_install:";
 const GITHUB_REPOSITORIES_SETTING: &str = "plugin_github_repositories";
 const PREFERENCES_SETTING_PREFIX: &str = "plugin_preferences:";
 const UI_MANIFEST_SETTING_PREFIX: &str = "plugin_ui_manifest:";
+/// The operator's choice of how a plugin loads on this machine (`on_demand`
+/// or `resident`), over the manifest's `lifecycle` (`set_lifecycle`).
+const LIFECYCLE_SETTING_PREFIX: &str = "plugin_lifecycle:";
+/// The last ACP agents a plugin announced, kept so the Chat can offer them
+/// (and wake the plugin) while its on-demand process is stopped.
+const ACP_AGENTS_SETTING_PREFIX: &str = "plugin_acp_agents:";
+/// The inference services an on-demand plugin last published, kept so a
+/// stopped engine is still offered to the deploy screen (status `stopped`).
+const INFERENCE_SERVICES_SETTING_PREFIX: &str = "plugin_inference_services:";
 /// `plugin_ui_asset:<code>:<path>`: the last copy of an asset the shell needs
 /// while the plugin's process is down (its i18n catalogs and menu icon), as the
 /// host answered `ui.asset`. See `PluginRuntime::shell_asset`.
@@ -796,6 +805,12 @@ pub(crate) struct PersistedPluginState {
     pub plugin_path: Option<String>,
     #[serde(default)]
     pub preferences_schema: Option<enterprise_protocol::PluginPreferencesSchema>,
+    /// The installed release's sandbox; `None` for a legacy plugin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<enterprise_protocol::PluginSandbox>,
+    /// The installed release's MCP tools; `None` when it declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<enterprise_protocol::PluginTools>,
     /// Last installation/handshake failure, without changing the license state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installation_error: Option<String>,
@@ -818,6 +833,10 @@ struct PublicPluginInstallState {
     size: u64,
     plugin_path: String,
     preferences_schema: Option<enterprise_protocol::PluginPreferencesSchema>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sandbox: Option<enterprise_protocol::PluginSandbox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tools: Option<enterprise_protocol::PluginTools>,
     installed_at: String,
 }
 
@@ -830,6 +849,11 @@ struct DevelopmentPluginInstallState {
     size: u64,
     plugin_path: String,
     installed_at: String,
+    /// From the source's release manifest at rebuild time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sandbox: Option<enterprise_protocol::PluginSandbox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tools: Option<enterprise_protocol::PluginTools>,
 }
 
 /// A version update available for installation - of the plugin itself, never of
@@ -886,9 +910,28 @@ pub(crate) struct PluginStatus {
     pub preferences_schema: Option<enterprise_protocol::PluginPreferencesSchema>,
     #[serde(default)]
     pub preferences: Option<enterprise_protocol::PluginPreferences>,
-    /// On-demand plugin: the manifest declares `lifecycle: "on_demand"`.
+    /// The sandbox the installed release declares. `None` is a legacy plugin,
+    /// which runs without a sandbox; the Plugins screen says so.
+    #[serde(default)]
+    pub sandbox: Option<enterprise_protocol::PluginSandbox>,
+    /// Whether the plugin's host runs inside that sandbox. Always `false`
+    /// until `pom-plugin-host` applies it (phase 2 of the sandbox plan): the
+    /// screen must not claim an isolation the node does not give yet.
+    #[serde(default)]
+    pub sandbox_enforced: bool,
+    /// The level the running host reported: `baseline` or `pid_namespace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox_level: Option<enterprise_protocol::SandboxLevel>,
+    /// On-demand plugin on this machine: the operator's choice, else the
+    /// manifest's `lifecycle: "on_demand"`.
     #[serde(default)]
     pub on_demand: bool,
+    /// The manifest's own lifecycle: `on_demand` or `resident`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifecycle_default: Option<String>,
+    /// The operator's choice for this machine, when it overrides the manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifecycle_override: Option<String>,
     /// `true` when the host process is running. An on-demand plugin can
     /// be `active` (installed and licensed) with `running` false.
     #[serde(default)]
@@ -920,7 +963,12 @@ impl PluginStatus {
             github_repository: None,
             preferences_schema: None,
             preferences: None,
+            sandbox: None,
+            sandbox_enforced: false,
+            sandbox_level: None,
             on_demand: false,
+            lifecycle_default: None,
+            lifecycle_override: None,
             running: false,
         }
     }
@@ -968,13 +1016,24 @@ pub(crate) struct PluginRuntime {
     /// `lifecycle: "on_demand"` of the last known manifest. It comes from the cache, so
     /// it applies at boot, before any process starts.
     on_demand: std::sync::atomic::AtomicBool,
+    /// The operator's lifecycle for this machine: 0 none (the manifest
+    /// decides), 1 on demand, 2 resident (`set_lifecycle`).
+    lifecycle_override: std::sync::atomic::AtomicU8,
     /// This plugin's secret for the node's loopback API (`crate::plugin_host_api`),
     /// new at every start of the node and handed over in `host.configure`.
     host_api_token: String,
+    /// Set by the manager: fired when what this plugin offers as MCP tools may
+    /// have changed (activation, deactivation, update, license stop).
+    tools_changed: std::sync::OnceLock<tokio::sync::broadcast::Sender<()>>,
 }
 
 /// What the node hands to each plugin host through the `host.configure` operation.
 type HostContext = Arc<StdRwLock<Option<serde_json::Value>>>;
+
+/// Plugins that always run, whatever their manifest or the operator says: the
+/// logs plugin (the business pack) records every request and serves the
+/// quota, so a stopped process would leave gaps in both.
+pub(crate) const ALWAYS_ON_PLUGINS: &[&str] = &["logs"];
 
 impl PluginRuntime {
     fn new(
@@ -1012,6 +1071,20 @@ impl PluginRuntime {
             })
             .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok());
         let on_demand = manifest_is_on_demand(ui_manifest_raw.as_ref());
+        let lifecycle_override = database
+            .as_ref()
+            .and_then(|database| {
+                database
+                    .local_setting_json(&format!("{LIFECYCLE_SETTING_PREFIX}{code}"))
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|value| serde_json::from_str::<String>(&value).ok())
+            .map_or(0, |value| match value.as_str() {
+                "on_demand" => 1,
+                "resident" => 2,
+                _ => 0,
+            });
         Self {
             code: code.to_owned(),
             service,
@@ -1030,13 +1103,70 @@ impl PluginRuntime {
             ui_manifest_raw: Arc::new(Mutex::new(ui_manifest_raw)),
             shell_assets_kept: std::sync::atomic::AtomicBool::new(false),
             on_demand: std::sync::atomic::AtomicBool::new(on_demand),
+            lifecycle_override: std::sync::atomic::AtomicU8::new(lifecycle_override),
             host_api_token: hex::encode(rand::random::<[u8; 32]>()),
+            tools_changed: std::sync::OnceLock::new(),
         }
     }
 
-    /// `true` when the plugin manifest declares `lifecycle: "on_demand"`.
+    /// Whether the plugin runs on demand on this machine: the operator's
+    /// choice (`set_lifecycle`) when there is one, else the manifest's
+    /// `lifecycle`. Boot, heartbeat, open and close all read it.
     fn on_demand(&self) -> bool {
+        if ALWAYS_ON_PLUGINS.contains(&self.code.as_str()) {
+            return false;
+        }
+        match self.lifecycle_override.load(std::sync::atomic::Ordering::Acquire) {
+            1 => true,
+            2 => false,
+            _ => self.manifest_on_demand(),
+        }
+    }
+
+    /// The manifest's own `lifecycle: "on_demand"`.
+    fn manifest_on_demand(&self) -> bool {
         self.on_demand.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// The operator's lifecycle for this machine, if any.
+    fn lifecycle_override(&self) -> Option<&'static str> {
+        match self.lifecycle_override.load(std::sync::atomic::Ordering::Acquire) {
+            1 => Some("on_demand"),
+            2 => Some("resident"),
+            _ => None,
+        }
+    }
+
+    /// Sets how this plugin loads on this machine (`Some(true)` on demand,
+    /// `Some(false)` always on, `None` back to the manifest), kept in
+    /// `pom.db`. Turning it always on starts the process now, as boot would;
+    /// turning it on demand leaves a running process up, to be closed when
+    /// the operator wants.
+    pub(crate) async fn set_lifecycle(&self, on_demand: Option<bool>) -> Result<(), String> {
+        if on_demand == Some(true) && ALWAYS_ON_PLUGINS.contains(&self.code.as_str()) {
+            return Err("this plugin is always on and cannot load on demand".into());
+        }
+        let key = format!("{LIFECYCLE_SETTING_PREFIX}{}", self.code);
+        if let Some(database) = &self.database {
+            let saved = match on_demand {
+                Some(true) => database.save_local_setting(&key, &"on_demand"),
+                Some(false) => database.save_local_setting(&key, &"resident"),
+                None => database.delete_local_setting(&key).map(|_| ()),
+            };
+            saved.map_err(|error| format!("the choice could not be saved: {error}"))?;
+        }
+        self.lifecycle_override.store(
+            match on_demand {
+                Some(true) => 1,
+                Some(false) => 2,
+                None => 0,
+            },
+            std::sync::atomic::Ordering::Release,
+        );
+        if !self.on_demand() && self.status.read().await.active && self.host.lock().await.is_none() {
+            self.start_installed_host().await?;
+        }
+        Ok(())
     }
 
     /// Starts the plugin host and already hands it the node context, if any.
@@ -1049,10 +1179,139 @@ impl PluginRuntime {
         &self,
         path: &std::path::Path,
     ) -> anyhow::Result<crate::plugin_host::PluginHost> {
+        let declared = self.installed_sandbox().await;
+        self.start_host_in(path, declared).await
+    }
+
+    /// Starts the host of an artifact whose install state is not stored yet:
+    /// `start_host` reads the sandbox from the stored state, which during an
+    /// install still names the previous artifact (or none), so the new release
+    /// must hand in its own.
+    async fn start_host_in(
+        &self,
+        path: &std::path::Path,
+        declared: Option<enterprise_protocol::PluginSandbox>,
+    ) -> anyhow::Result<crate::plugin_host::PluginHost> {
         let database_path = self.plugin_database_path();
-        let host = crate::plugin_host::PluginHost::start(&self.code, path, &database_path).await?;
+        let sandbox = match declared {
+            Some(sandbox) if !sandbox_switched_off() => {
+                let context = self
+                    .host_context
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+                    .unwrap_or_default();
+                let model_dirs: Vec<String> = context["model_dirs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|dir| dir.as_str().map(str::to_owned))
+                    .collect();
+                sandbox_launch(
+                    &self.code,
+                    path,
+                    &database_path,
+                    &sandbox,
+                    context["workspace_root"].as_str(),
+                    &model_dirs,
+                    std::env::var_os("HOME").map(std::path::PathBuf::from).as_deref(),
+                )?
+            }
+            _ => None,
+        };
+        let host = crate::plugin_host::PluginHost::start(
+            &self.code,
+            path,
+            &database_path,
+            sandbox.as_ref(),
+        )
+        .await?;
         self.configure_host(&host).await;
+        self.flush_stale_confirms(&host).await;
         Ok(host)
+    }
+
+    /// The sandbox the artifact that runs declares: a development build
+    /// replaces the release.
+    async fn installed_sandbox(&self) -> Option<enterprise_protocol::PluginSandbox> {
+        if let Some(development) = self
+            .development_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+        {
+            return development.sandbox.clone();
+        }
+        if let Some(persisted) = self.persisted.lock().await.as_ref() {
+            return persisted.sandbox.clone();
+        }
+        self.public_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+            .and_then(|installed| installed.sandbox.clone())
+    }
+
+    fn notify_tools_changed(&self) {
+        if let Some(sender) = self.tools_changed.get() {
+            let _ = sender.send(());
+        }
+    }
+
+    /// The MCP tools the artifact that runs declares (see `installed_sandbox`).
+    pub(crate) async fn installed_tools(&self) -> Option<enterprise_protocol::PluginTools> {
+        if let Some(development) = self
+            .development_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+        {
+            return development.tools.clone();
+        }
+        if let Some(persisted) = self.persisted.lock().await.as_ref() {
+            return persisted.tools.clone();
+        }
+        self.public_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+            .and_then(|installed| installed.tools.clone())
+    }
+
+    /// Confirmations that were open when the node last stopped
+    /// (`Confirms::mark_stale_at_boot`) reach the plugin as
+    /// `notification.answer {action: "expired", by: null}` when its host starts.
+    async fn flush_stale_confirms(&self, host: &crate::plugin_host::PluginHost) {
+        let Some(database) = &self.database else {
+            return;
+        };
+        let key = format!("{STALE_CONFIRMS_PREFIX}{}", self.code);
+        let stale: Vec<String> = database
+            .local_setting_json(&key)
+            .ok()
+            .flatten()
+            .and_then(|value| serde_json::from_str(&value).ok())
+            .unwrap_or_default();
+        let mut delivered = true;
+        for notice_id in stale {
+            let envelope = plugin_event_envelope(
+                "notification.answer",
+                &self.code,
+                serde_json::json!({ "notice_id": notice_id, "action": "expired", "by": null }),
+            );
+            let request = serde_json::json!({ "operation": "host.event", "event": envelope });
+            if let Err(error) = host.query(request).await {
+                tracing::warn!(plugin_code = %self.code, %error, "expired confirmation not delivered; retried at the next host start");
+                delivered = false;
+            }
+        }
+        if delivered {
+            let _ = database.delete_local_setting(&key);
+        }
     }
 
     /// `host.configure`: the local OpenAI endpoint and the API key the plugin
@@ -1072,10 +1331,12 @@ impl PluginRuntime {
             object.insert("operation".into(), "host.configure".into());
             // The shared context names where the node's API is; the secret is this plugin's own.
             if let Some(base_url) = object.remove("host_api_base_url") {
-                object.insert(
-                    "host_api".into(),
-                    serde_json::json!({"base_url": base_url, "token": self.host_api_token}),
-                );
+                let mut host_api =
+                    serde_json::json!({"base_url": base_url, "token": self.host_api_token});
+                if let Some(socket) = object.remove("host_api_socket") {
+                    host_api["socket_path"] = socket;
+                }
+                object.insert("host_api".into(), host_api);
             }
             let licensed_schema = self
                 .persisted
@@ -1157,6 +1418,9 @@ impl PluginRuntime {
     pub(crate) async fn status(&self) -> PluginStatus {
         let mut status = self.status.read().await.clone();
         status.on_demand = self.on_demand();
+        status.lifecycle_default =
+            Some(if self.manifest_on_demand() { "on_demand" } else { "resident" }.to_owned());
+        status.lifecycle_override = self.lifecycle_override().map(str::to_owned);
         status.running = self.host.lock().await.is_some();
         let public_install = self
             .public_install
@@ -1171,6 +1435,15 @@ impl PluginRuntime {
             .clone()
             .filter(|installed| installed.fingerprint == self.fingerprint);
         status.development_install = development_install.is_some();
+        status.sandbox = self.installed_sandbox().await;
+        let level = self
+            .host
+            .lock()
+            .await
+            .as_ref()
+            .and_then(crate::plugin_host::PluginHost::sandbox_level);
+        status.sandbox_enforced = status.sandbox.is_some() && level.is_some();
+        status.sandbox_level = level;
         status.github_repository = public_install
             .as_ref()
             .and_then(|installed| installed.repository_url.clone());
@@ -1544,6 +1817,12 @@ impl PluginRuntime {
     /// and starts the host. Single entry point used both in production and in
     /// this module's tests.
     async fn activate_and_install(&self, license_key: &str) -> Result<(), LicenseClientError> {
+        let result = self.activate_and_install_inner(license_key).await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn activate_and_install_inner(&self, license_key: &str) -> Result<(), LicenseClientError> {
         let _guard = self.update_lock.lock().await;
         self.activate(license_key).await?;
         let result = self.install_pending_activation().await;
@@ -1599,7 +1878,10 @@ impl PluginRuntime {
                     previous.plugin_path.as_ref().map(std::path::PathBuf::from)
                 }),
             };
-        let host = match self.start_host(&path).await {
+        let host = match self
+            .start_host_in(&path, manifest.manifest.sandbox.clone())
+            .await
+        {
             Ok(host) => host,
             Err(error) => {
                 if let Some(previous_path) = previous_path.as_deref().filter(|path| path.is_file())
@@ -1624,6 +1906,8 @@ impl PluginRuntime {
         persisted.plugin_sha256 = manifest.manifest.sha256.clone();
         persisted.plugin_path = Some(path.to_string_lossy().into_owned());
         persisted.preferences_schema = manifest.manifest.preferences.clone();
+        persisted.sandbox = manifest.manifest.sandbox.clone();
+        persisted.tools = manifest.manifest.tools.clone();
         persisted.installation_error = None;
         persisted.last_success_at = Some(chrono::Utc::now().to_rfc3339());
         if let Some(database) = &self.database {
@@ -1772,6 +2056,8 @@ impl PluginRuntime {
             plugin_sha256: response.plugin_manifest.sha256,
             plugin_path: None,
             preferences_schema: response.plugin_manifest.preferences.clone(),
+            sandbox: response.plugin_manifest.sandbox.clone(),
+            tools: response.plugin_manifest.tools.clone(),
             installation_error: None,
         };
         if let Some(database) = &self.database {
@@ -1802,6 +2088,12 @@ impl PluginRuntime {
     }
 
     async fn deactivate(&self) -> Result<(), LicenseClientError> {
+        let result = self.deactivate_inner().await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn deactivate_inner(&self) -> Result<(), LicenseClientError> {
         let public_install = self.public_install.lock().await.clone();
         let development_install = self.development_install.lock().await.clone();
         let status_snapshot = self.status.read().await.clone();
@@ -2045,6 +2337,17 @@ impl PluginRuntime {
         operation: &str,
         query: serde_json::Value,
     ) -> Option<serde_json::Value> {
+        self.query_audit_with_timeout(operation, query, None).await
+    }
+
+    /// [`Self::query_audit`] with an explicit IPC timeout (`None`: the host's
+    /// default).
+    pub(crate) async fn query_audit_with_timeout(
+        &self,
+        operation: &str,
+        query: serde_json::Value,
+        timeout: Option<std::time::Duration>,
+    ) -> Option<serde_json::Value> {
         if !self.status().await.active {
             return None;
         }
@@ -2056,7 +2359,11 @@ impl PluginRuntime {
                 serde_json::Value::String(operation.into()),
             );
         }
-        match host.query(payload).await {
+        let result = match timeout {
+            Some(timeout) => host.query_with_timeout(payload, timeout).await,
+            None => host.query(payload).await,
+        };
+        match result {
             Ok(result) => Some(result),
             Err(error) => {
                 tracing::warn!(plugin_code = %self.code, error = %error, "plugin query failed");
@@ -2203,6 +2510,11 @@ impl PluginRuntime {
         if !self.on_demand() {
             return Err("this plugin is not on demand".into());
         }
+        self.start_installed_host().await
+    }
+
+    /// Starts the installed plugin's process when it is not running.
+    async fn start_installed_host(&self) -> Result<(), String> {
         if !self.status.read().await.active {
             return Err("the plugin is not active on this node".into());
         }
@@ -2327,6 +2639,15 @@ impl PluginRuntime {
     }
 
     pub(crate) async fn heartbeat(&self, nonce: &str) -> Result<(), LicenseClientError> {
+        let result = self.heartbeat_inner(nonce).await;
+        if result.is_err() {
+            // A refused lease can stop the host.
+            self.notify_tools_changed();
+        }
+        result
+    }
+
+    async fn heartbeat_inner(&self, nonce: &str) -> Result<(), LicenseClientError> {
         let persisted = self.persisted.lock().await.clone().ok_or_else(|| {
             LicenseClientError::new(LicenseErrorCode::LeaseUnknown, "No local lease.")
         })?;
@@ -2626,6 +2947,15 @@ impl PluginRuntime {
         &self,
         requested_release_id: &str,
     ) -> Result<(), LicenseClientError> {
+        let result = self.apply_update_inner(requested_release_id).await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn apply_update_inner(
+        &self,
+        requested_release_id: &str,
+    ) -> Result<(), LicenseClientError> {
         let _guard = self.update_lock.lock().await;
         let status = self.status().await;
         if !status.active {
@@ -2677,7 +3007,10 @@ impl PluginRuntime {
         if let Some(host) = self.host.lock().await.take() {
             let _ = host.stop().await;
         }
-        let host = self.start_host(&path).await.map_err(|error| {
+        let host = self
+            .start_host_in(&path, manifest.manifest.sandbox.clone())
+            .await
+            .map_err(|error| {
             LicenseClientError::new(LicenseErrorCode::ServerError, error.to_string())
         })?;
         *self.host.lock().await = Some(host);
@@ -2688,6 +3021,8 @@ impl PluginRuntime {
         persisted.plugin_sha256 = manifest.manifest.sha256.clone();
         persisted.plugin_path = Some(path.to_string_lossy().into_owned());
         persisted.preferences_schema = manifest.manifest.preferences.clone();
+        persisted.sandbox = manifest.manifest.sandbox.clone();
+        persisted.tools = manifest.manifest.tools.clone();
         persisted.installed_at = Some(chrono::Utc::now().to_rfc3339());
         persisted.last_success_at = Some(chrono::Utc::now().to_rfc3339());
         if let Some(database) = &self.database {
@@ -2709,6 +3044,18 @@ impl PluginRuntime {
     }
 
     async fn install_public_github_release(
+        &self,
+        repository: &crate::plugin_github::GithubRepository,
+        downloaded: crate::plugin_github::DownloadedRelease,
+    ) -> Result<(), LicenseClientError> {
+        let result = self
+            .install_public_github_release_inner(repository, downloaded)
+            .await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn install_public_github_release_inner(
         &self,
         repository: &crate::plugin_github::GithubRepository,
         downloaded: crate::plugin_github::DownloadedRelease,
@@ -2772,6 +3119,8 @@ impl PluginRuntime {
             size: manifest.size,
             plugin_path: path.to_string_lossy().into_owned(),
             preferences_schema: manifest.preferences.clone(),
+            sandbox: manifest.sandbox.clone(),
+            tools: manifest.tools.clone(),
             installed_at: chrono::Utc::now().to_rfc3339(),
         };
         if let Some(old_host) = self.host.lock().await.take() {
@@ -2783,7 +3132,7 @@ impl PluginRuntime {
                 ));
             }
         }
-        let host = match self.start_host(&path).await {
+        let host = match self.start_host_in(&path, installed.sandbox.clone()).await {
             Ok(host) => host,
             Err(error) => {
                 if let Some(old_path) = old_path.as_deref().filter(|path| path.is_file()) {
@@ -2862,6 +3211,21 @@ impl PluginRuntime {
     async fn install_development_artifact(
         &self,
         bytes: &[u8],
+        sandbox: Option<enterprise_protocol::PluginSandbox>,
+        tools: Option<enterprise_protocol::PluginTools>,
+    ) -> Result<String, LicenseClientError> {
+        let result = self
+            .install_development_artifact_inner(bytes, sandbox, tools)
+            .await;
+        self.notify_tools_changed();
+        result
+    }
+
+    async fn install_development_artifact_inner(
+        &self,
+        bytes: &[u8],
+        sandbox: Option<enterprise_protocol::PluginSandbox>,
+        tools: Option<enterprise_protocol::PluginTools>,
     ) -> Result<String, LicenseClientError> {
         let _guard = self.update_lock.lock().await;
         if bytes.is_empty() || bytes.len() as u64 > 512 * 1024 * 1024 {
@@ -2910,7 +3274,7 @@ impl PluginRuntime {
                 ));
             }
         }
-        let host = match self.start_host(&path).await {
+        let host = match self.start_host_in(&path, sandbox.clone()).await {
             Ok(host) => host,
             Err(error) => {
                 if let Some(old_path) = old_path.as_deref().filter(|path| path.is_file()) {
@@ -2946,6 +3310,8 @@ impl PluginRuntime {
             size: bytes.len() as u64,
             plugin_path: path.to_string_lossy().into_owned(),
             installed_at: installed_at.clone(),
+            sandbox,
+            tools,
         };
 
         let save_result = if let Some(database) = &self.database {
@@ -3036,12 +3402,210 @@ pub(crate) struct PluginManager {
     fingerprint: Fingerprint,
     service: Arc<dyn LicenseService>,
     database: Option<Arc<crate::db::PomDb>>,
-    runtimes: StdRwLock<HashMap<String, Arc<PluginRuntime>>>,
+    runtimes: Arc<StdRwLock<HashMap<String, Arc<PluginRuntime>>>>,
     host_context: HostContext,
     github_client: crate::plugin_github::GithubReleaseClient,
     github_repositories: StdRwLock<HashMap<String, crate::plugin_github::GithubRepository>>,
     github_repositories_lock: Mutex<()>,
-    events: PluginEventHub,
+    events: Arc<PluginEventHub>,
+    tools_changed: tokio::sync::broadcast::Sender<()>,
+    /// Plugin notices that carry confirmation buttons and await an answer.
+    confirms: Arc<Confirms>,
+}
+
+/// The open confirmation notices, and what closing one needs: the event
+/// queue, the runtimes (resolved by code at delivery) and the local store
+/// that keeps the open ids per plugin across a node restart.
+struct Confirms {
+    pending: StdMutex<HashMap<String, PendingConfirm>>,
+    events: Arc<PluginEventHub>,
+    runtimes: Arc<StdRwLock<HashMap<String, Arc<PluginRuntime>>>>,
+    database: Option<Arc<crate::db::PomDb>>,
+}
+
+/// Local setting with the confirmation ids a plugin has open, kept so a node
+/// restart can tell the plugin they expired.
+const OPEN_CONFIRMS_PREFIX: &str = "plugin_open_confirms:";
+/// Ids that were open when the node last stopped; the plugin gets them as
+/// `expired` when its host next starts.
+const STALE_CONFIRMS_PREFIX: &str = "plugin_stale_confirms:";
+/// How long a closed confirmation is kept, so a late answer is `409`; after
+/// it the entry is dropped and a late answer is `404`.
+const CLOSED_CONFIRM_GRACE: std::time::Duration = std::time::Duration::from_secs(600);
+
+impl Confirms {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, PendingConfirm>> {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Writes the plugin's open ids to the local store (none: the key goes).
+    fn persist(&self, plugin: &str) {
+        let Some(database) = &self.database else {
+            return;
+        };
+        // The lock is held across computing and writing, so an older snapshot
+        // can never be written after a newer one.
+        let pending = self.lock();
+        let open: Vec<String> = pending
+            .iter()
+            .filter(|(_, pending)| pending.plugin == plugin && !pending.closed)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let key = format!("{OPEN_CONFIRMS_PREFIX}{plugin}");
+        let result = if open.is_empty() {
+            database.delete_local_setting(&key).map(|_| ())
+        } else {
+            database.save_local_setting(&key, &open)
+        };
+        if let Err(error) = result {
+            tracing::warn!(plugin_code = %plugin, %error, "could not save open confirmations");
+        }
+        drop(pending);
+    }
+
+    /// At node start: every id still recorded as open was open when the node
+    /// stopped. They move to the stale list the runtime flushes as `expired`.
+    fn mark_stale_at_boot(database: &crate::db::PomDb) {
+        let keys = database
+            .local_setting_keys_with_prefix(OPEN_CONFIRMS_PREFIX)
+            .unwrap_or_default();
+        for key in keys {
+            let plugin = &key[OPEN_CONFIRMS_PREFIX.len()..];
+            let read = |key: &str| -> Vec<String> {
+                database
+                    .local_setting_json(key)
+                    .ok()
+                    .flatten()
+                    .and_then(|value| serde_json::from_str(&value).ok())
+                    .unwrap_or_default()
+            };
+            let stale_key = format!("{STALE_CONFIRMS_PREFIX}{plugin}");
+            let mut stale = read(&stale_key);
+            stale.extend(read(&key));
+            // The open key goes only once the stale list is safely written.
+            match database.save_local_setting(&stale_key, &stale) {
+                Ok(()) => {
+                    let _ = database.delete_local_setting(&key);
+                }
+                Err(error) => {
+                    tracing::warn!(plugin_code = %plugin, %error, "could not mark open confirmations stale");
+                }
+            }
+        }
+    }
+
+    /// Closes a pending confirmation once and delivers `notification.answer`
+    /// to the plugin's native backend (its runtime resolved now) and screens.
+    async fn close(
+        self: &Arc<Self>,
+        notice_id: &str,
+        action: &str,
+        by: serde_json::Value,
+    ) -> Result<(), NoticeAnswerError> {
+        let plugin = {
+            let mut pending = self.lock();
+            let entry = pending
+                .get_mut(notice_id)
+                .ok_or(NoticeAnswerError::NotFound)?;
+            if entry.closed {
+                return Err(NoticeAnswerError::Closed);
+            }
+            entry.closed = true;
+            entry.plugin.clone()
+        };
+        self.persist(&plugin);
+        let confirms = self.clone();
+        let id = notice_id.to_owned();
+        tokio::spawn(async move {
+            tokio::time::sleep(CLOSED_CONFIRM_GRACE).await;
+            confirms.lock().remove(&id);
+        });
+        let envelope = plugin_event_envelope(
+            "notification.answer",
+            &plugin,
+            serde_json::json!({ "notice_id": notice_id, "action": action, "by": by }),
+        );
+        self.events.push(envelope.clone());
+        let runtime = self
+            .runtimes
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&plugin)
+            .cloned();
+        if let Some(runtime) = runtime {
+            runtime.send_host_event(envelope).await;
+        }
+        Ok(())
+    }
+}
+
+/// A button on a plugin notice (`notify.actions`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct NoticeAction {
+    pub id: String,
+    pub label: String,
+}
+
+/// A plugin notice with buttons the operator has not answered yet.
+#[derive(Debug, Clone)]
+struct PendingConfirm {
+    plugin: String,
+    actions: Vec<String>,
+    closed: bool,
+}
+
+/// How long a confirmation waits when the plugin names no expiry.
+pub(crate) const DEFAULT_CONFIRM_EXPIRY_S: u64 = 900;
+/// The longest expiry a plugin may ask for (a day).
+const MAX_CONFIRM_EXPIRY_S: u64 = 86_400;
+const MAX_NOTICE_ACTIONS: usize = 3;
+const MAX_ACTION_LABEL_CHARS: usize = 40;
+
+/// `^[a-z][a-z0-9_]{0,31}$`; `expired` is reserved for the node.
+fn valid_action_id(value: &str) -> bool {
+    value.len() <= 32
+        && value.bytes().next().is_some_and(|byte| byte.is_ascii_lowercase())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        && value != "expired"
+}
+
+/// Why answering a confirmation failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoticeAnswerError {
+    /// No notice with buttons by that id was ever raised here.
+    NotFound,
+    /// Answered already, or expired.
+    Closed,
+    /// Not one of the notice's buttons.
+    InvalidAction,
+}
+
+/// The largest `payload` of a plugin-to-plugin message.
+pub(crate) const MAX_PLUGIN_MESSAGE_BYTES: usize = 64 * 1024;
+const MAX_NOTICE_TITLE_BYTES: usize = 200;
+const MAX_NOTICE_BODY_BYTES: usize = 4000;
+
+/// Why a plugin message or notice was not delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PluginMessageError {
+    Invalid,
+    TooLarge,
+    NotInstalled,
+    NotRunning,
+}
+
+/// A message `type`: what the receiving plugin dispatches on.
+fn valid_message_type(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.bytes().next().is_some_and(|byte| byte.is_ascii_alphanumeric())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 /// How many `pom-plugin-events/v1` events the node keeps for the interface to
@@ -3101,6 +3665,138 @@ impl PluginManager {
             tokio::spawn(async move { runtime.send_host_event(envelope).await });
         }
         seq
+    }
+
+    /// `plugin.message` from one plugin to another on this machine
+    /// (`POST /api/plugin-host/message`): to the target's native backend
+    /// (`host.event`) and, through the queue the interface reads, to the
+    /// target's screens only. `from` is the sender's token, never a field the
+    /// sender fills. Answers the message id.
+    pub(crate) async fn send_plugin_message(
+        &self,
+        from: &str,
+        target: &str,
+        message_type: &str,
+        payload: serde_json::Value,
+    ) -> Result<String, PluginMessageError> {
+        if !is_valid_plugin_code(target) || !valid_message_type(message_type) {
+            return Err(PluginMessageError::Invalid);
+        }
+        if serde_json::to_vec(&payload).map_or(true, |bytes| bytes.len() > MAX_PLUGIN_MESSAGE_BYTES) {
+            return Err(PluginMessageError::TooLarge);
+        }
+        let runtime = self.runtime_for(target).ok_or(PluginMessageError::NotInstalled)?;
+        let status = runtime.status().await;
+        if !status.active {
+            return Err(PluginMessageError::NotInstalled);
+        }
+        if !status.running {
+            return Err(PluginMessageError::NotRunning);
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let envelope = plugin_event_envelope(
+            "plugin.message",
+            target,
+            serde_json::json!({ "id": id, "from": from, "type": message_type, "payload": payload }),
+        );
+        self.events.push(envelope.clone());
+        runtime.send_host_event(envelope).await;
+        Ok(id)
+    }
+
+    /// A notice a plugin's own process raises (`POST /api/plugin-host/notify`):
+    /// the interface shows it like the screen's `notification.notify` with
+    /// `scope: "local"`, in the bell and as a toast. Answers the notice id.
+    ///
+    /// With `actions` (1 to 3) the bell
+    /// shows them, the first answer ([`Self::answer_notice`]) wins and reaches
+    /// the plugin as the native event `notification.answer {notice_id, action,
+    /// by}`; after `expires_in_s` without an answer it gets `action: "expired"`.
+    /// Without actions it is a plain notice.
+    pub(crate) fn plugin_confirm(
+        &self,
+        from: &str,
+        title: &str,
+        body: Option<&str>,
+        level: &str,
+        actions: &[NoticeAction],
+        expires_in_s: u64,
+    ) -> Result<String, PluginMessageError> {
+        let title = title.trim();
+        let mut seen = HashSet::new();
+        if title.is_empty()
+            || title.len() > MAX_NOTICE_TITLE_BYTES
+            || body.is_some_and(|body| body.len() > MAX_NOTICE_BODY_BYTES)
+            || !matches!(level, "info" | "success" | "warning" | "error")
+            || actions.len() > MAX_NOTICE_ACTIONS
+            || !(1..=MAX_CONFIRM_EXPIRY_S).contains(&expires_in_s)
+            || actions.iter().any(|action| {
+                !valid_action_id(&action.id)
+                    || !seen.insert(action.id.as_str())
+                    || action.label.trim().is_empty()
+                    || action.label.chars().count() > MAX_ACTION_LABEL_CHARS
+            })
+        {
+            return Err(PluginMessageError::Invalid);
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let mut payload = serde_json::json!({
+            "message_id": id,
+            "plugin_code": from,
+            "title": title,
+            "body": body.unwrap_or_default(),
+            "level": level,
+            "sent_at": chrono::Utc::now().to_rfc3339(),
+        });
+        if !actions.is_empty() {
+            let expires_at =
+                chrono::Utc::now() + chrono::Duration::seconds(expires_in_s as i64);
+            payload["actions"] = serde_json::json!(actions);
+            payload["expires_at"] = serde_json::json!(expires_at.to_rfc3339());
+            self.confirms.lock().insert(
+                id.clone(),
+                PendingConfirm {
+                    plugin: from.to_owned(),
+                    actions: actions.iter().map(|action| action.id.clone()).collect(),
+                    closed: false,
+                },
+            );
+            self.confirms.persist(from);
+            let confirms = self.confirms.clone();
+            let notice_id = id.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(expires_in_s)).await;
+                let _ = confirms
+                    .close(&notice_id, "expired", serde_json::Value::Null)
+                    .await;
+            });
+        }
+        self.events
+            .push(plugin_event_envelope("plugin.notice", from, payload));
+        Ok(id)
+    }
+
+    /// The operator's answer to a plugin notice with buttons
+    /// (`POST /api/ui/notifications/:id/answer`). Only the first answer counts.
+    pub(crate) async fn answer_notice(
+        &self,
+        notice_id: &str,
+        action: &str,
+        by: &str,
+    ) -> Result<(), NoticeAnswerError> {
+        {
+            let confirms = self.confirms.lock();
+            let pending = confirms.get(notice_id).ok_or(NoticeAnswerError::NotFound)?;
+            if pending.closed {
+                return Err(NoticeAnswerError::Closed);
+            }
+            if !pending.actions.iter().any(|known| known == action) {
+                return Err(NoticeAnswerError::InvalidAction);
+            }
+        }
+        self.confirms
+            .close(notice_id, action, serde_json::json!(by))
+            .await
     }
 
     /// Events with a sequence greater than `after`. Without `after`, only the
@@ -3168,18 +3864,32 @@ impl PluginManager {
             })
             .and_then(|value| serde_json::from_str(&value).ok())
             .unwrap_or_default();
+        if let Some(database) = &database {
+            Confirms::mark_stale_at_boot(database);
+        }
+        let runtimes = Arc::new(StdRwLock::new(runtimes));
+        let events: Arc<PluginEventHub> = Arc::default();
+        let confirms = Arc::new(Confirms {
+            pending: StdMutex::default(),
+            events: events.clone(),
+            runtimes: runtimes.clone(),
+            database: database.clone(),
+        });
         let manager = Arc::new(Self {
             fingerprint,
             service,
             database,
-            runtimes: StdRwLock::new(runtimes),
+            runtimes,
             host_context,
             github_client,
             github_repositories: StdRwLock::new(github_repositories),
             github_repositories_lock: Mutex::new(()),
-            events: PluginEventHub::default(),
+            events,
+            tools_changed: tokio::sync::broadcast::channel(16).0,
+            confirms,
         });
         for runtime in manager.runtime_values() {
+            let _ = runtime.tools_changed.set(manager.tools_changed.clone());
             if restore_on_boot {
                 tokio::spawn({
                     let runtime = runtime.clone();
@@ -3356,6 +4066,14 @@ impl PluginManager {
             .unwrap_or_default()
     }
 
+    /// Resident memory of a running plugin's host and everything it started
+    /// (`process_memory`); `None` when stopped or not measurable here.
+    pub(crate) async fn memory_bytes(&self, code: &str) -> Option<u64> {
+        let runtime = self.runtime_for(code)?;
+        let pid = runtime.host.lock().await.as_ref()?.pid().await?;
+        crate::process_memory::resident_tree_bytes(pid)
+    }
+
     pub(crate) fn runtime_for(&self, code: &str) -> Option<Arc<PluginRuntime>> {
         self.runtimes
             .read()
@@ -3385,6 +4103,7 @@ impl PluginManager {
             self.database.clone(),
             self.host_context.clone(),
         ));
+        let _ = runtime.tools_changed.set(self.tools_changed.clone());
         runtimes.insert(code.to_owned(), runtime.clone());
         drop(runtimes);
         runtime.spawn_heartbeat_supervisor();
@@ -3474,7 +4193,7 @@ impl PluginManager {
                 exit_code: None,
             })?;
         let installed_at = runtime
-            .install_development_artifact(&built.bytes)
+            .install_development_artifact(&built.bytes, built.sandbox.clone(), built.tools.clone())
             .await
             .map_err(|_| crate::plugin_dev::DevPluginError {
                 code: crate::plugin_dev::DevPluginErrorCode::InstallFailed,
@@ -3734,6 +4453,27 @@ impl PluginManager {
         }
     }
 
+    /// Fired when what plugins offer as MCP tools may have changed: an
+    /// activation, deactivation, update or license stop.
+    pub(crate) fn tools_changed(&self) -> tokio::sync::broadcast::Receiver<()> {
+        self.tools_changed.subscribe()
+    }
+
+    /// The tools each active plugin declares, by code (see `plugin_tools`).
+    pub(crate) async fn active_tools(&self) -> Vec<(String, enterprise_protocol::PluginTools)> {
+        let mut found = Vec::new();
+        for runtime in self.runtime_values() {
+            if !runtime.status().await.active {
+                continue;
+            }
+            if let Some(tools) = runtime.installed_tools().await {
+                found.push((runtime.code.clone(), tools));
+            }
+        }
+        found.sort_by(|left, right| left.0.cmp(&right.0));
+        found
+    }
+
     pub(crate) async fn query_audit(
         &self,
         code: &str,
@@ -3741,6 +4481,19 @@ impl PluginManager {
         query: serde_json::Value,
     ) -> Option<serde_json::Value> {
         self.runtime_for(code)?.query_audit(operation, query).await
+    }
+
+    /// [`Self::query_audit`] with an explicit IPC timeout.
+    pub(crate) async fn query_audit_with_timeout(
+        &self,
+        code: &str,
+        operation: &str,
+        query: serde_json::Value,
+        timeout: std::time::Duration,
+    ) -> Option<serde_json::Value> {
+        self.runtime_for(code)?
+            .query_audit_with_timeout(operation, query, Some(timeout))
+            .await
     }
 
     /// Asks every running plugin an optional operation and returns the
@@ -3791,6 +4544,14 @@ impl PluginManager {
     pub(crate) async fn open_on_demand(&self, code: &str) -> Result<(), String> {
         match self.runtime_for(code) {
             Some(runtime) => runtime.open_on_demand().await,
+            None => Err("unknown plugin on this node".into()),
+        }
+    }
+
+    /// How a plugin loads on this machine (`PluginRuntime::set_lifecycle`).
+    pub(crate) async fn set_lifecycle(&self, code: &str, on_demand: Option<bool>) -> Result<(), String> {
+        match self.runtime_for(code) {
+            Some(runtime) => runtime.set_lifecycle(on_demand).await,
             None => Err("unknown plugin on this node".into()),
         }
     }
@@ -3877,7 +4638,9 @@ impl PluginManager {
         })?;
         // Uninstalling a bundled plugin is the operator's choice: it is not put back.
         self.note_bundled_uninstall(code).await;
-        runtime.deactivate().await
+        runtime.deactivate().await?;
+        self.forget_acp_agents(code);
+        Ok(())
     }
 
     pub(crate) async fn refresh(&self, code: &str) -> Result<(), LicenseClientError> {
@@ -3991,8 +4754,9 @@ fn host_context_payload(
     api_key: &str,
     workspace_root: &str,
     model_dirs: &[String],
+    host_api_socket: Option<&str>,
 ) -> serde_json::Value {
-    serde_json::json!({
+    let mut context = serde_json::json!({
         // The whole-model folders (not the slice folder), so a plugin can
         // store and find model files where POM's catalog reads them.
         "model_dirs": model_dirs,
@@ -4005,7 +4769,11 @@ fn host_context_payload(
             "http://127.0.0.1:{gateway_port}{}",
             crate::plugin_host_api::HOST_API_PREFIX
         ),
-    })
+    });
+    if let Some(socket) = host_api_socket {
+        context["host_api_socket"] = serde_json::Value::String(socket.to_owned());
+    }
+    context
 }
 
 /// The model folders a plugin may store files in: the whole-model folders the
@@ -4032,6 +4800,9 @@ pub(crate) async fn refresh_host_context(
             &key.secret,
             &workspace_root,
             &model_dirs,
+            crate::plugin_host_api::unix_socket()
+                .map(|path| path.to_string_lossy())
+                .as_deref(),
         ))
         .await;
     Ok(())
@@ -4087,6 +4858,196 @@ pub(crate) fn serving_transitions(
     events
 }
 
+/// One installed plugin as another plugin may see it (`GET
+/// /api/plugin-host/plugins`): no license, path, token or preference.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct PluginSummary {
+    pub code: String,
+    pub version: Option<String>,
+    pub lifecycle: crate::plugin_ui::Lifecycle,
+    pub running: bool,
+}
+
+impl PluginManager {
+    /// The plugins installed on this machine (the ones the menu lists:
+    /// active), in code order.
+    pub(crate) async fn installed_summaries(&self) -> Vec<PluginSummary> {
+        self.all_statuses()
+            .await
+            .into_iter()
+            .filter(|status| status.active)
+            .map(|status| PluginSummary {
+                lifecycle: if status.on_demand {
+                    crate::plugin_ui::Lifecycle::OnDemand
+                } else {
+                    crate::plugin_ui::Lifecycle::Resident
+                },
+                code: status.code,
+                version: status.plugin_version,
+                running: status.running,
+            })
+            .collect()
+    }
+}
+
+impl PluginManager {
+    /// The ACP agents of this machine's plugins for the Chat
+    /// (`plugin_services::chat_agents`). Saves each running plugin's agents
+    /// when they change, and reads them back for stopped on-demand plugins.
+    pub(crate) async fn acp_agents(&self) -> Vec<crate::plugin_services::PluginService> {
+        let installed = self.installed_summaries().await;
+        let live = crate::plugin_services::node_services(self).await;
+        let mut saved = std::collections::BTreeMap::new();
+        for plugin in &installed {
+            let key = format!("{ACP_AGENTS_SETTING_PREFIX}{}", plugin.code);
+            if plugin.running {
+                let current: Vec<_> = crate::plugin_services::saved_agents(
+                    &live
+                        .iter()
+                        .filter(|s| s.plugin_code == plugin.code)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                );
+                if let Some(database) = &self.database {
+                    let stored = database
+                        .local_setting_json(&key)
+                        .ok()
+                        .flatten()
+                        .and_then(|text| serde_json::from_str::<Vec<crate::plugin_services::SavedAgent>>(&text).ok());
+                    if stored.as_ref() != Some(&current) {
+                        if let Err(error) = database.save_local_setting(&key, &current) {
+                            tracing::warn!(plugin_code = %plugin.code, %error, "ACP agents could not be saved");
+                        }
+                    }
+                }
+            } else if let Some(agents) = self.database.as_ref().and_then(|database| {
+                database
+                    .local_setting_json(&key)
+                    .ok()
+                    .flatten()
+                    .and_then(|text| serde_json::from_str::<Vec<crate::plugin_services::SavedAgent>>(&text).ok())
+            }) {
+                saved.insert(plugin.code.clone(), agents);
+            }
+        }
+        let agents = crate::plugin_services::chat_agents(&live, &saved, &installed);
+        crate::user_session::note_agent_plugins(agents.iter().map(|a| a.plugin_code.as_str()));
+        agents
+    }
+
+    /// Forgets the saved ACP agents (and inference services) of an uninstalled plugin.
+    fn forget_acp_agents(&self, code: &str) {
+        if let Some(database) = &self.database {
+            let _ = database.delete_local_setting(&format!("{ACP_AGENTS_SETTING_PREFIX}{code}"));
+            let _ = database.delete_local_setting(&format!("{INFERENCE_SERVICES_SETTING_PREFIX}{code}"));
+            let _ = database.delete_local_setting(&format!("{LIFECYCLE_SETTING_PREFIX}{code}"));
+        }
+    }
+
+    /// The live services plus the inference services of stopped on-demand
+    /// plugins, read back from what each published while it ran, with status
+    /// `stopped`: a stopped engine is still this machine's to offer, and a
+    /// deployment starts it (`plugin_engine::run` opens the plugin). Saves a
+    /// running plugin's inference services when they change; an empty answer
+    /// (a plugin still starting) never erases the saved ones.
+    pub(crate) async fn with_saved_inference_services(
+        &self,
+        mut live: Vec<crate::plugin_services::PluginService>,
+    ) -> Vec<crate::plugin_services::PluginService> {
+        let Some(database) = &self.database else {
+            return live;
+        };
+        for plugin in self.installed_summaries().await {
+            if !plugin.lifecycle.is_on_demand() {
+                continue;
+            }
+            let key = format!("{INFERENCE_SERVICES_SETTING_PREFIX}{}", plugin.code);
+            let stored = database
+                .local_setting_json(&key)
+                .ok()
+                .flatten()
+                .and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).ok());
+            if plugin.running {
+                let current: Vec<serde_json::Value> = live
+                    .iter()
+                    .filter(|s| s.plugin_code == plugin.code && s.kind == "inference")
+                    .filter_map(|s| serde_json::to_value(s).ok())
+                    .collect();
+                if !current.is_empty() && stored.as_ref() != Some(&current) {
+                    if let Err(error) = database.save_local_setting(&key, &current) {
+                        tracing::warn!(plugin_code = %plugin.code, %error, "inference services could not be saved");
+                    }
+                }
+            } else if let Some(saved) = stored {
+                let mut services = crate::plugin_services::parse_services(
+                    &plugin.code,
+                    &serde_json::json!({ "services": saved }),
+                );
+                for service in &mut services {
+                    service.status = "stopped".into();
+                    service.detail = Some("stopped: a deployment starts it".into());
+                }
+                live.extend(services.into_iter().filter(|s| s.kind == "inference"));
+            }
+        }
+        live
+    }
+}
+
+/// Compares two snapshots of the installed plugins (code -> version) and
+/// returns the `plugin.updated`/`plugin.installed`/`plugin.removed` events.
+pub(crate) fn installed_transitions(
+    before: &std::collections::BTreeMap<String, Option<String>>,
+    after: &std::collections::BTreeMap<String, Option<String>>,
+) -> Vec<(&'static str, serde_json::Value)> {
+    let mut events = Vec::new();
+    for (code, version) in after {
+        let kind = match before.get(code) {
+            None => "plugin.installed",
+            Some(old) if old != version => "plugin.updated",
+            Some(_) => continue,
+        };
+        events.push((
+            kind,
+            serde_json::json!({ "code": code, "version": version }),
+        ));
+    }
+    for code in before.keys() {
+        if !after.contains_key(code) {
+            events.push(("plugin.removed", serde_json::json!({ "code": code })));
+        }
+    }
+    events
+}
+
+/// Tells the running plugins when a plugin is installed, updated or removed,
+/// whatever path installed it. The first snapshot is the baseline.
+pub(crate) fn spawn_installed_watcher(state: crate::gateway::GatewayState) {
+    const INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+    tokio::spawn(async move {
+        let mut known: Option<std::collections::BTreeMap<String, Option<String>>> = None;
+        loop {
+            let current = state
+                .plugins
+                .installed_summaries()
+                .await
+                .into_iter()
+                .map(|summary| (summary.code, summary.version))
+                .collect();
+            // Keeps the agent plugins off the user surface from the first
+            // seconds after a restart (their saved agents are read here).
+            state.plugins.acp_agents().await;
+            if let Some(before) = &known {
+                for (event_type, payload) in installed_transitions(before, &current) {
+                    state.plugins.publish_event(event_type, payload);
+                }
+            }
+            known = Some(current);
+            tokio::time::sleep(INTERVAL).await;
+        }
+    });
+}
+
 /// Watches the network and notifies the plugins when a model starts or stops
 /// being served. The first snapshot is only the baseline: a node that has just
 /// started does not announce as news what was already up.
@@ -4130,6 +5091,103 @@ pub(crate) async fn list_plugin_events(
             .collect::<Vec<_>>(),
     }))
     .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct NoticeAnswerBody {
+    pub action: String,
+}
+
+/// Whether a request comes from the panel itself, not from another process
+/// of this machine: in local mode the gate admits any loopback request as the
+/// operator, so a plugin could otherwise approve its own confirmation. A live
+/// administrative session cookie proves the panel; without one the browser's
+/// `Sec-Fetch-Site: same-origin` and a matching `Origin`
+/// (`plugin_proxy::same_origin`) are required.
+async fn panel_request(state: &crate::gateway::GatewayState, headers: &axum::http::HeaderMap) -> bool {
+    let password_hash = state
+        .auth
+        .read()
+        .await
+        .admin_access_token
+        .clone()
+        .unwrap_or_default();
+    for secure in [true, false] {
+        if let Some(session_id) = crate::auth::session_id_from_cookie(headers, secure) {
+            if state
+                .admin_sessions
+                .lock()
+                .await
+                .principal(session_id, &password_hash)
+                .is_some()
+            {
+                return true;
+            }
+        }
+    }
+    headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        == Some("same-origin")
+        && crate::plugin_proxy::same_origin(headers)
+}
+
+/// Whether a request is this machine's operator acting from the panel, the
+/// check every operator-only route shares (a notice answer, `/mcp` through
+/// `auth::PluginToolsAuth`): `principal` is what the administrative gate
+/// (`auth::AdminAuth`) made of the request and must be
+/// `SessionPrincipal::Operator`; a request carrying a control signature, the
+/// node-to-node marker or a plugin host token is refused whatever else it
+/// carries; and the request must come from the panel itself
+/// ([`panel_request`]).
+pub(crate) async fn operator_panel_request(
+    state: &crate::gateway::GatewayState,
+    principal: Option<&crate::user_session::SessionPrincipal>,
+    headers: &axum::http::HeaderMap,
+) -> bool {
+    let operator = matches!(
+        principal,
+        Some(crate::user_session::SessionPrincipal::Operator)
+    );
+    let from_a_node = headers.contains_key(crate::auth::CONTROL_SIGNATURE_HEADER)
+        || headers.contains_key(crate::auth::INTERNAL_NODE_REQUEST_HEADER);
+    let from_a_plugin = headers.contains_key(crate::plugin_host_api::HOST_API_TOKEN_HEADER);
+    operator && !from_a_node && !from_a_plugin && panel_request(state, headers).await
+}
+
+/// `POST /api/ui/notifications/:id/answer {action}`: the operator presses a
+/// button of a plugin notice in the bell. Only this machine's operator
+/// answers: the request must have passed the panel's administrative gate
+/// (`AdminAuth` in `gateway::state`, which marks it with
+/// `SessionPrincipal::Operator`) and come from the panel itself
+/// ([`panel_request`]); the connection key alone, a peer-signed or
+/// node-to-node request, a request carrying a plugin host token and a
+/// person's provider session are refused (`403`, [`operator_panel_request`]).
+/// Only the first answer counts (`409` after it, or once the notice expired;
+/// `404` once the closed entry was dropped); the plugin gets
+/// `notification.answer {notice_id, action, by: "operator"}` (`by` is fixed
+/// for now).
+pub(crate) async fn answer_plugin_notice(
+    principal: Option<axum::Extension<crate::user_session::SessionPrincipal>>,
+    headers: axum::http::HeaderMap,
+    axum::extract::State(state): axum::extract::State<crate::gateway::GatewayState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    axum::Json(body): axum::Json<NoticeAnswerBody>,
+) -> axum::response::Response {
+    let refuse = |status: StatusCode, error: &str| {
+        (status, axum::Json(serde_json::json!({ "error": error }))).into_response()
+    };
+    if !operator_panel_request(&state, principal.as_ref().map(|principal| &principal.0), &headers)
+        .await
+    {
+        return refuse(StatusCode::FORBIDDEN, "only this machine's operator answers");
+    }
+    match state.plugins.answer_notice(&id, &body.action, "operator").await {
+        Ok(()) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(NoticeAnswerError::NotFound) => refuse(StatusCode::NOT_FOUND, "no such notice"),
+        Err(NoticeAnswerError::Closed) => refuse(StatusCode::CONFLICT, "already_answered"),
+        Err(NoticeAnswerError::InvalidAction) => refuse(StatusCode::BAD_REQUEST, "invalid action"),
+    }
 }
 
 /// Plugins every node keeps installed and up to date by itself, in the background:
@@ -5110,6 +6168,130 @@ pub(crate) fn license_base_url() -> String {
         .unwrap_or_else(|| "https://license.pieceofmind.cloud".into())
 }
 
+/// `POM_DEV_MODE=1` with `POM_PLUGIN_SANDBOX=off` runs every plugin without a
+/// sandbox, for debugging; never in a release build without development mode.
+fn sandbox_switched_off() -> bool {
+    std::env::var("POM_DEV_MODE").as_deref() == Ok("1")
+        && std::env::var(enterprise_protocol::HOST_SANDBOX_ENV).as_deref() == Ok("off")
+}
+
+/// The longest `TMPDIR` inside a plugin's home: engines put Unix sockets there
+/// and a socket path holds about 107 bytes (vLLM's ZeroMQ names add ~40).
+const MAX_PLUGIN_TMPDIR: usize = 60;
+
+/// Resolves a plugin's declared sandbox into the policy `pom-plugin-host`
+/// applies on this machine, and prepares what it needs:
+///
+/// - its home `<data dir>/<code>/` (the plugin convention), with `home/` as
+///   its `HOME` and `tmp/` as its `TMPDIR` (or `/dev/shm/pom-<code>` when that
+///   path is too long for the sockets engines put there);
+/// - its database moved into that home, with a symlink left at the path the
+///   plugin knows (`POM_PLUGIN_DB`): SQLite follows the link and keeps its
+///   `-wal` beside the real file, inside the home, while the data folder,
+///   which holds `pom.json` and the node's keys, stays out of reach;
+/// - read and write: the home, the workspace, the model folders; read only:
+///   the install folder and the manifest's `read_paths` (`~/` from `user_home`).
+///
+/// `None` on a system without a sandbox yet (Windows). On macOS the long
+/// `TMPDIR` falls back to `/private/tmp/pom-<code>` (there is no `/dev/shm`)
+/// and there is no PID namespace to ask for.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sandbox_launch(
+    code: &str,
+    artifact: &std::path::Path,
+    database: &std::path::Path,
+    sandbox: &enterprise_protocol::PluginSandbox,
+    workspace: Option<&str>,
+    model_dirs: &[String],
+    user_home: Option<&std::path::Path>,
+) -> std::io::Result<Option<crate::plugin_host::SandboxLaunch>> {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+        return Ok(None);
+    }
+    let data_dir = database
+        .parent()
+        .ok_or_else(|| std::io::Error::other("plugin database has no folder"))?;
+    let home = data_dir.join(code);
+    let tmp = if home.join("tmp").as_os_str().len() <= MAX_PLUGIN_TMPDIR {
+        home.join("tmp")
+    } else if cfg!(target_os = "macos") {
+        std::path::PathBuf::from(format!("/private/tmp/pom-{code}"))
+    } else {
+        std::path::PathBuf::from(format!("/dev/shm/pom-{code}"))
+    };
+    for dir in [&home, &home.join("home"), &tmp] {
+        std::fs::create_dir_all(dir)?;
+    }
+    move_database_into_home(database, &home.join(format!("{code}.db")))?;
+
+    let mut read_write = vec![home.to_string_lossy().into_owned()];
+    if !tmp.starts_with(&home) {
+        read_write.push(tmp.to_string_lossy().into_owned());
+    }
+    read_write.extend(workspace.filter(|path| !path.is_empty()).map(str::to_owned));
+    read_write.extend(model_dirs.iter().cloned());
+    let mut read_only: Vec<String> = artifact
+        .parent()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .into_iter()
+        .collect();
+    for path in &sandbox.read_paths {
+        match (path.strip_prefix("~/"), user_home) {
+            (Some(relative), Some(user_home)) => {
+                read_only.push(user_home.join(relative).to_string_lossy().into_owned())
+            }
+            (Some(_), None) => {}
+            (None, _) => read_only.push(path.clone()),
+        }
+    }
+    Ok(Some(crate::plugin_host::SandboxLaunch {
+        policy: enterprise_protocol::HostSandboxPolicy {
+            read_write,
+            read_only,
+            gpu: sandbox.gpu,
+            pid_namespace: cfg!(target_os = "linux"),
+        },
+        env: vec![
+            ("HOME".into(), home.join("home").to_string_lossy().into_owned()),
+            ("TMPDIR".into(), tmp.to_string_lossy().into_owned()),
+        ],
+    }))
+}
+
+/// Moves a plugin database (and its SQLite side files) to `target` and leaves
+/// a symlink at the old path. Nothing to do when the link is already there.
+#[cfg(unix)]
+fn move_database_into_home(
+    database: &std::path::Path,
+    target: &std::path::Path,
+) -> std::io::Result<()> {
+    let metadata = std::fs::symlink_metadata(database);
+    if metadata.as_ref().is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Ok(());
+    }
+    if metadata.is_ok() {
+        if target.exists() {
+            return Err(std::io::Error::other(format!(
+                "both {} and {} exist; refusing to choose",
+                database.display(),
+                target.display()
+            )));
+        }
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let from = std::path::PathBuf::from(format!("{}{suffix}", database.display()));
+            if from.exists() {
+                std::fs::rename(&from, format!("{}{suffix}", target.display()))?;
+            }
+        }
+    }
+    std::os::unix::fs::symlink(target, database)
+}
+
+#[cfg(not(unix))]
+fn move_database_into_home(_: &std::path::Path, _: &std::path::Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 fn plugin_database_path_for(
     code: &str,
     pom_database_path: Option<&std::path::Path>,
@@ -5185,6 +6367,11 @@ fn validate_manifest_for_runtime(
     }
     if let Some(preferences) = &manifest.preferences {
         crate::plugin_github::validate_preferences_schema(preferences)
+            .map_err(|error| LicenseClientError::new(LicenseErrorCode::ServerError, error))?;
+    }
+    if let Some(tools) = &manifest.tools {
+        tools
+            .validate()
             .map_err(|error| LicenseClientError::new(LicenseErrorCode::ServerError, error))?;
     }
     Ok(())
@@ -5620,7 +6807,7 @@ pub(crate) mod tests_support {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 
     #[test]
     fn the_stored_machine_id_is_the_same_across_restarts() {
@@ -5742,6 +6929,8 @@ mod tests {
             size: 1,
             plugin_path: "/data/plugins/strata/lib.so".into(),
             installed_at: "now".into(),
+            sandbox: None,
+            tools: None,
         };
         let key = format!("{DEVELOPMENT_INSTALL_SETTING_PREFIX}strata");
         host.save_local_setting(&key, &serde_json::to_value(&installed).unwrap()).unwrap();
@@ -5808,6 +6997,8 @@ mod tests {
                 download_expires_at: None,
                 changelog: None,
                 preferences: None,
+                sandbox: None,
+                tools: None,
                 key_id: "test".into(),
                 signature: "test-signature".into(),
             },
@@ -5946,6 +7137,57 @@ mod tests {
         let again = runtime();
         assert_eq!(again.shell_asset("i18n/en.json"), Some(catalog));
         assert_eq!(again.shell_asset("ui/icon.png"), None);
+    }
+
+    #[test]
+    fn install_refuses_an_invalid_tools_section_with_its_reason() {
+        let mut response = activation("logs", "ent-1");
+        response.plugin_manifest.tools = Some(enterprise_protocol::PluginTools {
+            summary: "s".into(),
+            list: vec![enterprise_protocol::PluginTool {
+                name: "Bad-Name".into(),
+                description: "d".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                destructive: false,
+            }],
+        });
+        let error = validate_manifest_for_runtime("logs", &response.plugin_manifest)
+            .expect_err("refused");
+        assert!(format!("{error:?}").contains("invalid tool name: Bad-Name"), "{error:?}");
+        response.plugin_manifest.tools = None;
+        validate_manifest_for_runtime("logs", &response.plugin_manifest).expect("no section is fine");
+    }
+
+    #[tokio::test]
+    async fn the_tools_section_is_kept_with_the_installed_state() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let database =
+            Arc::new(crate::db::PomDb::open(directory.path().join("pom.db")).expect("database"));
+        let service = Arc::new(MockLicenseService::new());
+        let tools = enterprise_protocol::PluginTools {
+            summary: "Search notes".into(),
+            list: vec![enterprise_protocol::PluginTool {
+                name: "search_notes".into(),
+                description: "Find notes".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                destructive: false,
+            }],
+        };
+        let mut response = activation("logs", "ent-1");
+        response.plugin_manifest.tools = Some(tools.clone());
+        service.grant("logs", response, b"plugin-binary".to_vec()).await;
+        let manager =
+            PluginManager::test_manager_with_database(&["logs"], service.clone(), database.clone());
+        let runtime = manager.runtime_for("logs").expect("runtime");
+        activate_ready(&runtime, "PM-logs", "0.1.0").await;
+        assert_eq!(runtime.persisted_state().await.unwrap().tools, Some(tools.clone()));
+        // A later start reads the section back from the database.
+        let json = database
+            .local_setting_json(&runtime.setting_key())
+            .expect("read")
+            .expect("state saved");
+        let reloaded: PersistedPluginState = serde_json::from_str(&json).expect("state reads");
+        assert_eq!(reloaded.tools, Some(tools));
     }
 
     #[tokio::test]
@@ -6090,6 +7332,114 @@ mod tests {
         assert_eq!(version.to_string(), persisted.plugin_version);
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_sandboxed_plugin_gets_its_database_moved_home_and_a_policy_of_its_folders() {
+        let directory = tempfile::tempdir().unwrap();
+        let data = directory.path().join("d");
+        std::fs::create_dir(&data).unwrap();
+        let database = data.join("vllm.db");
+        std::fs::write(&database, b"main").unwrap();
+        std::fs::write(data.join("vllm.db-wal"), b"wal").unwrap();
+        std::fs::write(data.join("pom.json"), b"{}").unwrap();
+        let artifact = directory.path().join("plugins/vllm/x.so");
+        let sandbox = enterprise_protocol::PluginSandbox {
+            gpu: true,
+            read_paths: vec!["~/models".into(), "/opt/cuda".into()],
+            ..Default::default()
+        };
+        let user_home = std::path::Path::new("/home/someone");
+        let launch = |sandbox: &enterprise_protocol::PluginSandbox| {
+            sandbox_launch("vllm", &artifact, &database, sandbox, Some("/w"), &["/m".to_owned()], Some(user_home))
+        };
+
+        let started = launch(&sandbox).unwrap().expect("Linux and macOS have a sandbox");
+        let home = data.join("vllm");
+        // A temporary folder deep enough (macOS's) moves TMPDIR out of the home.
+        let tmp = if home.join("tmp").as_os_str().len() <= MAX_PLUGIN_TMPDIR {
+            home.join("tmp")
+        } else if cfg!(target_os = "macos") {
+            std::path::PathBuf::from("/private/tmp/pom-vllm")
+        } else {
+            std::path::PathBuf::from("/dev/shm/pom-vllm")
+        };
+        let mut expected_read_write = vec![home.to_string_lossy().into_owned()];
+        if !tmp.starts_with(&home) {
+            expected_read_write.push(tmp.to_string_lossy().into_owned());
+        }
+        expected_read_write.extend(["/w".to_owned(), "/m".to_owned()]);
+        assert_eq!(std::fs::read(home.join("vllm.db")).unwrap(), b"main");
+        assert_eq!(std::fs::read(home.join("vllm.db-wal")).unwrap(), b"wal");
+        assert!(std::fs::symlink_metadata(&database).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(&database).unwrap(), b"main", "the plugin's path still opens it");
+        assert!(!data.join("vllm.db-wal").exists());
+        let policy = &started.policy;
+        assert_eq!(policy.read_write, expected_read_write);
+        assert!(!policy.read_write.iter().any(|path| path == data.to_str().unwrap()), "never the data folder");
+        assert_eq!(
+            policy.read_only,
+            [directory.path().join("plugins/vllm").to_str().unwrap(), "/home/someone/models", "/opt/cuda"]
+        );
+        assert!(policy.gpu);
+        assert_eq!(policy.pid_namespace, cfg!(target_os = "linux"), "a PID namespace is Linux's");
+        assert!(started.env.contains(&("HOME".into(), home.join("home").to_string_lossy().into_owned())));
+        assert!(started.env.contains(&("TMPDIR".into(), tmp.to_string_lossy().into_owned())));
+        assert!(tmp.is_dir() && home.join("home").is_dir());
+
+        // Again, as on every start: nothing to move.
+        launch(&sandbox).unwrap();
+        assert_eq!(std::fs::read(&database).unwrap(), b"main");
+
+        // A plain file back at the old path beside the moved one: no guessing.
+        std::fs::remove_file(&database).unwrap();
+        std::fs::write(&database, b"other").unwrap();
+        assert!(launch(&sandbox).is_err());
+    }
+
+    #[test]
+    fn install_states_saved_before_the_sandbox_field_still_read_as_legacy() {
+        let fingerprint = Fingerprint::from_components("linux", "x86_64", "n", "m", "b", "i");
+        let sandbox = Some(enterprise_protocol::PluginSandbox::default());
+        let development = DevelopmentPluginInstallState {
+            fingerprint: fingerprint.clone(),
+            plugin_sha256: "abc".into(),
+            size: 1,
+            plugin_path: "/p.so".into(),
+            installed_at: "now".into(),
+            sandbox: sandbox.clone(),
+            tools: None,
+        };
+        let public = PublicPluginInstallState {
+            fingerprint,
+            repository_id: None,
+            repository_url: None,
+            installed_release_id: "r".into(),
+            plugin_version: "1.0.0".into(),
+            features: Vec::new(),
+            plugin_sha256: "abc".into(),
+            size: 1,
+            plugin_path: "/p.so".into(),
+            preferences_schema: None,
+            sandbox,
+            tools: None,
+            installed_at: "now".into(),
+        };
+        // What an older node saved: the same state without the field.
+        let mut old_development = serde_json::to_value(&development).unwrap();
+        assert!(old_development.as_object_mut().unwrap().remove("sandbox").is_some());
+        let mut old_public = serde_json::to_value(&public).unwrap();
+        assert!(old_public.as_object_mut().unwrap().remove("sandbox").is_some());
+
+        let development: DevelopmentPluginInstallState =
+            serde_json::from_value(old_development).expect("an older development install reads");
+        let public: PublicPluginInstallState =
+            serde_json::from_value(old_public).expect("an older public install reads");
+        assert_eq!(development.sandbox, None, "read as a legacy plugin");
+        assert_eq!(public.sandbox, None, "read as a legacy plugin");
+        // A legacy state is saved without the field, as an older node expects.
+        assert!(serde_json::to_value(&development).unwrap().get("sandbox").is_none());
+    }
+
     #[tokio::test]
     async fn public_install_state_is_persisted_separately_from_license_entitlement() {
         let directory = tempfile::tempdir().expect("tempdir");
@@ -6111,6 +7461,8 @@ mod tests {
                 .to_string_lossy()
                 .into_owned(),
             preferences_schema: None,
+            sandbox: None,
+            tools: None,
             installed_at: "2026-09-24T00:00:00Z".into(),
         };
         database
@@ -6872,9 +8224,9 @@ mod tests {
     /// Logs/Statistics stay mute indefinitely until the next full restart.
     /// Tests that start a real host change `POM_PLUGIN_HOST` and the fake host's
     /// log, process-wide variables: they run one at a time.
-    static REAL_HOST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static REAL_HOST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-    struct RestoreEnvironment(Vec<(String, Option<std::ffi::OsString>)>);
+    pub(crate) struct RestoreEnvironment(Vec<(String, Option<std::ffi::OsString>)>);
 
     impl RestoreEnvironment {
         fn capture(keys: &[&str]) -> Self {
@@ -6932,6 +8284,367 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_plugin_message_reaches_only_the_running_target_and_names_the_sender() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let _environment = RestoreEnvironment::capture(&[
+            "POM_HOME",
+            "POM_PLUGIN_HOST",
+            "POM_FAKE_HOST_LOG",
+            "POM_FAKE_HOST_UPSTREAM",
+            "POM_FAKE_HOST_READY_ERROR",
+        ]);
+        let host_log = directory.path().join("host.log");
+        let data_dir = directory.path().join("data");
+        std::fs::create_dir(&data_dir).expect("create persistent directory");
+        std::env::set_var("POM_HOME", directory.path());
+        std::env::set_var("POM_PLUGIN_HOST", fake_host_binary());
+        std::env::set_var("POM_FAKE_HOST_LOG", &host_log);
+        std::env::remove_var("POM_FAKE_HOST_UPSTREAM");
+        std::env::remove_var("POM_FAKE_HOST_READY_ERROR");
+        let database =
+            Arc::new(crate::db::PomDb::open(data_dir.join("pom.db")).expect("open POM database"));
+        let service = Arc::new(MockLicenseService::new());
+        let manager = PluginManager::test_manager_with_database(
+            &["receiver", "sender"],
+            service.clone(),
+            database.clone(),
+        );
+        let receiver = manager.runtime_for("receiver").expect("runtime");
+        receiver
+            .install_development_artifact(b"receiver build", None, None)
+            .await
+            .expect("install the receiving plugin");
+        let (before, _) = manager.events_after(None);
+
+        let id = manager
+            .send_plugin_message("sender", "receiver", "index.ready", serde_json::json!({"files": 42}))
+            .await
+            .expect("delivered to the running plugin");
+
+        let (_, events) = manager.events_after(Some(before));
+        let [(_, event)] = events.as_slice() else { panic!("one event: {events:?}") };
+        assert_eq!(event["type"], "plugin.message");
+        assert_eq!(event["target"], "receiver", "only the target's screens get it");
+        assert_eq!(event["payload"], serde_json::json!({"id": id, "from": "sender", "type": "index.ready", "payload": {"files": 42}}));
+        let log = std::fs::read_to_string(&host_log).expect("host log");
+        let delivered = log
+            .lines()
+            .filter(|line| line.starts_with("query ") && line.contains("\"host.event\""))
+            .find(|line| line.contains("plugin.message"))
+            .expect("the target's native backend got host.event");
+        assert!(delivered.contains("\"from\":\"sender\""), "{delivered}");
+        assert_eq!(
+            manager
+                .send_plugin_message("receiver", "sender", "index.ready", serde_json::json!({}))
+                .await,
+            Err(PluginMessageError::NotInstalled),
+            "a plugin that is not installed gets nothing"
+        );
+        receiver.deactivate().await.expect("uninstall");
+    }
+
+    fn plugin_tools_declared() -> enterprise_protocol::PluginTools {
+        enterprise_protocol::PluginTools {
+            summary: "Messages".into(),
+            list: vec![
+                enterprise_protocol::PluginTool {
+                    name: "send_message".into(),
+                    description: "Sends one".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                    destructive: false,
+                },
+                enterprise_protocol::PluginTool {
+                    name: "failing".into(),
+                    description: "Always fails".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                    destructive: false,
+                },
+                enterprise_protocol::PluginTool {
+                    name: "big_reply".into(),
+                    description: "Too much".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                    destructive: false,
+                },
+            ],
+        }
+    }
+
+    /// A manager whose plugin `chat` runs the fake host with declared tools.
+    pub(crate) async fn plugin_tools_manager(
+        directory: &tempfile::TempDir,
+    ) -> (Arc<PluginManager>, Arc<PluginRuntime>, RestoreEnvironment) {
+        let environment = RestoreEnvironment::capture(&[
+            "POM_HOME",
+            "POM_PLUGIN_HOST",
+            "POM_FAKE_HOST_LOG",
+            "POM_FAKE_HOST_UPSTREAM",
+            "POM_FAKE_HOST_READY_ERROR",
+        ]);
+        let data_dir = directory.path().join("data");
+        std::fs::create_dir(&data_dir).expect("create persistent directory");
+        std::env::set_var("POM_HOME", directory.path());
+        std::env::set_var("POM_PLUGIN_HOST", fake_host_binary());
+        std::env::set_var("POM_FAKE_HOST_LOG", directory.path().join("host.log"));
+        std::env::remove_var("POM_FAKE_HOST_UPSTREAM");
+        std::env::remove_var("POM_FAKE_HOST_READY_ERROR");
+        let database =
+            Arc::new(crate::db::PomDb::open(data_dir.join("pom.db")).expect("open POM database"));
+        let manager = PluginManager::test_manager_with_database(
+            &["chat", "idle"],
+            Arc::new(MockLicenseService::new()),
+            database,
+        );
+        let chat = manager.runtime_for("chat").expect("runtime");
+        (manager, chat, environment)
+    }
+
+    /// A new manager over the database of [`plugin_tools_manager`]: what a
+    /// node restart sees. The environment that manager set stays in force.
+    pub(crate) fn plugin_tools_restart(
+        directory: &tempfile::TempDir,
+    ) -> (Arc<PluginManager>, Arc<PluginRuntime>) {
+        let database = Arc::new(
+            crate::db::PomDb::open(directory.path().join("data").join("pom.db"))
+                .expect("reopen POM database"),
+        );
+        let manager = PluginManager::test_manager_with_database(
+            &["chat", "idle"],
+            Arc::new(MockLicenseService::new()),
+            database,
+        );
+        let chat = manager.runtime_for("chat").expect("runtime");
+        (manager, chat)
+    }
+
+    /// Installs `runtime` with the declared tools, for tests outside this module.
+    pub(crate) async fn plugin_tools_install(runtime: &PluginRuntime) {
+        runtime
+            .install_development_artifact(b"tools build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+    }
+
+    /// Uninstalls `runtime`, for tests outside this module.
+    pub(crate) async fn plugin_tools_uninstall(runtime: &PluginRuntime) {
+        runtime.deactivate().await.expect("uninstall");
+    }
+
+    fn plugin_tools_caller(plugin: Option<&str>) -> crate::plugin_tools::Caller {
+        crate::plugin_tools::Caller {
+            profile: "admin".into(),
+            plugin: plugin.map(str::to_owned),
+        }
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_only_active_plugins_offer_tools() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        assert!(crate::plugin_tools::groups(&manager).await.is_empty());
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let groups = crate::plugin_tools::groups(&manager).await;
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].code, "chat");
+        assert_eq!(groups[0].summary, "Messages");
+        assert_eq!(groups[0].tools[0].name, "send_message");
+        chat.deactivate().await.expect("uninstall");
+        assert!(crate::plugin_tools::groups(&manager).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_a_call_reaches_rpc_tools_call_with_name_and_arguments() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let blocks = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.send_message",
+            serde_json::json!({"to": "ana"}),
+            plugin_tools_caller(Some("agenda")),
+        )
+        .await
+        .expect("call");
+        // A plain JSON reply is one text block: the fake host echoes the query.
+        assert!(!blocks.is_error);
+        let [block] = blocks.content.as_slice() else { panic!("one block: {blocks:?}") };
+        let echoed: serde_json::Value =
+            serde_json::from_str(block["text"].as_str().expect("text")).expect("json");
+        assert_eq!(echoed["operation"], "rpc.tools.call");
+        assert_eq!(
+            echoed["params"],
+            serde_json::json!({"name": "send_message", "arguments": {"to": "ana"}})
+        );
+        assert_eq!(echoed["profile"], "admin");
+        assert_eq!(echoed["caller_plugin"], "agenda");
+        let plain = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.send_message",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await
+        .expect("call");
+        assert!(plain.content[0]["text"].as_str().unwrap().contains("\"caller_plugin\":null"));
+        chat.deactivate().await.expect("uninstall");
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_a_reply_over_1_mib_is_an_error_and_an_unknown_tool_is_not_found() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let big = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.big_reply",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await;
+        assert!(matches!(big, Err(crate::plugin_tools::ToolError::Failed(_))), "{big:?}");
+        for name in ["chat.nope", "nochat.send_message", "idle.send_message", "send_message"] {
+            let result = crate::plugin_tools::call_plugins(
+                &manager,
+                name,
+                serde_json::json!({}),
+                plugin_tools_caller(None),
+            )
+            .await;
+            assert_eq!(result, Err(crate::plugin_tools::ToolError::NotFound), "{name}");
+        }
+        chat.deactivate().await.expect("uninstall");
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_an_is_error_reply_keeps_its_blocks_and_a_stopped_host_is_not_running() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        let output = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.failing",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await
+        .expect("a tool error is an output, not a node error");
+        assert!(output.is_error);
+        assert_eq!(
+            output.content,
+            vec![serde_json::json!({"type": "text", "text": "no such chat"})]
+        );
+        // A resident plugin whose process stopped cannot be started for a call.
+        chat.stop_host_for_test().await;
+        let stopped = crate::plugin_tools::call_plugins(
+            &manager,
+            "chat.send_message",
+            serde_json::json!({}),
+            plugin_tools_caller(None),
+        )
+        .await;
+        assert_eq!(stopped, Err(crate::plugin_tools::ToolError::NotRunning));
+        chat.deactivate().await.expect("uninstall");
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_deactivating_fires_tools_changed() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
+        let mut changed = manager.tools_changed();
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+            .await
+            .expect("install");
+        changed.try_recv().expect("installing fires it");
+        chat.deactivate().await.expect("uninstall");
+        changed.try_recv().expect("deactivating fires it");
+    }
+
+    #[tokio::test]
+    async fn a_github_install_starts_its_host_inside_the_release_sandbox() {
+        let _serial = REAL_HOST.lock().await;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let _environment = RestoreEnvironment::capture(&[
+            "POM_HOME",
+            "POM_PLUGIN_HOST",
+            "POM_FAKE_HOST_LOG",
+            "POM_FAKE_HOST_UPSTREAM",
+            "POM_FAKE_HOST_READY_ERROR",
+        ]);
+        let host_log = directory.path().join("host.log");
+        let data_dir = directory.path().join("data");
+        std::fs::create_dir(&data_dir).expect("create persistent directory");
+        std::env::set_var("POM_HOME", directory.path());
+        std::env::set_var("POM_PLUGIN_HOST", fake_host_binary());
+        std::env::set_var("POM_FAKE_HOST_LOG", &host_log);
+        std::env::remove_var("POM_FAKE_HOST_UPSTREAM");
+        std::env::remove_var("POM_FAKE_HOST_READY_ERROR");
+        let database =
+            Arc::new(crate::db::PomDb::open(data_dir.join("pom.db")).expect("open POM database"));
+        let service = Arc::new(MockLicenseService::new());
+        let manager =
+            PluginManager::test_manager_with_database(&["public_plugin"], service, database);
+        let runtime = manager.runtime_for("public_plugin").expect("runtime");
+
+        let bytes = b"public release artifact".to_vec();
+        let sandbox = enterprise_protocol::PluginSandbox::default();
+        let manifest: crate::plugin_github::GithubPluginManifest =
+            serde_json::from_value(serde_json::json!({
+                "schema": 1, "plugin_code": "public_plugin", "release_id": "v1.0.0",
+                "version": "1.0.0", "os": "linux", "arch": "x86_64", "plugin_abi": 1,
+                "asset": "plugin.so",
+                "sha256": format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes))),
+                "size": bytes.len(), "sandbox": sandbox,
+            }))
+            .expect("release manifest");
+        let repository = crate::plugin_github::GithubRepository {
+            id: "r".into(),
+            repository_url: "https://github.com/o/p".into(),
+            manifest_path: "release/manifest.json".into(),
+            manifest: serde_json::from_value(serde_json::json!({
+                "schema": 1, "plugin_code": "public_plugin", "display_name": "Public",
+                "plugin_abi": 1, "feature_set": [], "artifacts": {}
+            }))
+            .unwrap(),
+            ui_manifest: None,
+            releases: vec![],
+            description: Default::default(),
+            screenshot_urls: vec![],
+            checked_at: String::new(),
+            check_error: None,
+        };
+        runtime
+            .install_public_github_release(
+                &repository,
+                crate::plugin_github::DownloadedRelease { manifest, bytes },
+            )
+            .await
+            .expect("install the GitHub release");
+
+        let status = runtime.status().await;
+        assert!(status.active && status.public_install);
+        assert_eq!(status.sandbox, Some(sandbox));
+        let log = std::fs::read_to_string(&host_log).expect("host log");
+        assert_eq!(
+            log.lines().filter(|line| line.starts_with("POM_PLUGIN_SANDBOX=")).last(),
+            Some("POM_PLUGIN_SANDBOX=set"),
+            "the freshly installed release runs inside its sandbox: {log}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_local_development_install_runs_without_granting_or_deactivating_a_license() {
         let _serial = REAL_HOST.lock().await;
         let directory = tempfile::tempdir().expect("tempdir");
@@ -6961,14 +8674,30 @@ mod tests {
         );
         let runtime = manager.runtime_for("local_plugin").expect("runtime");
 
+        let sandbox = enterprise_protocol::PluginSandbox {
+            gpu: true,
+            ..Default::default()
+        };
         runtime
-            .install_development_artifact(b"local development artifact")
+            .install_development_artifact(b"local development artifact", Some(sandbox.clone()), None)
             .await
             .expect("install local development build");
 
         let status = runtime.status().await;
         assert!(status.active, "the local plugin host should be ready");
         assert!(status.development_install);
+        assert_eq!(status.sandbox, Some(sandbox), "the screen reads the declared sandbox");
+        let log = std::fs::read_to_string(&host_log).expect("host log");
+        assert_eq!(
+            log.lines().filter(|line| line.starts_with("POM_PLUGIN_SANDBOX=")).last(),
+            Some("POM_PLUGIN_SANDBOX=set"),
+            "the first install starts its host inside the declared sandbox: {log}"
+        );
+        let saved = database
+            .local_setting_json("plugin_dev_install:local_plugin")
+            .expect("development install lookup")
+            .expect("development install saved");
+        assert!(saved.contains("\"sandbox\""), "{saved}");
         assert_eq!(status.state, LicenseState::NeedsActivation);
         assert!(status.features.is_empty());
         assert!(status.licensed_plugins.is_empty());
@@ -7322,7 +9051,7 @@ mod tests {
 
     #[test]
     fn host_context_payload_includes_the_shared_workspace_root() {
-        let context = host_context_payload(8080, "sk-test", "/data/workspace", &[]);
+        let context = host_context_payload(8080, "sk-test", "/data/workspace", &[], None);
         assert_eq!(
             context.get("workspace_root").and_then(Value::as_str),
             Some("/data/workspace")
@@ -7334,9 +9063,17 @@ mod tests {
     }
 
     #[test]
+    fn host_context_names_the_host_api_socket_when_the_node_has_one() {
+        let context = host_context_payload(8080, "sk", "/w", &[], Some("/data/.pom-host-api.sock"));
+        assert_eq!(context["host_api_socket"], "/data/.pom-host-api.sock");
+        let context = host_context_payload(8080, "sk", "/w", &[], None);
+        assert!(context.get("host_api_socket").is_none(), "absent, as before");
+    }
+
+    #[test]
     fn host_context_carries_the_model_dirs() {
         let dirs = vec!["/models/a".to_owned(), "/models/b".to_owned()];
-        let context = host_context_payload(8080, "sk-test", "/data/workspace", &dirs);
+        let context = host_context_payload(8080, "sk-test", "/data/workspace", &dirs, None);
         assert_eq!(
             context["model_dirs"],
             serde_json::json!(["/models/a", "/models/b"])
@@ -7470,7 +9207,7 @@ mod tests {
             fake_host.display()
         );
         let dir = tempfile::tempdir().expect("tempdir");
-        let plugin_path = dir.path().join("logs-plugin.bin");
+        let plugin_path = dir.path().join("harness-plugin.bin");
         std::fs::write(&plugin_path, b"fake-plugin").expect("escrever plugin fake");
         let host_log = dir.path().join("ingest.log");
 
@@ -7482,11 +9219,11 @@ mod tests {
             crate::db::PomDb::open(dir.path().join("pom.db")).expect("abrir banco de teste"),
         );
         let service = Arc::new(MockLicenseService::single(
-            "logs",
-            activation("logs", "ent-1"),
+            "harness",
+            activation("harness", "ent-1"),
         ));
-        let manager = PluginManager::test_manager_with_database(&["logs"], service.clone(), db);
-        let runtime = manager.runtime_for("logs").expect("runtime");
+        let manager = PluginManager::test_manager_with_database(&["harness"], service.clone(), db);
+        let runtime = manager.runtime_for("harness").expect("runtime");
         activate_ready(&runtime, "PM-test-key", "0.1.0").await;
         {
             let mut persisted = runtime.persisted.lock().await;
@@ -7499,7 +9236,7 @@ mod tests {
             .remember_ui_manifest(
                 serde_json::json!({
                     "schema": "pom-plugin-ui/v1",
-                    "plugin_code": "logs",
+                    "plugin_code": "harness",
                     "lifecycle": "on_demand",
                     "screens": {},
                     "assets": []
@@ -7546,6 +9283,71 @@ mod tests {
         );
     }
 
+    /// The operator decides how a plugin loads on the machine, over its
+    /// manifest: always on starts it now and keeps boot starting it, on demand
+    /// again gives the manifest's choice back; the choice survives a restart.
+    #[tokio::test]
+    async fn the_business_pack_is_always_on() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = Arc::new(crate::db::PomDb::open(dir.path().join("pom.db")).expect("test db"));
+        let service = Arc::new(MockLicenseService::single("logs", activation("logs", "ent-1")));
+        let manager = PluginManager::test_manager_with_database(&["logs"], service, db);
+        let runtime = manager.runtime_for("logs").expect("runtime");
+        runtime.on_demand.store(true, std::sync::atomic::Ordering::Release);
+        assert!(!runtime.on_demand());
+        assert!(runtime.set_lifecycle(Some(true)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_operator_chooses_how_a_plugin_loads() {
+        let _serial = REAL_HOST.lock().await;
+        let fake_host = fake_host_path();
+        assert!(fake_host.is_file(), "helper binary {} was not built", fake_host.display());
+        let dir = tempfile::tempdir().expect("tempdir");
+        let plugin_path = dir.path().join("harness-plugin.bin");
+        std::fs::write(&plugin_path, b"fake-plugin").expect("fake plugin");
+        // SAFETY: same criterion as the restart test above; `REAL_HOST` serializes.
+        std::env::set_var("POM_PLUGIN_HOST", fake_host);
+        std::env::set_var("POM_FAKE_HOST_LOG", dir.path().join("ingest.log"));
+        let db = Arc::new(crate::db::PomDb::open(dir.path().join("pom.db")).expect("test db"));
+        let service = Arc::new(MockLicenseService::single("harness", activation("harness", "ent-1")));
+        let manager = PluginManager::test_manager_with_database(&["harness"], service.clone(), db.clone());
+        let runtime = manager.runtime_for("harness").expect("runtime");
+        activate_ready(&runtime, "PM-test-key", "0.1.0").await;
+        runtime.persisted.lock().await.as_mut().unwrap().plugin_path =
+            Some(plugin_path.to_string_lossy().into_owned());
+        runtime
+            .remember_ui_manifest(
+                serde_json::json!({"schema": "pom-plugin-ui/v1", "plugin_code": "harness",
+                    "lifecycle": "on_demand", "screens": {}, "assets": []}),
+                true,
+            )
+            .await;
+        let status = runtime.status().await;
+        assert_eq!(status.lifecycle_default.as_deref(), Some("on_demand"));
+        assert_eq!(status.lifecycle_override, None);
+        assert!(!status.running);
+
+        // Always on: the process starts at once, and the manifest no longer decides.
+        manager.set_lifecycle("harness", Some(false)).await.expect("always on");
+        let status = runtime.status().await;
+        assert!(!status.on_demand && status.running, "{status:?}");
+        assert_eq!(status.lifecycle_override.as_deref(), Some("resident"));
+        assert!(runtime.open_on_demand().await.is_err(), "an always-on plugin is not opened by hand");
+
+        // The choice is kept in pom.db for the next start.
+        let restarted = PluginManager::test_manager_with_database(&["harness"], service, db);
+        let again = restarted.runtime_for("harness").expect("runtime");
+        assert_eq!(again.lifecycle_override(), Some("resident"));
+        assert!(!again.on_demand());
+
+        // Back to the manifest: on demand again, the running process stays up.
+        manager.set_lifecycle("harness", None).await.expect("back to the manifest");
+        let status = runtime.status().await;
+        assert!(status.on_demand && status.lifecycle_override.is_none(), "{status:?}");
+        runtime.close_on_demand().await.expect("close");
+    }
+
     #[test]
     fn the_saved_manifest_decides_on_demand_before_any_process_starts() {
         let on_demand = serde_json::json!({ "lifecycle": "on_demand" });
@@ -7579,6 +9381,61 @@ mod plugin_event_tests {
         let (_, all) = hub.after(Some(0));
         assert_eq!(all.len(), PLUGIN_EVENT_BACKLOG);
         assert_eq!(all[0].0, 6);
+    }
+
+    #[test]
+    fn installed_transitions_report_installed_updated_and_removed() {
+        let snapshot = |plugins: &[(&str, Option<&str>)]| {
+            plugins
+                .iter()
+                .map(|(code, version)| (code.to_string(), version.map(str::to_owned)))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let events = installed_transitions(
+            &snapshot(&[("goose", Some("0.1.0")), ("old", Some("1.0.0"))]),
+            &snapshot(&[("goose", Some("0.2.0")), ("harness", Some("0.3.0"))]),
+        );
+        assert_eq!(
+            events,
+            vec![
+                (
+                    "plugin.updated",
+                    serde_json::json!({ "code": "goose", "version": "0.2.0" })
+                ),
+                (
+                    "plugin.installed",
+                    serde_json::json!({ "code": "harness", "version": "0.3.0" })
+                ),
+                ("plugin.removed", serde_json::json!({ "code": "old" })),
+            ]
+        );
+        let same = snapshot(&[("goose", Some("0.1.0"))]);
+        assert!(installed_transitions(&same, &same).is_empty());
+    }
+
+    #[tokio::test]
+    async fn installed_summaries_hold_no_secrets() {
+        let service = Arc::new(tests_support::MockLicenseService::new());
+        let manager = PluginManager::test_manager(&["goose"], service);
+        assert!(
+            manager.installed_summaries().await.is_empty(),
+            "an inactive plugin is not installed"
+        );
+        let summary = PluginSummary {
+            code: "goose".into(),
+            version: Some("0.1.0".into()),
+            lifecycle: crate::plugin_ui::Lifecycle::OnDemand,
+            running: false,
+        };
+        let shown = serde_json::to_value(&summary).unwrap();
+        assert_eq!(
+            shown,
+            serde_json::json!({"code": "goose", "version": "0.1.0", "lifecycle": "on_demand", "running": false})
+        );
+        let text = shown.to_string();
+        for secret in ["license", "path", "token", "preferences"] {
+            assert!(!text.contains(secret), "{secret} leaked in {text}");
+        }
     }
 
     #[test]

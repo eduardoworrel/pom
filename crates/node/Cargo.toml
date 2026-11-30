@@ -43,7 +43,7 @@ desktop = ["dep:tao", "dep:wry", "dep:webkit2gtk"]
 [dependencies]
 # All the llama.cpp code (FFI, MTP, MoE, GGUF, sysmon) lives here, so that
 # editing the backend/network/routing of `node` does not rebuild it.
-llama-engine = { git = "https://github.com/pieceofmindcloud/pom-plugin-llama.cpp.git", rev = "03bada43d55e7d72f8856ec53e74fd66dca112f6" }
+llama-engine = { git = "https://github.com/pieceofmindcloud/pom-plugin-llama.cpp.git", rev = "b90e71ae3238da60f49e7d515bdb2268f1a8af11" }
 brand = { path = "../brand" }
 enterprise-protocol = { path = "../enterprise-protocol" }
 arc-swap = "1"
@@ -86,6 +86,8 @@ x509-parser = "0.16"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
 tower = { version = "0.5", features = ["util"] }
+# The node's MCP server at `/mcp` (`mcp.rs`): the official Rust SDK, streamable HTTP.
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 md-5 = "0.10"
 # Decodes the embedded city database (`utils/geo.rs`).
 flate2 = "1"
@@ -151,6 +153,8 @@ webkit2gtk = { version = "2.0", optional = true }
 cc = "1"
 
 [dev-dependencies]
+# An MCP client over streamable HTTP for the `/mcp` tests.
+rmcp = { version = "3.12", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 # Local DHT testnet for the pkarr round trip (`pkarr_node.rs` tests); the

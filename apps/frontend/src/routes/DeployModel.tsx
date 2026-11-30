@@ -53,7 +53,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronUp,
-  History,
+  Minus,
+  Plus,
   Rocket,
   ServerCog,
   SlidersHorizontal,
@@ -61,6 +62,7 @@ import {
 } from "lucide-react";
 import { LayerRangeSlider, rangeBounds } from "../components/LayerRangeSlider";
 import { api, ApiError } from "../lib/api";
+import { withholdsManagement } from "../lib/adminDelegation";
 import { useCacheTypes, useCluster, useClusterCatalog, useInvalidate, useJobs, useNetworkRtt, useNode, useSidecarLinks } from "../lib/queries";
 import type { SidecarPick } from "../components/SidecarPicker";
 import { recallDeploy, rememberDeploy, usableSelection } from "../lib/deployMemory";
@@ -1442,7 +1444,7 @@ export function DeployModel() {
   return (
     <>
       <section
-        className="-mx-1 flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-line bg-ink/80 shadow-[0_20px_70px_rgba(0,0,0,0.18)]"
+        className="-mx-1 flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-line shadow-[0_20px_70px_rgba(0,0,0,0.18)]"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
@@ -1541,16 +1543,6 @@ export function DeployModel() {
                 className="h-9 min-w-0 flex-1 text-[0.78rem]"
               />
             </div>
-            {!demo && (
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<History className="h-3.5 w-3.5" />}
-                onClick={() => navigate("/deployments")}
-              >
-                {t("nav.history")}
-              </Button>
-            )}
             <Button
               variant="primary"
               size="sm"
@@ -1629,9 +1621,11 @@ export function DeployModel() {
                       );
                       const lacksModel = !wholeModel.holders.includes(nodeId);
                       if (!lacksModel && sidecars.length === 0) return null;
+                      // Hidden only on a worker known not to delegate: it would refuse.
+                      const mayDownload = !withholdsManagement(liveCluster.data?.peers.find((peer) => peer.node_id === nodeId));
                       return (
                         <>
-                          {lacksModel && <ModelPresence nodeId={nodeId} machine={labelOf(nodeId)} model={wholeModel} />}
+                          {lacksModel && <ModelPresence nodeId={nodeId} machine={labelOf(nodeId)} model={wholeModel} mayDownload={mayDownload} />}
                           {sidecars.map((copy) => {
                             const source = fileSourceOn(cluster.data?.peers, copy.source_node_id, copy.name);
                             const what = t(copy.kind === "mtp" ? "deployStudio.lacksMtp" : "deployStudio.lacksMmproj", { name: copy.name });
@@ -1640,6 +1634,7 @@ export function DeployModel() {
                                 key={`${copy.kind}:${copy.name}`}
                                 nodeId={nodeId}
                                 machine={labelOf(nodeId)}
+                                mayDownload={mayDownload}
                                 source={source}
                                 missing={`${what} ${t(source ? "deployStudio.lacksFileDownload" : "deployStudio.lacksFilePlace")}`}
                               />
@@ -1706,6 +1701,10 @@ export function DeployModel() {
               value={eff}
               onChange={setParams}
               contextLimit={wholes.find((w) => w.name === chosen)?.context_length ?? null}
+              chatTemplateSource={(() => {
+                const origin = wholes.find((w) => w.name === chosen)?.origin;
+                return origin ? { path: origin.path, nodeId: origin.node_id } : null;
+              })()}
               inferenceService={service ? { name: service.name, settings: service.settings, pomSettings: service.pomSettings, takesDraft } : undefined}
               capabilities={p?.capabilities}
               cacheTypes={{
@@ -2012,10 +2011,12 @@ export function DeployModel() {
  *  another instance of itself, so the same machine joins the deployment again
  *  on other GPUs; an instance offers its removal. The new instance shows up as
  *  a machine of its own once it is in the network. */
-function MachineInstanceAction({ machine }: { machine: { node_id: string; label: string; machine_id?: string } }) {
+export function MachineInstanceAction({ machine }: { machine: { node_id: string; label: string; machine_id?: string } }) {
   const { t } = useI18n();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  // Adding starts a second POM on the machine: say what it is for, and what it needs, first.
+  const [asking, setAsking] = useState(false);
   const host = machine.machine_id ?? machine.node_id;
   const isInstance = host !== machine.node_id;
   const act = async () => {
@@ -2032,23 +2033,43 @@ function MachineInstanceAction({ machine }: { machine: { node_id: string; label:
       toast.fromError(t(isInstance ? "deployStudio.instanceRemoveFailed" : "deployStudio.instanceAddFailed"), error);
     } finally {
       setBusy(false);
+      setAsking(false);
     }
   };
   return (
-    <div className="flex items-center justify-between gap-2" onClick={(event) => event.stopPropagation()}>
-      {isInstance && <span className="text-[0.58rem] text-sky">{t("deployStudio.instanceOfHost")}</span>}
-      <Button
-        size="sm"
-        variant={isInstance ? "ghost" : "outline"}
-        loading={busy}
-        className="ml-auto"
+    <span className="flex shrink-0 items-center" onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        disabled={busy}
         data-testid={isInstance ? `instance-remove-${machine.node_id}` : `instance-add-${machine.node_id}`}
         title={t(isInstance ? "deployStudio.instanceRemoveHint" : "deployStudio.instanceAddHint")}
-        onClick={() => void act()}
+        onClick={() => (isInstance ? void act() : setAsking(true))}
+        className={`mr-0.5 flex h-5 items-center gap-0.5 whitespace-nowrap px-1.5 text-[0.6rem] font-medium disabled:opacity-40 ${
+          isInstance ? "text-faint hover:bg-rose/10 hover:text-rose" : "text-aqua hover:bg-aqua/10"
+        }`}
       >
-        {t(isInstance ? "deployStudio.instanceRemove" : "deployStudio.instanceAdd")}
-      </Button>
-    </div>
+        {isInstance ? <Minus className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+        {t(isInstance ? "deployStudio.instanceRemoveShort" : "deployStudio.instanceAddShort")}
+      </button>
+      {!isInstance && (
+        <Confirm
+          open={asking}
+          title={t("deployStudio.instanceConfirmTitle", { machine: machine.label })}
+          confirmLabel={t("deployStudio.instanceConfirm")}
+          busy={busy}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => void act()}
+          description={
+            <div className="space-y-2 text-sm" data-testid="instance-confirm-text">
+              <p>{t("deployStudio.instanceConfirmWhat")}</p>
+              <p>{t("deployStudio.instanceConfirmSameGpu")}</p>
+              <p>{t("deployStudio.instanceConfirmOtherGpu")}</p>
+              <p className="text-amber">{t("deployStudio.instanceConfirmHardware")}</p>
+            </div>
+          }
+        />
+      )}
+    </span>
   );
 }
 
@@ -2226,8 +2247,12 @@ function MachinesTab({
                   className="h-3 w-3 shrink-0 accent-aqua"
                 />
                 <span className="min-w-0 truncate text-[0.7rem] font-semibold text-fg">{machine.label}</span>
+                {(machine.machine_id ?? machine.node_id) !== machine.node_id && (
+                  <span className="shrink-0 text-[0.58rem] text-sky">{t("deployStudio.instanceOfHost")}</span>
+                )}
               </label>
               <span className="flex shrink-0 items-center">
+              <MachineInstanceAction machine={machine} />
               {onMove && machines.length > 1 && (
                 <>
                   <button
@@ -2264,7 +2289,6 @@ function MachinesTab({
               </span>
             </div>
             <div className="space-y-2 px-2 py-2">
-              <MachineInstanceAction machine={machine} />
               {taking.length === 0 && <p className="text-[0.62rem] text-faint">{t("deployStudio.noLayerAssigned")}</p>}
               {taking.length > 0 && balance && (() => {
                 const sizes = taking.map((row) => balance.bytes(row.start_layer, row.end_layer));

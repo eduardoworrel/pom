@@ -9,6 +9,48 @@ key,en,pt-BR
 "about.pomUpToDate","POM is up to date.","O POM está atualizado."
 "about.pomUpdateApplyFailed","Could not apply the POM update.","Não foi possível aplicar a atualização do POM."
 "about.pomUpdateSubtitle","Checks POM's GitHub releases, then the site, and installs a newer release once you confirm: the plugin host swaps the files and restarts POM.","Verifica as releases do POM no GitHub e depois no site, e instala uma release mais nova quando você confirma: o plugin host troca os arquivos e reinicia o POM."
+"backgroundServices.alwaysOn","always on","sempre ligado"
+"backgroundServices.close","Close","Fechar"
+"backgroundServices.closeNamed","Close {name}","Fechar {name}"
+"backgroundServices.confirmBody","It stops now and uses no memory, processor or GPU until opened again. Its settings and data stay.","Ele para agora e não usa memória, processador nem GPU até ser aberto de novo. As configurações e os dados ficam."
+"backgroundServices.confirmEngineBody","This engine serves {model} on this machine. Stopping it releases that model first, so its layers leave the network until a deployment starts the engine again.","Este motor serve {model} nesta máquina. Parar libera esse modelo antes, e as camadas dele saem da rede até um deploy subir o motor de novo."
+"backgroundServices.confirmTitle","Close {name}?","Fechar {name}?"
+"backgroundServices.done","Done","Pronto"
+"backgroundServices.empty","No plugin is installed on this machine.","Nenhum plugin instalado nesta máquina."
+"backgroundServices.engine","Inference engine","Motor de inferência"
+"backgroundServices.goTo","Open {name}'s screen","Abrir a tela de {name}"
+"backgroundServices.goToSystem","Open {name}","Abrir {name}"
+"backgroundServices.lifecycle","How it loads on this machine","Como ele carrega nesta máquina"
+"backgroundServices.lifecycleChanged","You changed how this plugin loads on this machine; picking its default gives the choice back to the plugin.","Você mudou como este plugin carrega nesta máquina; escolher o padrão devolve a decisão ao plugin."
+"backgroundServices.lifecycleDefault","plugin default","padrão do plugin"
+"backgroundServices.lifecycleFailed","Could not change how the plugin loads","Não foi possível mudar como o plugin carrega"
+"backgroundServices.lifecycleOnDemand","On demand","Sob demanda"
+"backgroundServices.lifecycleOnDemandHint","Starts when you open it or something needs it, and you close it to free its memory.","Sobe quando você o abre ou quando algo precisa dele, e você o fecha para liberar a memória."
+"backgroundServices.lifecycleResident","Always on","Sempre ligado"
+"backgroundServices.lifecycleResidentHint","Starts with POM and stays in memory; POM starts it again if it stops.","Sobe com o POM e fica na memória; o POM o sobe de novo se ele parar."
+"backgroundServices.memoryHint","Memory (RAM) this app and everything it started use now","Memória (RAM) que este aplicativo e tudo o que ele iniciou usam agora"
+"backgroundServices.menuGoTo","Go to screen","Ir para a tela"
+"backgroundServices.menuKeepOn","Keep always on","Manter sempre ligado"
+"backgroundServices.menuOnDemand","Run on demand","Rodar sob demanda"
+"backgroundServices.menuSettings","Settings…","Configurar…"
+"backgroundServices.noneOpen","No app is open.","Nenhum aplicativo aberto."
+"backgroundServices.noneStopped","Every app is open.","Todos os aplicativos estão abertos."
+"backgroundServices.open","Open","Abrir"
+"backgroundServices.openNamed","Open {name}","Abrir {name}"
+"backgroundServices.running","{count, plural, =0 {Open} one {Open (#)} other {Open (#)}}","{count, plural, =0 {Abertos} one {Abertos (#)} other {Abertos (#)}}"
+"backgroundServices.runningNow","Running","Rodando"
+"backgroundServices.removeFromDock","Remove from Dock","Remover do Dock"
+"backgroundServices.keepInDock","Keep in Dock","Manter no Dock"
+"backgroundServices.centerTitle","Running in the background","Rodando em segundo plano"
+"backgroundServices.ramUsed","{memory} RAM","{memory} de RAM"
+"backgroundServices.serving","serving {model}","servindo {model}"
+"backgroundServices.settings","Settings","Configurações"
+"backgroundServices.settingsNamed","Settings of {name}","Configurações de {name}"
+"backgroundServices.stopped","Stopped","Parado"
+"backgroundServices.stoppedList","Available","Disponíveis"
+"backgroundServices.subtitle","Every app installed on this machine. Click an icon to open it, close it or choose how it loads (on demand or always on). The open ones sit on the dock below.","Todos os aplicativos instalados nesta máquina. Clique num ícone para abri-lo, fechá-lo ou escolher como ele carrega (sob demanda ou sempre ligado). Os abertos ficam no dock embaixo."
+"backgroundServices.title","Services","Serviços"
+"backgroundServices.version","Version","Versão"
 "budget.blocked","Blocked","Bloqueado"
 "budget.credits","{count, plural, =0 {No reset credits} one {# reset credit} other {# reset credits}} · {used} used","{count, plural, =0 {Nenhum crédito de reset} one {# crédito de reset} other {# créditos de reset}} · {used} usados"
 "budget.grantUntil","for {time} more","por mais {time}"
@@ -38,6 +80,7 @@ key,en,pt-BR
 "budget.resetHint","Spends one credit to end this machine's running session windows; the next request starts fresh ones. Shared pools are not reset.","Gasta um crédito para encerrar as janelas de sessão em andamento desta máquina; a próxima requisição começa novas. Pools compartilhados não são zerados."
 "budget.resetTitle","Reset my session","Resetar minha sessão"
 "budget.resetsIn","Turns over in {time} · {date}","Renova em {time} · {date}"
+"budget.resetsInShort","Turns over in {time}","Renova em {time}"
 "budget.scope.default","network default plan, for this machine","plano padrão da rede, para esta máquina"
 "budget.scope.everyone","shared by the whole network","compartilhado pela rede inteira"
 "budget.scope.everyoneMember","each machine of the network","cada máquina da rede"
@@ -55,6 +98,26 @@ key,en,pt-BR
 "canvas.relayEdgeHint","This link goes through a relay peer: every frame crosses an intermediate server, which adds latency. Review the route.","Esta ligação passa por um peer de relé: cada frame atravessa um servidor intermediário, o que aumenta a latência. Reveja a rota."
 "canvas.relayNotBypassed","POM cannot work around these legs: they are part of the forward path. When the first leg leaves this node, only requests that enter through here pay for it.","O POM não consegue contornar essas pernas: elas fazem parte da ida da pipeline. Quando a primeira perna sai deste nó, só as requisições que entram por aqui pagam por ela."
 "canvas.relayRouteHint","The fastest route crosses a relay peer because the machines could not connect directly (NAT, firewall or a failed hole punch). Every token pays the detour to the relay. To improve it, give the machines a direct path: publish the node ports, advertise a reachable address (a VPN such as Tailscale with POM_ADVERTISE_ADDR) or open the firewall so the hole punch succeeds.","A rota mais rápida atravessa um peer de relé porque as máquinas não conseguiram se conectar diretamente (NAT, firewall ou hole punch que falhou). Cada token paga o desvio até o relé. Para melhorar, dê às máquinas um caminho direto: publique as portas do nó, anuncie um endereço alcançável (uma VPN como Tailscale com POM_ADVERTISE_ADDR) ou libere o firewall para o hole punch fechar."
+"chat.agent.backToModel","Back to the model","Voltar ao modelo"
+"chat.agent.connecting","Connecting to {name}...","Conectando ao {name}..."
+"chat.agent.earlier","Earlier sessions","Sessões anteriores"
+"chat.agent.failed","{name} could not start.","O {name} não conseguiu iniciar."
+"chat.agent.gone","This agent is no longer available on this machine.","Este agente não está mais disponível nesta máquina."
+"chat.agent.lost","The connection to {name} was lost.","A conexão com o {name} caiu."
+"chat.agent.message","Message {name}","Mensagem para {name}"
+"chat.agent.model","Model","Modelo"
+"chat.agent.modelLabel","Agent model","Modelo do agente"
+"chat.agent.permission","The agent asks to run: {title}","O agente pede para executar: {title}"
+"chat.agent.permissionAnswered","Answered: {choice}","Respondido: {choice}"
+"chat.agent.pickerLabel","Talk to","Conversar com"
+"chat.agent.retry","Try again","Tentar de novo"
+"chat.agent.send","Send","Enviar"
+"chat.agent.starting","Starting {name}...","Iniciando {name}..."
+"chat.agent.tool.completed","done","concluído"
+"chat.agent.tool.failed","failed","falhou"
+"chat.agent.tool.in_progress","running","executando"
+"chat.agent.tool.pending","pending","pendente"
+"chat.agent.working","{name} is working...","{name} está trabalhando..."
 "chat.outOfCredit","Out of credit on this network","Sem crédito nesta rede"
 "chat.outOfCreditHint","This network charges visitors, and your network's balance does not cover this request.","Esta rede cobra visitantes, e o saldo da sua rede não cobre este pedido."
 "chat.outOfCreditLink","See your credit","Ver seu crédito"
@@ -74,10 +137,29 @@ key,en,pt-BR
 "credit.subtitle","Your network's credit on the network you visit.","O crédito da sua rede na rede que você visita."
 "credit.title","Credit","Crédito"
 "credit.unavailable","No credit information","Sem informação de crédito"
+"dashboard.serviceStatusStopped","stopped","parado"
+"deployStudio.instanceAddShort","Instance","Instância"
+"deployStudio.instanceConfirm","Add instance","Adicionar instância"
+"deployStudio.instanceConfirmHardware","The hardware has to hold it: both models (weights and context) must fit together in the memory of the card and in the RAM. If they do not, the second load fails or slows both down.","O hardware precisa comportar: os dois modelos (pesos e contexto) têm que caber juntos na memória da placa e na RAM. Se não couberem, a segunda carga falha ou deixa os dois lentos."
+"deployStudio.instanceConfirmOtherGpu","On a computer with more than one graphics card, each instance can use a different card, and each card serves its own model.","Num computador com mais de uma placa de vídeo, cada instância pode usar uma placa diferente, e cada placa serve o seu próprio modelo."
+"deployStudio.instanceConfirmSameGpu","Why: each instance serves its own model or layer range, so the same graphics card can serve two models at once, or two parts of one model.","Para quê: cada instância serve o seu próprio modelo ou faixa de camadas, então a mesma placa de vídeo pode servir dois modelos ao mesmo tempo, ou duas partes de um modelo."
+"deployStudio.instanceConfirmTitle","Add another POM instance on {machine}?","Adicionar outra instância do POM em {machine}?"
+"deployStudio.instanceConfirmWhat","This starts a second POM node on the same computer, with its own identity and folder. It joins the network as a machine of its own and shows up on this map in a few seconds.","Isso sobe um segundo nó do POM no mesmo computador, com identidade e pasta próprias. Ele entra na rede como uma máquina à parte e aparece neste mapa em alguns segundos."
+"deployStudio.instanceRemoveShort","Remove instance","Remover instância"
+"deployStudio.notDelegated","This worker did not delegate its management: its operator downloads the model there.","Este worker não delegou o gerenciamento: o operador dele baixa o modelo lá."
 "deploymentLogs.collectionOff","Collection of the cluster process logs is off, so no new line arrives: what is shown is the last batch received.","A coleta dos logs de processo do cluster está desligada, então nenhuma linha nova chega: o que aparece é o último lote recebido."
 "deploymentLogs.collectionOffLink","Turn it on in Administrative preferences","Ligue nas Preferências administrativas"
 "deploymentLogs.collectionOffPrincipal","Collection of the cluster process logs is off on this network, so no new line arrives. An admin turns it on in Administrative preferences.","A coleta dos logs de processo do cluster está desligada nesta rede, então nenhuma linha nova chega. Um admin liga nas Preferências administrativas."
 "deploymentLogs.paused","Collection off","Coleta desligada"
+"engineFailure.close","Close","Fechar"
+"engineFailure.copied","Copied","Copiado"
+"engineFailure.copy","Copy the error","Copiar o erro"
+"engineFailure.details","Details","Detalhes"
+"engineFailure.dialogTitle","Deployment error on {machine}","Erro de implantação em {machine}"
+"engineFailure.log","{count, plural, =0 {Engine log} one {Last # line of the engine log} other {Last # lines of the engine log}}","{count, plural, =0 {Log do motor} one {Última # linha do log do motor} other {Últimas # linhas do log do motor}}"
+"engineFailure.noLog","This engine runs outside POM, so only the error it returned is shown. Its log is in the plugin's own output.","Este motor roda fora do POM, então só aparece o erro que ele devolveu. O log dele fica na saída do próprio plugin."
+"engineFailure.short","Deploy failed:","Implantação falhou:"
+"engineFailure.title","{engine} failed to load the slice ({attempts, plural, one {# attempt} other {# attempts}})","{engine} falhou ao carregar a fatia ({attempts, plural, one {# tentativa} other {# tentativas}})"
 "enterprise.showcase.quota.title","Quota","Quota"
 "enterprise.store.badgePaddle","Secure payment with Paddle","Pagamento seguro com Paddle"
 "enterprise.store.contactBody","Every company needs something different: tell us how many computers and what support you need, and we send you an offer with the price and a link to subscribe.","Cada empresa tem uma necessidade: conte quantos computadores e que suporte você precisa, e enviamos uma proposta com o preço e um link para assinar."
@@ -109,10 +191,34 @@ key,en,pt-BR
 "inspector.priceOut","Visitor price, output / 1k","Preço p/ visitante, saída / 1k"
 "lobby.asValidator","Join as a validator","Entrar como validador"
 "lobby.asValidatorHint","A validator re-runs sampled work to check the network's machines and is paid a small share; it needs the model on its disk, a GPU is optional, and it never serves inference. It reads the prompts and answers of the requests it checks.","Um validador reexecuta trabalho amostrado para conferir as máquinas da rede e recebe uma pequena parte; precisa do modelo no disco, GPU é opcional, e nunca serve inferência. Ele lê os prompts e respostas dos pedidos que confere."
+"lobby.delegation.delegated","Let the network's admins manage this machine","Deixar os admins da rede gerenciarem esta máquina"
+"lobby.delegation.delegatedHint","An admin may download models, send files that are accepted without asking, and install, activate, configure and remove plugins on this machine from their own dashboard. You can withdraw it at any time on My Machine.","Um admin pode baixar modelos, enviar arquivos aceitos sem pedir, e instalar, ativar, configurar e remover plugins nesta máquina a partir do próprio painel. Você pode retirar isso a qualquer momento em Minha máquina."
+"lobby.delegation.delegatedShort","Delegated","Delegada"
+"lobby.delegation.selfShort","Not delegated","Não delegada"
 "lobby.detail","You are talking to this network's admins before joining it. Only they read what you write here and see the hardware card beside it, and the conversation is erased once you are admitted.","Você está conversando com os administradores desta rede antes de entrar. Só eles leem o que você escreve aqui e veem o cartão de hardware ao lado, e a conversa é apagada quando você for admitido."
 "lobby.emptyMember","Machines that have not joined yet write here before asking to be admitted, each in its own conversation with the admins.","Máquinas que ainda não entraram escrevem aqui antes de pedir admissão, cada uma numa conversa própria com os administradores."
 "lobby.hintMember","Enter sends. Only this candidate and the network's admins read this conversation. It is erased when the candidate is approved, or after a day without messages.","Enter envia. Só este candidato e os administradores da rede leem esta conversa. Ela é apagada quando o candidato é aprovado, ou após um dia sem mensagens."
 "lobby.validatorRole","validator","validador"
+"logs.console","Cluster console","Console do cluster"
+"logs.consoleEmptyHint","Every machine of the network sends its process and engine lines here while collection is on.","Cada máquina da rede manda para cá as linhas de processo e dos motores enquanto a coleta estiver ligada."
+"logs.consoleHistorySubtitle","Every machine's process lines, filterable by deployment, from the history the Logs plugin keeps.","As linhas de processo de cada máquina, filtráveis por implantação, do histórico que o plugin de Logs guarda."
+"logs.consoleSubtitle","The network's deployment log: every machine's process lines, live. No plugin needed.","O log de implantação da rede: as linhas de processo de cada máquina, ao vivo. Não precisa de plugin."
+"logs.emptyHint","The engine or service has not written anything yet, or is not running on this machine.","O motor ou serviço ainda não escreveu nada, ou não está rodando nesta máquina."
+"logs.emptyTitle","No {name} log yet","Nenhum log de {name} ainda"
+"logs.factContext","Context","Contexto"
+"logs.factInFlight","Requests in flight","Requisições em andamento"
+"logs.factModel","Model","Modelo"
+"logs.factRuntime","Runtime","Runtime"
+"logs.machine","Machine","Máquina"
+"logs.notRunning","Not running","Parado"
+"logs.previousRun","These lines are from the previous run, which ended before it loaded: the last one usually says why.","Estas linhas são da execução anterior, que terminou antes de carregar: a última costuma dizer por quê."
+"logs.running","Running","Rodando"
+"logs.sourceHistory","History kept by the Logs plugin, in arrival order.","Histórico guardado pelo plugin de Logs, na ordem de chegada."
+"logs.sourceMemory","The last lines this node received, in memory; the Logs plugin keeps a history.","As últimas linhas que este nó recebeu, em memória; o plugin de Logs guarda um histórico."
+"logs.sourceSubtitle","The engine's or service's own output on this machine. An admin can pick another machine of the network.","A saída do próprio motor ou serviço nesta máquina. Um admin pode escolher outra máquina da rede."
+"logs.sourceTitle","{name} log","Log do {name}"
+"logs.stopped","Stopped","Parado"
+"logs.thisMachine","this machine","esta máquina"
 "metering.challenges","Challenges per machine","Desafios por máquina"
 "metering.challengesHint","Random proof checks per machine during the cycle.","Verificações aleatórias de prova por máquina durante o ciclo."
 "metering.cycle","Payout cycle","Ciclo de pagamento"
@@ -142,10 +248,21 @@ key,en,pt-BR
 "metering.verifier","Verifier","Verificador"
 "metering.verifierHint","The machine that re-executes samples; it needs the model on its disk.","A máquina que reexecuta as amostras; precisa do modelo no seu disco."
 "metering.verifierLedger","The ledger's admin","O admin do livro"
+"myMachine.delegationDetail","This machine enforces the choice itself: without delegation it refuses any other node's request to download a model or touch its plugins, an admin's included. The change applies at once.","Esta máquina aplica a escolha ela mesma: sem delegação, recusa o pedido de qualquer outro nó para baixar um modelo ou mexer nos seus plugins, inclusive de um admin. A mudança vale na hora."
+"myMachine.delegationGive","Delegate to admins","Delegar aos admins"
+"myMachine.delegationGiven","Management delegated to the admins","Gerenciamento delegado aos admins"
+"myMachine.delegationOff","Not delegated: only you download models and manage plugins on this machine.","Não delegada: só você baixa modelos e gerencia plugins nesta máquina."
+"myMachine.delegationOn","Delegated: the network's admins may download models, send files and manage plugins on this machine.","Delegada: os admins da rede podem baixar modelos, enviar arquivos e gerenciar plugins nesta máquina."
+"myMachine.delegationSaveFailed","Could not change the delegation","Não foi possível alterar a delegação"
+"myMachine.delegationTitle","Admin delegation","Delegação aos admins"
+"myMachine.delegationWithdraw","Withdraw delegation","Retirar delegação"
+"myMachine.delegationWithdrawn","Delegation withdrawn","Delegação retirada"
+"nav.backgroundServices","Services","Serviços"
 "nav.budget","Usage","Uso"
 "nav.businessPack","Business Pack","Business Pack"
 "nav.credit","Credit","Crédito"
 "nav.payments","Payments","Pagamentos"
+"nav.pieces","Pieces","Pieces"
 "network.chatVisitorsHint","Off, the Chat is for admins and workers only. On, visitors join it and see who else talks there, other visitors included.","Desligado, o Chat é só de administradores e trabalhadores. Ligado, visitantes entram nele e veem quem mais fala ali, inclusive outros visitantes."
 "network.logsNotAuthority","Only an admin decides this, and the decision applies to the whole cluster.","Só um admin decide isso, e a decisão vale para o cluster inteiro."
 "network.logsPropagates","No restart needed. Any admin can change it: a secondary admin's change goes to the main node, and the other nodes confirm the policy with it before adopting.","Não precisa reiniciar. Qualquer admin pode mudar: a mudança de um admin secundário vai para o principal, e os demais nós confirmam a política com ele antes de adotar."
@@ -245,6 +362,40 @@ network.relayPolicyTitle,Relays,Relays
 "payments.visitorNetworks","Visitor networks","Redes visitantes"
 "payments.visitors","Visitors","Visitantes"
 "payments.when","When","Quando"
+"plugins.cluster.activate","Activate license","Ativar licença"
+"plugins.cluster.apply","{count, plural, =0 {Apply to selected} one {Apply to # machine} other {Apply to # machines}}","{count, plural, =0 {Aplicar nas marcadas} one {Aplicar em # máquina} other {Aplicar em # máquinas}}"
+"plugins.cluster.banner","{count, plural, one {You manage # delegated worker from here: use Cluster on a plugin to install or update it there.} other {You manage # delegated workers from here: use Cluster on a plugin to install or update it there.}}","{count, plural, one {Você gerencia # worker delegado daqui: use Cluster num plugin para instalá-lo ou atualizá-lo lá.} other {Você gerencia # workers delegados daqui: use Cluster num plugin para instalá-lo ou atualizá-lo lá.}}"
+"plugins.cluster.button","Cluster","Cluster"
+"plugins.cluster.close","Close","Fechar"
+"plugins.cluster.current","Up to date","Em dia"
+"plugins.cluster.done","Done","Feito"
+"plugins.cluster.error.license_does_not_grant_plugin","This license key does not grant this plugin.","Esta chave de licença não concede este plugin."
+"plugins.cluster.error.license_key_required","Enter the license key first.","Informe a chave de licença antes."
+"plugins.cluster.error.no_compatible_release","No release of this plugin runs on this machine.","Nenhuma versão deste plugin roda nesta máquina."
+"plugins.cluster.install","Install latest","Instalar a mais nova"
+"plugins.cluster.installVersion","Install {version}","Instalar {version}"
+"plugins.cluster.installed","Installed: {version}","Instalado: {version}"
+"plugins.cluster.licenseKey","License key","Chave de licença"
+"plugins.cluster.licenseKeyHint","Used to activate the license on each machine you install on; each one takes an activation. It is not saved.","Usada para ativar a licença em cada máquina onde você instala; cada uma consome uma ativação. Não é salva."
+"plugins.cluster.loading","Reading…","Lendo…"
+"plugins.cluster.notDelegated","Not delegated: its operator manages its plugins","Não delegada: o operador dela gerencia os plugins"
+"plugins.cluster.notInstalled","Not installed","Não instalado"
+"plugins.cluster.reload","Reload","Recarregar"
+"plugins.cluster.retry","Try again","Tentar de novo"
+"plugins.cluster.select","Select {name}","Marcar {name}"
+"plugins.cluster.selectAll","Select all","Marcar todas"
+"plugins.cluster.subtitle","The version on this machine and on each worker that delegated its management to the admins. Install or update one machine, or check several and apply once: each runs on its own.","A versão nesta máquina e em cada worker que delegou o gerenciamento aos admins. Instale ou atualize uma máquina, ou marque várias e aplique de uma vez: cada uma roda por conta própria."
+"plugins.cluster.summary","On {installed} of {total} machines","Em {installed} de {total} máquinas"
+"plugins.cluster.summaryUpdates","{count, plural, one {# update} other {# updates}}","{count, plural, one {# atualização} other {# atualizações}}"
+"plugins.cluster.thisMachine","this machine","esta máquina"
+"plugins.cluster.title","{name} on the cluster","{name} no cluster"
+"plugins.cluster.uninstall","Uninstall","Desinstalar"
+"plugins.cluster.uninstallConfirmDescription","This removes the plugin from {machines}. A licensed plugin frees its activation there; it can be installed again later.","Isso remove o plugin de {machines}. Um plugin licenciado libera a ativação lá; ele pode ser instalado de novo depois."
+"plugins.cluster.uninstallConfirmTitle","{count, plural, one {Uninstall {name} from # machine?} other {Uninstall {name} from # machines?}}","{count, plural, one {Desinstalar {name} de # máquina?} other {Desinstalar {name} de # máquinas?}}"
+"plugins.cluster.uninstallFrom","Uninstall from {name}","Desinstalar de {name}"
+"plugins.cluster.uninstallSelected","{count, plural, =0 {Uninstall from selected} one {Uninstall from # machine} other {Uninstall from # machines}}","{count, plural, =0 {Desinstalar das marcadas} one {Desinstalar de # máquina} other {Desinstalar de # máquinas}}"
+"plugins.cluster.unreachable","Could not read this machine","Não foi possível ler esta máquina"
+"plugins.cluster.updateTo","Update to {version}","Atualizar para {version}"
 "plugins.contactSales","Talk to sales","Falar com vendas"
 "plugins.githubInstallConfirmTitle","Install {name}?","Instalar {name}?"
 "plugins.githubInstallLatestDescription","The latest release published for this machine ({version}) will be installed on this node.","A última release publicada para esta máquina ({version}) será instalada neste nó."
@@ -253,6 +404,7 @@ network.relayPolicyTitle,Relays,Relays
 "plugins.priceOnRequest","Pricing on request","Preço sob consulta"
 "plugins.promotion.badge","Sale -{percent}%","Promoção -{percent}%"
 "plugins.promotion.note","Limited time, until {date}: {percent}% off {appliesTo, select, first {the first payment} payments {the first {payments} payments} other {every payment while you stay subscribed}}.","Por tempo limitado, até {date}: {percent}% de desconto {appliesTo, select, first {no primeiro pagamento} payments {nos {payments} primeiros pagamentos} other {em todos os pagamentos, enquanto a assinatura durar}}."
+"plugins.tabServices","Services","Serviços"
 "plugins.updatesCheck","Check for updates","Verificar atualizações"
 "plugins.updatesCheckFailed","Some sources did not answer:","Algumas fontes não responderam:"
 "plugins.updatesFailed","Could not install this update.","Não foi possível instalar esta atualização."
@@ -445,6 +597,16 @@ chat.aiTab,AI,IA
 chat.ask,Ask the network anything,Pergunte alguma coisa à rede
 chat.askDetail,Messages travel through machines in Dashboard order and return token by token.,As mensagens percorrem as máquinas na ordem do Painel e voltam token a token.
 chat.attach,Attach file,Anexar ficheiro
+chatPlugins.mentionLabel,Plugins with tools,Plugins com ferramentas
+chatPlugins.none,No plugin of this node offers tools.,Nenhum plugin deste nó oferece ferramentas.
+chatPlugins.remove,Remove {code} from this conversation,Remover {code} desta conversa
+chatPlugins.active,Plugin tools in this conversation,Ferramentas de plugins nesta conversa
+chatPlugins.confirmTitle,Run {tool}?,Executar {tool}?
+chatPlugins.confirmBody,This tool can change or delete things. Arguments: {args},Esta ferramenta pode alterar ou apagar coisas. Argumentos: {args}
+chatPlugins.confirmRun,Run,Executar
+chatPlugins.denied,The operator refused to run this tool.,O operador recusou executar esta ferramenta.
+chatPlugins.toolRun,Tool {tool},Ferramenta {tool}
+chatPlugins.event,Event from {plugin},Evento de {plugin}
 chat.attachmentAlt,Sent image: {name},Imagem enviada: {name}
 chat.attachmentFormatAria,Format {format},Formato {format}
 chat.attachmentResized,Resized automatically,Redimensionada automaticamente
@@ -1741,6 +1903,14 @@ keys.networkNode,Network node,Nó da rede
 keys.newToken,New token,Novo token
 keys.nodeHint,"The token works on this node only and never leaves it. It keeps working when this node joins another network, so clients need no change.","O token funciona só neste nó e nunca sai dele. Ele continua valendo quando este nó entra em outra rede, então os clientes não precisam mudar nada."
 keys.openaiAccess,"OpenAI-compatible routes (/v1), so chat works without creating a token.","As rotas compatíveis com OpenAI (/v1), para que o chat funcione sem criar token."
+keys.pluginToolsBadge,plugin tools,ferramentas de plugins
+keys.pluginToolsHint,"Lets a harness run the tools of this machine's plugins at /mcp, with this machine's data. Leave it off for a key handed out only to use the models.","Permite que um harness rode as ferramentas dos plugins desta máquina em /mcp, com os dados desta máquina. Deixe desligado numa chave entregue só para usar os modelos."
+keys.pluginToolsOption,Can call this machine's plugin tools,Pode chamar as ferramentas de plugins desta máquina
+keys.pluginToolsFailed,Could not change the plugin tools permission,Não foi possível alterar a permissão de ferramentas de plugins
+keys.pluginToolsOff,"Plugin tools turned off for {label}","Ferramentas de plugins desligadas para {label}"
+keys.pluginToolsOn,"Plugin tools turned on for {label}","Ferramentas de plugins ligadas para {label}"
+keys.pluginToolsToggle,"Plugin tools for {label}","Ferramentas de plugins para {label}"
+keys.pluginToolsToggleLabel,Plugin tools,Ferramentas de plugins
 keys.purpose,Purpose,Para que serve
 keys.purposeHint,Appears on the Logs screen for every request.,Aparece na tela de Logs em todas as requisições.
 keys.purposePlaceholder,"opencode, dashboard, CI...","opencode, painel, CI..."
@@ -2128,7 +2298,7 @@ network.logsDisabled,Process logs turned off,Logs de processo desligados
 network.logsEnable,Turn logs on,Ligar logs
 network.logsEnabled,Process logs turned on,Logs de processo ligados
 network.logsFailed,Could not change the process log policy,Não deu para mudar a política de logs de processo
-network.logsHowItWorks,"The admin only tells the network to collect: every node sends a copy to each admin over a separate p2p protocol, and the Logs plugin on each admin keeps arrival order and deployment id in its own database. Only the admins need the plugin.","O admin só avisa a rede para coletar: cada nó envia uma cópia para cada admin por um protocolo p2p separado, e o plugin de Logs de cada admin grava a ordem de chegada e o deploy_id no próprio banco. Só os admins precisam do plugin."
+network.logsHowItWorks,"The admin only tells the network to collect: every node sends a copy to each admin over a separate p2p protocol. Each admin keeps the latest lines in memory for the cluster console on the Dashboard, with no plugin; the Logs plugin, when active, also keeps the history by deployment for the Deployment Logs screen.","O admin só avisa a rede para coletar: cada nó envia uma cópia para cada admin por um protocolo p2p separado. Cada admin guarda as linhas mais recentes em memória para o console do cluster no Dashboard, sem plugin; o plugin de Logs, quando ativo, também guarda o histórico por implantação para a tela de Logs de implantação."
 network.logsOff,paused,pausada
 network.logsOn,collecting,coletando
 network.logsState,Cluster collection,Coleta do cluster
@@ -2367,7 +2537,9 @@ notifications.offerFailed,The offer could not be answered,A oferta não pôde se
 notifications.offerRejected,Offer rejected,Oferta recusada
 notifications.offerTitle,{host} wants to send this · {size},{host} quer enviar isto · {size}
 notifications.pluginConfirmDetail,Asked by {plugin}. Your answer goes back to the plugin.,Pedido de {plugin}. Sua resposta volta para o plugin.
+notifications.pluginNoticeAnswered,Answered: {action},Respondido: {action}
 notifications.pluginNoticeDismiss,Remove notice,Remover aviso
+notifications.pluginNoticeExpired,No longer takes an answer,Não aceita mais resposta
 notifications.pluginNoticeLocal,This interface,Nesta interface
 notifications.pluginNoticeNetwork,From the network,Da rede
 notifications.pluginNoticeNew,New,Nova
@@ -2507,6 +2679,24 @@ plugins.devExitCode,(exit code {code}),(código de saída {code})
 plugins.devInstall,Build and install locally,Compilar e instalar localmente
 plugins.devInstallFailed,The rebuilt plugin could not be installed.,Não foi possível instalar o plugin recompilado.
 plugins.devInstalled,Local build,Build local
+plugins.sandboxed,Sandbox,Sandbox
+plugins.sandboxDeclared,Sandbox declared,Sandbox declarado
+plugins.sandboxDeclaredHint,"This plugin declares a sandbox, which this version of POM does not apply yet: for now it runs like any program of this machine. It asks for:","Este plugin declara um sandbox, que esta versão do POM ainda não aplica: por enquanto ele roda como qualquer programa desta máquina. Ele pede:"
+plugins.unsandboxed,Not sandboxed,Sem sandbox
+plugins.unsandboxedHint,"This plugin's release declares no sandbox, so it runs like any program of this machine, as plugins always have.","A release deste plugin não declara sandbox, então ele roda como qualquer programa desta máquina, como os plugins sempre rodaram."
+plugins.sandboxedHint,"Runs in its own sandbox: it cannot touch other processes, and reaches only its own folder, the workspace and what it asks for.","Roda no próprio sandbox: não mexe em outros processos e só alcança a própria pasta, o workspace e o que ele pede."
+plugins.sandboxLevelPid,"Other processes are hidden from it, and its temporary files are its own.","Os outros processos ficam invisíveis para ele, e os arquivos temporários são só dele."
+plugins.sandboxLevelBaseline,"It can still see the list of other processes, but cannot touch them. This machine does not allow the extra layer that hides them.","Ele ainda vê a lista dos outros processos, mas não mexe neles. Esta máquina não permite a camada extra que os esconde."
+plugins.sandboxNetworkOpen,"Network access is not isolated yet.","O acesso à rede ainda não é isolado."
+plugins.sandboxLoopback,Network: this machine only,Rede: só esta máquina
+plugins.sandboxInternet,Network: internet,Rede: internet
+plugins.sandboxListenNetwork,Accepts connections from other machines,Aceita conexões de outras máquinas
+plugins.sandboxGpu,Uses the GPU,Usa a GPU
+plugins.sandboxReadPaths,Also reads: {paths},Também lê: {paths}
+plugins.sandboxAsks,This plugin asks for:,Este plugin pede:
+plugins.sandboxWidens,Asks for more permissions,Pede mais permissões
+plugins.sandboxWidensTitle,This update asks for more than the installed version:,Esta atualização pede mais que a versão instalada:
+plugins.sandboxLeaves,"No sandbox: it runs like any program of this machine","Sem sandbox: roda como qualquer programa desta máquina"
 plugins.devInvalidSource,This mounted source is invalid or does not match its known plugin.,Esta fonte montada é inválida ou não corresponde ao plugin conhecido.
 plugins.devListFailed,Could not inspect mounted plugin sources.,Não foi possível verificar as fontes de plugins montadas.
 plugins.devLoading,Checking mounted plugin sources…,Verificando fontes de plugins montadas…
@@ -2583,6 +2773,7 @@ plugins.platform.linux,Linux,Linux
 plugins.platform.macos,macOS,macOS
 plugins.platform.windows,Windows,Windows
 plugins.platforms,Platforms,Plataformas
+plugins.repository,Repository on GitHub,Repositório no GitHub
 plugins.pomTeam,POM team,Equipe POM
 plugins.preferencesDialogTitle,{name} preferences,Preferências de {name}
 plugins.preferencesDirectoryHint,Absolute path on this node. It is created when missing.,Caminho absoluto neste nó. Ele é criado se não existir.
@@ -3346,6 +3537,10 @@ undeploy.released,released,liberada
 undeploy.reportTitle,What each machine answered,O que cada máquina respondeu
 undeploy.stillLoaded,still loaded,ainda carregada
 undeploy.title,Take {group} out of service everywhere?,Tirar {group} do ar em todas as máquinas?
+"windows.close","Close {name}","Fechar {name}"
+"windows.minimize","Minimize {name}","Minimizar {name}"
+"windows.restore","Restore {name}","Restaurar {name}"
+"windows.zoom","Zoom {name}","Ampliar {name}"
 wizard.addAll,Add all,Adicionar todos
 wizard.addUser,Add person,Adicionar pessoa
 wizard.addUserMock,User management will connect to the backend later.,O gerenciamento de usuários será ligado ao backend depois.
@@ -3610,3 +3805,66 @@ wizard.welcomeEyebrow,A calmer way to start,Um começo mais tranquilo
 wizard.welcomeSubtitle,Your AI. Your infrastructure. Your network. Set up a capable local network in a few clear steps.,Sua IA. Sua infraestrutura. Sua rede. Configure uma rede local capaz em poucos passos claros.
 wizard.welcomeTitle,Piece of Mind,Piece of Mind
 wizard.whenIdle,Only when this computer is idle,Somente quando o computador estiver ocioso
+chatTemplate.title,Chat template (Jinja),Template de chat (Jinja)
+chatTemplate.hint,"Empty keeps the model's own template, read from the GGUF (tokenizer.chat_template). A text here replaces it for this deployment and runs on llama.cpp's Jinja engine, the one llama-server uses. The engine checks it when the model loads: a template it cannot run fails the deploy with the reason.","Vazio mantém o template do próprio modelo, lido do GGUF (tokenizer.chat_template). Um texto aqui o substitui nesta implantação e roda no motor Jinja do llama.cpp, o mesmo do llama-server. O motor o verifica ao carregar o modelo: um template que ele não consegue rodar faz a implantação falhar com o motivo."
+chatTemplate.loadGguf,Load the GGUF's template,Carregar o template do GGUF
+chatTemplate.useGguf,Use the GGUF's template,Usar o template do GGUF
+chatTemplate.apply,Apply,Aplicar
+chatTemplate.placeholder,Empty: the GGUF's template,Vazio: o template do GGUF
+chatTemplate.stateGguf,The model's own template (GGUF),O template do próprio modelo (GGUF)
+chatTemplate.stateCustom,This deployment's template,O template desta implantação
+chatTemplate.ggufNone,This GGUF has no chat template,Este GGUF não tem template de chat
+chatTemplate.ggufFailed,Could not read the GGUF's template,Não foi possível ler o template do GGUF
+chatTemplate.ggufUnavailable,No machine with this model's file was found to read its template,Nenhuma máquina com o arquivo deste modelo foi encontrada para ler o template
+chatTemplate.edit,Edit,Editar
+chatTemplate.view,View,Ver
+inspector.chatTemplate,Chat template,Template de chat
+deploy.chatTemplateHint,"The Jinja template that turns the conversation into the prompt. By default the model's own (GGUF); edit it only when the model's template is missing or wrong.","O template Jinja que transforma a conversa no prompt. Por padrão é o do próprio modelo (GGUF); edite só quando o template do modelo faltar ou estiver errado."
+desktopMode.label,Desktop mode,Modo da área de trabalho
+desktopMode.full,Full screen,Tela cheia
+desktopMode.fullHint,"Each app opens as the whole page, with the dock below.","Cada app abre ocupando a página inteira, com o dock embaixo."
+desktopMode.tiled,Windows,Janelas
+desktopMode.tiledHint,"Apps open in windows that share the screen, arranged by themselves.","Os apps abrem em janelas que dividem a tela e se arrumam sozinhas."
+desktopMode.custom,Custom,Personalizado
+desktopMode.customHint,"Windows stay where you put them. Moving one in Windows mode switches here.","As janelas ficam onde você deixar. Mover uma no modo Janelas muda para cá."
+nav.appearance,Appearance,Visual
+appearance.title,Appearance,Visual
+appearance.subtitle,How POM looks in this browser.,Como o POM aparece neste navegador.
+appearance.wallpaper,Pieces wallpaper,Papel de parede do Pieces
+appearance.wallpaperDetail,"The desktop behind your apps, kept on this machine: every browser that opens it sees the same one.","A área de trabalho atrás dos seus apps, guardada nesta máquina: todo navegador que abri-la vê a mesma."
+appearance.defaultTitle,POM,POM
+appearance.default,The POM puzzle animation,A animação do quebra-cabeça do POM
+appearance.network,The POM network at work,A rede do POM trabalhando
+launcher.search,Search the apps,Buscar nos apps
+launcher.noMatch,No app matches the search.,Nenhum app corresponde à busca.
+launcher.allOpen,Every app installed here is open.,Todos os apps instalados aqui estão abertos.
+appearance.ownTitle,Your images,Suas imagens
+appearance.addImages,Add images,Adicionar imagens
+appearance.ownEmpty,No images yet. Add one or more from this computer.,Nenhuma imagem ainda. Adicione uma ou mais deste computador.
+appearance.ownNote,"Your images are kept on this machine (PNG, JPEG, WebP, GIF or AVIF, up to 25 MB each).","Suas imagens ficam guardadas nesta máquina (PNG, JPEG, WebP, GIF ou AVIF, até 25 MB cada)."
+appearance.deleteImage,Remove {name},Remover {name}
+appearance.unsplashTitle,Unsplash photos,Fotos do Unsplash
+appearance.unsplashNeedsKey,"Free photos from Unsplash, by category. Unsplash asks each person for a free Access Key: create an app at","Fotos gratuitas do Unsplash, por categoria. O Unsplash pede a cada pessoa uma chave de acesso gratuita: crie um app em"
+appearance.unsplashKeyPlaceholder,Unsplash Access Key,Chave de acesso do Unsplash
+appearance.unsplashSaveKey,Use this key,Usar esta chave
+appearance.unsplashChangeKey,Change key,Trocar chave
+appearance.unsplashBadKey,Unsplash refused this key. Check it or change it.,O Unsplash recusou esta chave. Confira ou troque.
+appearance.unsplashFailed,Unsplash did not answer. Try again in a moment.,O Unsplash não respondeu. Tente de novo em instantes.
+appearance.morePhotos,More photos,Mais fotos
+appearance.dockTitle,Dock,Dock
+appearance.dockDetail,"The POM screens shown on the dock. Right click an icon or drag it off the dock to remove it; check it here to bring it back.","As telas do POM mostradas no dock. Clique com o botão direito num ícone ou arraste-o para fora do dock para removê-lo; marque aqui para trazê-lo de volta."
+appearance.randomLabel,A random photo of {category},Uma foto aleatória de {category}
+appearance.randomEvery,Change the photo,Trocar a foto
+appearance.randomOnLoad,On every reload,A cada recarga da página
+appearance.randomMinutes,Every {count} minutes,A cada {count} minutos
+appearance.photoBy,Photo by {name},Foto de {name}
+appearance.unsplashCredit,Photos from,Fotos do
+appearance.category.nature,Nature,Natureza
+appearance.category.space,Space,Espaço
+appearance.category.mountains,Mountains,Montanhas
+appearance.category.ocean,Ocean,Oceano
+appearance.category.city,City,Cidade
+appearance.category.abstract,Abstract,Abstrato
+appearance.category.forest,Forest,Floresta
+appearance.category.minimal,Minimal,Minimalista
+appearance.saveFailed,Could not save the appearance,Não foi possível salvar o visual

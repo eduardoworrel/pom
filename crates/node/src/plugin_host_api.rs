@@ -7,8 +7,14 @@
 //! of statement. `host.configure` hands each plugin host its own secret:
 //!
 //! ```json
-//! {"host_api": {"base_url": "http://127.0.0.1:8080/api/plugin-host", "token": "<hex>"}}
+//! {"host_api": {"base_url": "http://127.0.0.1:8080/api/plugin-host", "token": "<hex>",
+//!               "socket_path": "/data/.pom-host-api.sock"}}
 //! ```
+//!
+//! `socket_path` (Unix only, absent when the node could not bind it) serves
+//! the same routes over a Unix socket: a plugin whose sandbox gives it its own
+//! network namespace cannot reach the node's loopback, but a socket on a path
+//! crosses namespaces. Requests on it use `http://localhost` and the same token.
 //!
 //! Every route takes it in `x-pom-plugin-host-token`. The token names the
 //! plugin, so a plugin only ever speaks as itself: a peer call reaches the
@@ -34,6 +40,28 @@
 //!   `POST .../image-deploy` and `POST .../image-undeploy`: the image deploy
 //!   screen's list, survey, deploy and undeploy, only on a principal or admin
 //!   node (403 otherwise), with the node's own authority.
+//! - `POST /api/plugin-host/message`: `{target, type, payload}` delivers
+//!   `plugin.message {id, from, type, payload}` to another plugin of this
+//!   machine (its native backend and its screens); `from` is the caller's
+//!   token. `404 not_installed`, `409 not_running`, payload at most 64 KiB.
+//! - `POST /api/plugin-host/notify`: `{title, body?, level?}` shows a notice
+//!   of the caller in the interface's bell and as a toast, like the screen's
+//!   `notification.notify` with `scope: "local"`.
+//!   With `actions: [{id, label}]` (1 to 3, `id` matching
+//!   `^[a-z][a-z0-9_]{0,31}$`) and `expires_in_s?` (default 900) the notice is a
+//!   confirmation: the bell shows the buttons, the first answer
+//!   (`POST /api/ui/notifications/:id/answer`) wins and reaches this plugin as
+//!   the native event `notification.answer {notice_id, action, by}`; with no
+//!   answer in time it gets `action: "expired"`.
+//! - `POST /api/plugin-host/event`: `{type, payload, notify?}` sends the event
+//!   to the MCP sessions that opened this plugin (`notifications/message`,
+//!   data `{plugin, type, payload}`) and answers `202`. With `notify` (the
+//!   body of `notify` above) the operator is also notified, so the plugin
+//!   decides per event whether a person hears of it; the answer then carries
+//!   `{notice_id}`. Payload at most 64 KiB.
+//! - `POST /api/plugin-host/tools/call`: `{name, arguments}` calls another
+//!   plugin's MCP tool (`<code>.<tool>`) with this plugin as `caller_plugin`
+//!   and answers `{content, is_error}`. Calling its own tools is `409`.
 //! - `POST /api/plugin-host/sign`: `{statement}` is signed with the node key
 //!   only when it is an external identity statement in which this node's
 //!   `did:key` vouches for a key (see [`signable_statement`]). The node key
@@ -63,6 +91,150 @@ const MAX_STATEMENT: usize = 1024;
 /// Ghostly's WISP 300 binding statement, with WISP 311's `did` provider.
 const IDENTITY_STATEMENTS: &[&str] =
     &["Ghostly identity proof v1: I control did:{did} and authorize the Ghostly key "];
+
+/// The longest socket path used: `sockaddr_un.sun_path` holds 108 bytes,
+/// NUL included, and some systems hold 104.
+const MAX_SOCKET_PATH: usize = 100;
+
+/// The socket this node serves `host_api` on, once bound.
+static UNIX_SOCKET: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Where the `host_api` socket lives: `<project root>/.pom-host-api.sock`, or,
+/// when that path is too long for a socket, a name in the temporary directory
+/// derived from the project root (two nodes of one machine have distinct
+/// roots, so distinct sockets).
+pub(crate) fn socket_path_for(root: &std::path::Path) -> Option<std::path::PathBuf> {
+    let beside = root.join(".pom-host-api.sock");
+    if beside.as_os_str().len() <= MAX_SOCKET_PATH {
+        return Some(beside);
+    }
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(root.as_os_str().as_encoded_bytes());
+    let short =
+        std::env::temp_dir().join(format!("pom-host-api-{}.sock", &hex::encode(digest)[..16]));
+    (short.as_os_str().len() <= MAX_SOCKET_PATH).then_some(short)
+}
+
+/// The bound socket, for `host.configure` (`host_api.socket_path`).
+pub(crate) fn unix_socket() -> Option<&'static std::path::Path> {
+    UNIX_SOCKET.get().map(std::path::PathBuf::as_path)
+}
+
+/// Serves [`routes`] on a Unix socket only the node's user may open (mode
+/// 0600). The token check is the same as on loopback TCP. A socket left by a
+/// previous run is replaced.
+#[cfg(unix)]
+pub(crate) fn spawn_unix_server(
+    state: GatewayState,
+    path: std::path::PathBuf,
+) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(&path);
+    let listener = tokio::net::UnixListener::bind(&path)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    let _ = UNIX_SOCKET.set(path.clone());
+    let app = routes().with_state(state);
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = match listener.accept().await {
+                Ok(accepted) => accepted,
+                Err(error) => {
+                    tracing::warn!(%error, "host_api socket accept failed");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            };
+            let service = hyper_util::service::TowerToHyperService::new(app.clone());
+            tokio::spawn(async move {
+                let io = hyper_util::rt::TokioIo::new(stream);
+                let _ = hyper_util::server::conn::auto::Builder::new(
+                    hyper_util::rt::TokioExecutor::new(),
+                )
+                .serve_connection(io, service)
+                .await;
+            });
+        }
+    });
+    tracing::info!(socket = %path.display(), "host_api also served on a Unix socket");
+    Ok(())
+}
+
+/// Every `host_api` route, served by the gateway on loopback and, on Unix, by
+/// [`spawn_unix_server`] on the node's socket (the transport a plugin in its
+/// own network namespace reaches the node by).
+pub(crate) fn routes() -> axum::Router<GatewayState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/plugin-host/node", get(crate::plugin_host_api::node))
+        .route("/api/plugin-host/peers", get(crate::plugin_host_api::peers))
+        .route(
+            "/api/plugin-host/plugins",
+            get(crate::plugin_host_api::plugins),
+        )
+        .route(
+            "/api/plugin-host/peer",
+            post(crate::plugin_host_api::peer_call),
+        )
+        .route("/api/plugin-host/sign", post(crate::plugin_host_api::sign))
+        .route(
+            "/api/plugin-host/message",
+            post(crate::plugin_host_api::message),
+        )
+        .route(
+            "/api/plugin-host/notify",
+            post(crate::plugin_host_api::notify),
+        )
+        .route(
+            "/api/plugin-host/event",
+            post(crate::plugin_host_api::event),
+        )
+        .route(
+            "/api/plugin-host/tools/call",
+            post(crate::plugin_host_api::tools_call),
+        )
+        .route(
+            "/api/plugin-host/catalog/images",
+            get(crate::plugin_host_api::catalog_images),
+        )
+        .route(
+            "/api/plugin-host/catalog/refresh",
+            post(crate::plugin_host_api::catalog_refresh),
+        )
+        .route(
+            "/api/plugin-host/components",
+            get(crate::plugin_host_api::components),
+        )
+        .route(
+            "/api/plugin-host/image-deployments",
+            get(crate::plugin_host_api::image_deployments),
+        )
+        .route(
+            "/api/plugin-host/image-files",
+            get(crate::plugin_host_api::image_files),
+        )
+        .route(
+            "/api/plugin-host/image-deploy",
+            post(crate::plugin_host_api::image_deploy),
+        )
+        .route(
+            "/api/plugin-host/image-undeploy",
+            post(crate::plugin_host_api::image_undeploy),
+        )
+        .route(
+            "/api/plugin-host/image-job/begin",
+            post(crate::plugin_host_api::image_job_begin),
+        )
+        .route(
+            "/api/plugin-host/image-job/complete",
+            post(crate::plugin_host_api::image_job_complete),
+        )
+        .route(
+            "/api/plugin-host/component/:deploy_id/:component/:op",
+            post(crate::plugin_host_api::component_call).layer(
+                axum::extract::DefaultBodyLimit::max(crate::components::MAX_COMPONENT_BODY),
+            ),
+        )
+}
 
 fn refuse(status: StatusCode, error: &str) -> Response {
     (status, Json(json!({ "error": error }))).into_response()
@@ -467,6 +639,15 @@ pub(crate) async fn peers(State(state): State<GatewayState>, headers: HeaderMap)
     Json(json!({ "peers": peers })).into_response()
 }
 
+/// `GET /api/plugin-host/plugins`: the plugins installed on this machine,
+/// the caller included, so a plugin can offer what depends on another one.
+pub(crate) async fn plugins(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
+    if let Err(response) = caller_code(&state, &headers) {
+        return response;
+    }
+    Json(json!({ "plugins": state.plugins.installed_summaries().await })).into_response()
+}
+
 /// `POST /api/plugin-host/peer`.
 pub(crate) async fn peer_call(
     State(state): State<GatewayState>,
@@ -544,6 +725,169 @@ pub(crate) async fn peer_call(
             StatusCode::BAD_GATEWAY,
             "plugin unavailable or the operation was refused",
         ),
+    }
+}
+
+fn message_refusal(error: crate::plugins::PluginMessageError) -> Response {
+    use crate::plugins::PluginMessageError;
+    match error {
+        PluginMessageError::Invalid => refuse(StatusCode::BAD_REQUEST, "invalid"),
+        PluginMessageError::TooLarge => refuse(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+        PluginMessageError::NotInstalled => refuse(StatusCode::NOT_FOUND, "not_installed"),
+        PluginMessageError::NotRunning => refuse(StatusCode::CONFLICT, "not_running"),
+    }
+}
+
+/// `POST /api/plugin-host/message`.
+pub(crate) async fn message(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let code = match caller_code(&state, &headers) {
+        Ok(code) => code,
+        Err(response) => return response,
+    };
+    let (Some(target), Some(message_type)) = (body["target"].as_str(), body["type"].as_str())
+    else {
+        return refuse(StatusCode::BAD_REQUEST, "target and type are required");
+    };
+    let payload = body.get("payload").cloned().unwrap_or(Value::Null);
+    match state
+        .plugins
+        .send_plugin_message(&code, target, message_type, payload)
+        .await
+    {
+        Ok(id) => Json(json!({ "id": id })).into_response(),
+        Err(error) => message_refusal(error),
+    }
+}
+
+/// Raises the notice described by a `notify` body (`{title, body?, level?,
+/// actions?, expires_in_s?}`) as `code`; answers its id.
+fn raise_notice(state: &GatewayState, code: &str, body: &Value) -> Result<String, Response> {
+    let Some(title) = body["title"].as_str() else {
+        return Err(refuse(StatusCode::BAD_REQUEST, "title is required"));
+    };
+    let level = body["level"].as_str().unwrap_or("info");
+    let actions: Vec<crate::plugins::NoticeAction> = match body.get("actions") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(value) => match serde_json::from_value(value.clone()) {
+            Ok(actions) => actions,
+            Err(_) => return Err(refuse(StatusCode::BAD_REQUEST, "invalid actions")),
+        },
+    };
+    if body.get("actions").is_some_and(|value| !value.is_null()) && actions.is_empty() {
+        return Err(refuse(StatusCode::BAD_REQUEST, "invalid actions"));
+    }
+    let expires_in_s = match body.get("expires_in_s") {
+        None | Some(Value::Null) => crate::plugins::DEFAULT_CONFIRM_EXPIRY_S,
+        Some(value) => match value.as_u64() {
+            Some(seconds) => seconds,
+            None => return Err(refuse(StatusCode::BAD_REQUEST, "invalid expires_in_s")),
+        },
+    };
+    state
+        .plugins
+        .plugin_confirm(code, title, body["body"].as_str(), level, &actions, expires_in_s)
+        .map_err(message_refusal)
+}
+
+/// `POST /api/plugin-host/notify`.
+pub(crate) async fn notify(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let code = match caller_code(&state, &headers) {
+        Ok(code) => code,
+        Err(response) => return response,
+    };
+    match raise_notice(&state, &code, &body) {
+        Ok(id) => Json(json!({ "id": id })).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// `POST /api/plugin-host/event`.
+pub(crate) async fn event(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let code = match caller_code(&state, &headers) {
+        Ok(code) => code,
+        Err(response) => return response,
+    };
+    let Some(kind) = body["type"].as_str().filter(|kind| {
+        !kind.is_empty()
+            && kind.len() <= 64
+            && kind
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    }) else {
+        return refuse(StatusCode::BAD_REQUEST, "type is required");
+    };
+    let payload = body.get("payload").cloned().unwrap_or(Value::Null);
+    if serde_json::to_vec(&payload)
+        .map_or(true, |bytes| bytes.len() > crate::plugins::MAX_PLUGIN_MESSAGE_BYTES)
+    {
+        return refuse(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large");
+    }
+    // The notice is checked before anything is sent: a bad one refuses the event.
+    let notice_id = match body.get("notify") {
+        None | Some(Value::Null) => None,
+        Some(notify) => match raise_notice(&state, &code, notify) {
+            Ok(id) => Some(id),
+            Err(response) => return response,
+        },
+    };
+    state.mcp.publish(&code, kind, payload);
+    let answer = match notice_id {
+        Some(id) => json!({ "notice_id": id }),
+        None => json!({}),
+    };
+    (StatusCode::ACCEPTED, Json(answer)).into_response()
+}
+
+/// `POST /api/plugin-host/tools/call`.
+pub(crate) async fn tools_call(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    use crate::plugin_tools::{Caller, ToolError};
+    let code = match caller_code(&state, &headers) {
+        Ok(code) => code,
+        Err(response) => return response,
+    };
+    let Some(name) = body["name"].as_str() else {
+        return refuse(StatusCode::BAD_REQUEST, "name is required");
+    };
+    if name.split_once('.').map(|(target, _)| target) == Some(code.as_str()) {
+        return refuse(
+            StatusCode::CONFLICT,
+            "a plugin calls its own tools directly, not through the node",
+        );
+    }
+    let arguments = body
+        .get("arguments")
+        .cloned()
+        .filter(|value| !value.is_null())
+        .unwrap_or_else(|| json!({}));
+    let profile = state.auth.read().await.profile.to_string();
+    let caller = Caller {
+        profile,
+        plugin: Some(code),
+    };
+    match crate::plugin_tools::call(&state, name, arguments, caller).await {
+        Ok(output) => {
+            Json(json!({ "content": output.content, "is_error": output.is_error })).into_response()
+        }
+        Err(ToolError::NotFound) => refuse(StatusCode::NOT_FOUND, "no such tool"),
+        Err(ToolError::NotRunning) => refuse(StatusCode::CONFLICT, "not_running"),
+        Err(ToolError::Timeout) => refuse(StatusCode::GATEWAY_TIMEOUT, "the tool timed out"),
+        Err(ToolError::Failed(error)) => refuse(StatusCode::BAD_GATEWAY, &error),
     }
 }
 
@@ -643,6 +987,635 @@ mod tests {
         }
         let response = node(State(state.clone()), headers(&token)).await;
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn plugins_lists_installed_plugins_to_a_plugin_only() {
+        let (state, token) = state_with_plugin().await;
+        let response = plugins(State(state.clone()), HeaderMap::new()).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let response = plugins(State(state.clone()), headers(&token)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = crate::gateway::testkit::body_of(response).await;
+        assert!(body["plugins"].is_array());
+        for entry in body["plugins"].as_array().unwrap() {
+            let keys: Vec<&String> = entry.as_object().unwrap().keys().collect();
+            assert_eq!(keys, ["code", "lifecycle", "running", "version"]);
+        }
+    }
+
+    #[test]
+    fn the_socket_sits_beside_the_node_unless_the_path_is_too_long() {
+        let short = std::path::Path::new("/data");
+        assert_eq!(
+            socket_path_for(short).unwrap(),
+            std::path::Path::new("/data/.pom-host-api.sock")
+        );
+        let long_a = std::path::PathBuf::from(format!("/{}", "a".repeat(120)));
+        let long_b = std::path::PathBuf::from(format!("/{}", "b".repeat(120)));
+        let a = socket_path_for(&long_a).unwrap();
+        assert!(a.starts_with(std::env::temp_dir()), "{}", a.display());
+        assert!(a.as_os_str().len() <= MAX_SOCKET_PATH);
+        assert_eq!(
+            socket_path_for(&long_a),
+            Some(a.clone()),
+            "stable across restarts"
+        );
+        assert_ne!(socket_path_for(&long_b), Some(a), "two nodes, two sockets");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_unix_socket_serves_the_same_routes_with_the_same_token() {
+        use std::os::unix::fs::PermissionsExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (state, token) = state_with_plugin().await;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("h.sock");
+        std::fs::write(&path, b"stale").unwrap();
+        spawn_unix_server(state, path.clone()).expect("bind over a stale file");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "only the node's user opens it");
+
+        let call = |token: Option<String>| {
+            let path = path.clone();
+            async move {
+                let mut stream = tokio::net::UnixStream::connect(&path).await.unwrap();
+                let header = token
+                    .map(|token| format!("{HOST_API_TOKEN_HEADER}: {token}\r\n"))
+                    .unwrap_or_default();
+                let request = format!(
+                    "GET /api/plugin-host/plugins HTTP/1.1\r\nhost: localhost\r\n{header}connection: close\r\n\r\n"
+                );
+                stream.write_all(request.as_bytes()).await.unwrap();
+                let mut response = String::new();
+                stream.read_to_string(&mut response).await.unwrap();
+                response
+            }
+        };
+        let refused = call(None).await;
+        assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
+        let answered = call(Some(token)).await;
+        assert!(answered.starts_with("HTTP/1.1 200"), "{answered}");
+        assert!(answered.contains("\"plugins\""), "{answered}");
+    }
+
+    #[tokio::test]
+    async fn a_message_speaks_as_the_token_and_refuses_what_cannot_arrive() {
+        let (state, token) = state_with_plugin().await;
+        let send =
+            |headers: HeaderMap, body: Value| message(State(state.clone()), headers, Json(body));
+        let response = send(
+            HeaderMap::new(),
+            json!({"target": "ghostly", "type": "ping"}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        for body in [
+            json!({"type": "ping"}),
+            json!({"target": "ghostly"}),
+            json!({"target": "Not A Code", "type": "ping"}),
+            json!({"target": "ghostly", "type": "-bad"}),
+            json!({"target": "ghostly", "type": "has space"}),
+        ] {
+            let response = send(headers(&token), body.clone()).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+        }
+        let big = "x".repeat(crate::plugins::MAX_PLUGIN_MESSAGE_BYTES + 1);
+        let response = send(
+            headers(&token),
+            json!({"target": "ghostly", "type": "ping", "payload": big}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let response = send(headers(&token), json!({"target": "nobody", "type": "ping"})).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let body = crate::gateway::testkit::body_of(response).await;
+        assert_eq!(body["error"], "not_installed");
+        // Known to this node but not installed and running.
+        let response = send(
+            headers(&token),
+            json!({"target": "ghostly", "type": "ping"}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_notice_from_the_plugin_process_reaches_the_interface_as_itself() {
+        let (state, token) = state_with_plugin().await;
+        let response = notify(
+            State(state.clone()),
+            HeaderMap::new(),
+            Json(json!({"title": "x"})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        for body in [
+            json!({}),
+            json!({"title": "  "}),
+            json!({"title": "x", "level": "loud"}),
+        ] {
+            let response = notify(State(state.clone()), headers(&token), Json(body.clone())).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+        }
+        let (before, _) = state.plugins.events_after(None);
+        let response = notify(
+            State(state.clone()),
+            headers(&token),
+            Json(json!({"title": "Index ready", "body": "42 files", "level": "success", "plugin_code": "forged"})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let (_, events) = state.plugins.events_after(Some(before));
+        let [(_, event)] = events.as_slice() else {
+            panic!("one event: {events:?}")
+        };
+        assert_eq!(event["type"], "plugin.notice");
+        assert_eq!(event["target"], "ghostly");
+        assert_eq!(
+            event["payload"]["plugin_code"], "ghostly",
+            "the token names the sender"
+        );
+        assert_eq!(event["payload"]["title"], "Index ready");
+        assert_eq!(event["payload"]["body"], "42 files");
+        assert_eq!(event["payload"]["level"], "success");
+    }
+
+    /// A node running the plugins `chat` (with tools, on the fake host) and
+    /// `idle` (installed nowhere), and the token of each.
+    struct HostFixture {
+        state: GatewayState,
+        chat: Arc<crate::plugins::PluginRuntime>,
+        chat_token: String,
+        idle_token: String,
+        log: std::path::PathBuf,
+        _directory: tempfile::TempDir,
+        _environment: crate::plugins::tests::RestoreEnvironment,
+    }
+
+    async fn host_fixture() -> HostFixture {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (manager, chat, environment) =
+            crate::plugins::tests::plugin_tools_manager(&directory).await;
+        crate::plugins::tests::plugin_tools_install(&chat).await;
+        let mut state = crate::gateway::testkit::state_with("n1", vec![]).await;
+        state.plugins = manager;
+        HostFixture {
+            chat_token: state.plugins.host_api_token_for_test("chat"),
+            idle_token: state.plugins.host_api_token_for_test("idle"),
+            state,
+            chat,
+            log: directory.path().join("host.log"),
+            _directory: directory,
+            _environment: environment,
+        }
+    }
+
+    impl HostFixture {
+        /// The `notification.answer` events the plugin's native backend got.
+        fn answers(&self) -> Vec<Value> {
+            std::fs::read_to_string(&self.log)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.strip_prefix("query "))
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|query| query["operation"] == "host.event")
+                .map(|query| query["event"].clone())
+                .filter(|event| event["type"] == "notification.answer")
+                .map(|event| event["payload"].clone())
+                .collect()
+        }
+    }
+
+    const MCP_KEY: &str = "pom-host-api-test-key";
+
+    /// Records the `notifications/message` data an MCP client got.
+    #[derive(Clone, Default)]
+    struct Messages(Arc<std::sync::Mutex<Vec<Value>>>);
+
+    impl rmcp::ClientHandler for Messages {
+        fn get_info(&self) -> rmcp::model::ClientConfig {
+            rmcp::model::ClientConfig::default()
+        }
+
+        #[allow(deprecated)]
+        async fn on_logging_message(
+            &self,
+            params: rmcp::model::LoggingMessageNotificationParam,
+            _context: rmcp::service::NotificationContext<rmcp::RoleClient>,
+        ) {
+            self.0.lock().unwrap().push(params.data);
+        }
+    }
+
+    async fn serve_mcp(state: &GatewayState) -> String {
+        let api_key = crate::config::ApiKey {
+            id: "host-api-mcp".into(),
+            key_hash: crate::auth::api_key_hash(MCP_KEY),
+            key_hint: String::new(),
+            label: "mcp".into(),
+            node_id: "n1".into(),
+            origin_node_id: "n1".into(),
+            active: true,
+            created_at: String::new(),
+            user_id: String::new(),
+            plugin_tools: true,
+        };
+        state.database.insert_api_key(&api_key).unwrap();
+        state.auth.write().await.api_keys.push(api_key);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = crate::mcp::routes().with_state(state.clone());
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    async fn mcp_client(
+        base: &str,
+        query: &str,
+    ) -> (rmcp::service::RunningService<rmcp::RoleClient, Messages>, Messages) {
+        use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+        use rmcp::ServiceExt;
+        let messages = Messages::default();
+        let transport = rmcp::transport::StreamableHttpClientTransport::from_config(
+            StreamableHttpClientTransportConfig::with_uri(format!("{base}/mcp{query}"))
+                .auth_header(MCP_KEY),
+        );
+        let client = messages.clone().serve(transport).await.expect("connect");
+        // A tools/list round trip: the session is fully set up before events.
+        client.list_tools(None).await.expect("tools/list");
+        (client, messages)
+    }
+
+    #[tokio::test]
+    async fn an_event_reaches_sessions_that_opened_the_plugin_only() {
+        let _serial = crate::plugins::tests::REAL_HOST.lock().await;
+        let fixture = host_fixture().await;
+        let base = serve_mcp(&fixture.state).await;
+        let (_opened, opened_messages) = mcp_client(&base, "?plugins=chat").await;
+        let (_other, other_messages) = mcp_client(&base, "").await;
+        let response = event(
+            State(fixture.state.clone()),
+            headers(&fixture.chat_token),
+            Json(json!({"type": "message.received", "payload": {"from": "ana"}})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let expected = json!({"plugin": "chat", "type": "message.received", "payload": {"from": "ana"}});
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while opened_messages.0.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the event reached the session");
+        assert_eq!(*opened_messages.0.lock().unwrap(), vec![expected]);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(other_messages.0.lock().unwrap().is_empty());
+        crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn an_event_over_64_kib_is_413() {
+        let (state, token) = state_with_plugin().await;
+        let big = "x".repeat(crate::plugins::MAX_PLUGIN_MESSAGE_BYTES + 1);
+        let response = event(
+            State(state.clone()),
+            headers(&token),
+            Json(json!({"type": "big", "payload": big})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let response = event(State(state), HeaderMap::new(), Json(json!({"type": "x"}))).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn an_event_with_notify_also_reaches_the_notification_center() {
+        let (state, token) = state_with_plugin().await;
+        let (before, _) = state.plugins.events_after(None);
+        let response = event(
+            State(state.clone()),
+            headers(&token),
+            Json(json!({"type": "message.received", "payload": {},
+                        "notify": {"title": "New message", "body": "from ana", "level": "info"}})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let body = crate::gateway::testkit::body_of(response).await;
+        let notice_id = body["notice_id"].as_str().expect("notice id").to_owned();
+        let (_, events) = state.plugins.events_after(Some(before));
+        let [(_, notice)] = events.as_slice() else {
+            panic!("one event: {events:?}")
+        };
+        assert_eq!(notice["type"], "plugin.notice");
+        assert_eq!(notice["payload"]["message_id"], notice_id);
+        assert_eq!(notice["payload"]["plugin_code"], "ghostly");
+        assert_eq!(notice["payload"]["title"], "New message");
+    }
+
+    #[tokio::test]
+    async fn an_event_without_notify_does_not() {
+        let (state, token) = state_with_plugin().await;
+        let (before, _) = state.plugins.events_after(None);
+        let response = event(
+            State(state.clone()),
+            headers(&token),
+            Json(json!({"type": "message.received", "payload": {}})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let (_, events) = state.plugins.events_after(Some(before));
+        assert!(events.is_empty(), "{events:?}");
+        // A bad notice refuses the whole event.
+        let response = event(
+            State(state.clone()),
+            headers(&token),
+            Json(json!({"type": "x", "notify": {"title": "t", "actions": [{"id": "Bad", "label": "x"}]}})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn a_plugin_calls_another_plugins_tool() {
+        let _serial = crate::plugins::tests::REAL_HOST.lock().await;
+        let fixture = host_fixture().await;
+        let response = tools_call(
+            State(fixture.state.clone()),
+            headers(&fixture.idle_token),
+            Json(json!({"name": "chat.send_message", "arguments": {"to": "ana"}})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = crate::gateway::testkit::body_of(response).await;
+        assert_eq!(body["is_error"], false);
+        let echoed: Value =
+            serde_json::from_str(body["content"][0]["text"].as_str().expect("text")).unwrap();
+        assert_eq!(echoed["operation"], "rpc.tools.call");
+        assert_eq!(echoed["caller_plugin"], "idle");
+        assert_eq!(echoed["params"]["arguments"], json!({"to": "ana"}));
+        let missing = tools_call(
+            State(fixture.state.clone()),
+            headers(&fixture.idle_token),
+            Json(json!({"name": "chat.nope"})),
+        )
+        .await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn a_plugin_cannot_call_its_own_tools_through_host_api() {
+        let _serial = crate::plugins::tests::REAL_HOST.lock().await;
+        let fixture = host_fixture().await;
+        let response = tools_call(
+            State(fixture.state.clone()),
+            headers(&fixture.chat_token),
+            Json(json!({"name": "chat.send_message", "arguments": {}})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    /// What the panel's own `fetch` carries in local mode.
+    fn panel_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        headers.insert("host", "127.0.0.1:8080".parse().unwrap());
+        headers.insert("origin", "http://127.0.0.1:8080".parse().unwrap());
+        headers
+    }
+
+    async fn answer(state: &GatewayState, id: &str, action: &str) -> StatusCode {
+        answer_as(
+            state,
+            Some(crate::user_session::SessionPrincipal::Operator),
+            panel_headers(),
+            id,
+            action,
+        )
+        .await
+    }
+
+    async fn answer_as(
+        state: &GatewayState,
+        principal: Option<crate::user_session::SessionPrincipal>,
+        headers: HeaderMap,
+        id: &str,
+        action: &str,
+    ) -> StatusCode {
+        crate::plugins::answer_plugin_notice(
+            principal.map(axum::Extension),
+            headers,
+            State(state.clone()),
+            axum::extract::Path(id.to_owned()),
+            Json(crate::plugins::NoticeAnswerBody {
+                action: action.to_owned(),
+            }),
+        )
+        .await
+        .status()
+    }
+
+    /// A confirmation of `ghostly` (no host runs), and its id.
+    async fn open_confirmation(state: &GatewayState, token: &str) -> String {
+        let response = notify(
+            State(state.clone()),
+            headers(token),
+            Json(json!({"title": "Approve?", "actions": [{"id": "approve", "label": "Approve"}]})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        crate::gateway::testkit::body_of(response).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn the_connection_key_cannot_answer_a_confirmation() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let key = state.auth.read().await.connection_key.clone();
+        let mut with_key = HeaderMap::new();
+        with_key.insert("authorization", format!("Bearer {key}").parse().unwrap());
+        assert_eq!(
+            answer_as(&state, None, with_key.clone(), &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        with_key.insert(crate::auth::INTERNAL_NODE_REQUEST_HEADER, "1".parse().unwrap());
+        assert_eq!(
+            answer_as(
+                &state,
+                Some(crate::user_session::SessionPrincipal::Operator),
+                with_key,
+                &id,
+                "approve"
+            )
+            .await,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn a_loopback_request_without_the_panel_markers_cannot_answer() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let operator = || Some(crate::user_session::SessionPrincipal::Operator);
+        // Local mode: the gate made it the operator, but nothing shows the panel.
+        assert_eq!(
+            answer_as(&state, operator(), HeaderMap::new(), &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        let mut cross = panel_headers();
+        cross.insert("origin", "http://evil.example".parse().unwrap());
+        assert_eq!(
+            answer_as(&state, operator(), cross, &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        let mut plugin = panel_headers();
+        plugin.insert(HOST_API_TOKEN_HEADER, token.parse().unwrap());
+        assert_eq!(
+            answer_as(&state, operator(), plugin, &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(answer(&state, &id, "approve").await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_peer_signed_request_cannot_answer() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let mut signed = HeaderMap::new();
+        signed.insert(crate::auth::CONTROL_SIGNATURE_HEADER, "envelope".parse().unwrap());
+        assert_eq!(
+            answer_as(
+                &state,
+                Some(crate::user_session::SessionPrincipal::Operator),
+                signed.clone(),
+                &id,
+                "approve"
+            )
+            .await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            answer_as(&state, None, signed, &id, "approve").await,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn the_operator_session_answers() {
+        let (state, token) = state_with_plugin().await;
+        let id = open_confirmation(&state, &token).await;
+        let (before, _) = state.plugins.events_after(None);
+        assert_eq!(answer(&state, &id, "approve").await, StatusCode::OK);
+        let (_, events) = state.plugins.events_after(Some(before));
+        let [(_, event)] = events.as_slice() else {
+            panic!("one event: {events:?}")
+        };
+        assert_eq!(event["type"], "notification.answer");
+        assert_eq!(event["target"], "ghostly");
+        assert_eq!(
+            event["payload"],
+            json!({"notice_id": id, "action": "approve", "by": "operator"})
+        );
+    }
+
+    #[tokio::test]
+    async fn confirmations_open_at_a_restart_reach_the_plugin_as_expired() {
+        let _serial = crate::plugins::tests::REAL_HOST.lock().await;
+        let fixture = host_fixture().await;
+        let response = notify(
+            State(fixture.state.clone()),
+            headers(&fixture.chat_token),
+            Json(json!({"title": "Approve?", "actions": [{"id": "approve", "label": "Approve"}]})),
+        )
+        .await;
+        let id = crate::gateway::testkit::body_of(response).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
+        // The node restarts: a new manager over the same database.
+        let (manager, chat) = crate::plugins::tests::plugin_tools_restart(&fixture._directory);
+        assert!(fixture.answers().is_empty());
+        crate::plugins::tests::plugin_tools_install(&chat).await;
+        let answers = wait_answers(&fixture, 1).await;
+        assert_eq!(
+            answers,
+            vec![json!({"notice_id": id, "action": "expired", "by": null})]
+        );
+        drop(manager);
+        crate::plugins::tests::plugin_tools_uninstall(&chat).await;
+    }
+
+    async fn wait_answers(fixture: &HostFixture, count: usize) -> Vec<Value> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let answers = fixture.answers();
+                if answers.len() >= count {
+                    return answers;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("notification.answer reached the plugin")
+    }
+
+    #[tokio::test]
+    async fn answering_a_confirmation_delivers_notification_answer_once() {
+        let _serial = crate::plugins::tests::REAL_HOST.lock().await;
+        let fixture = host_fixture().await;
+        let response = event(
+            State(fixture.state.clone()),
+            headers(&fixture.chat_token),
+            Json(json!({"type": "send.pending", "payload": {}, "notify": {
+                "title": "Send the reply?",
+                "actions": [{"id": "send", "label": "Send"}, {"id": "discard", "label": "Discard"}]}})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let body = crate::gateway::testkit::body_of(response).await;
+        let id = body["notice_id"].as_str().expect("notice id").to_owned();
+        assert_eq!(answer(&fixture.state, &id, "nope").await, StatusCode::BAD_REQUEST);
+        assert_eq!(answer(&fixture.state, "unknown", "send").await, StatusCode::NOT_FOUND);
+        assert_eq!(answer(&fixture.state, &id, "send").await, StatusCode::OK);
+        assert_eq!(answer(&fixture.state, &id, "discard").await, StatusCode::CONFLICT);
+        let answers = wait_answers(&fixture, 1).await;
+        assert_eq!(
+            answers,
+            vec![json!({"notice_id": id, "action": "send", "by": "operator"})]
+        );
+        crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
+    }
+
+    #[tokio::test]
+    async fn an_expired_confirmation_delivers_expired() {
+        let _serial = crate::plugins::tests::REAL_HOST.lock().await;
+        let fixture = host_fixture().await;
+        let response = notify(
+            State(fixture.state.clone()),
+            headers(&fixture.chat_token),
+            Json(json!({"title": "Approve?", "expires_in_s": 1,
+                        "actions": [{"id": "approve", "label": "Approve"}]})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = crate::gateway::testkit::body_of(response).await;
+        let id = body["id"].as_str().expect("id").to_owned();
+        let answers = wait_answers(&fixture, 1).await;
+        assert_eq!(answers[0]["notice_id"], id.as_str());
+        assert_eq!(answers[0]["action"], "expired");
+        assert_eq!(answer(&fixture.state, &id, "approve").await, StatusCode::CONFLICT);
+        crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
     }
 
     async fn with_profile(state: &GatewayState, profile: crate::profile::NodeProfile) {

@@ -81,6 +81,10 @@ export interface ChatMessage {
   imagePrompt?: string;
   /** Generate image still running: the sampling step reached (`of` 0 before the first step). */
   imageProgress?: { step: number; of: number };
+  /** Plugin tools (MCP) the model called while writing this answer. */
+  toolRuns?: ChatToolRun[];
+  /** On an `event` row: a plugin event (MCP `notifications/message`), drawn as a card. */
+  pluginEvent?: import("./mcpClient").PluginEvent;
   /** How many tokens the model spent thinking, counted from the stream. */
   reasoningTokens?: number;
   /** Authoritative final throughput from the generating node. */
@@ -92,6 +96,36 @@ export interface ChatMessage {
   /** Detailed execution trace returned only after a completed request. */
   trace?: RequestTrace;
   at: string;
+}
+
+export interface ChatToolRun {
+  /** The MCP name, `harness.send_message`. */
+  name: string;
+  arguments: string;
+  result: string;
+  isError?: boolean;
+}
+
+/** What a tool round hands back: the messages that continue the request. */
+export interface ToolRoundResult {
+  messages: unknown[];
+  /** The tools of the next round, when a call changed them (a plugin was opened). */
+  tools?: unknown[];
+  /** Plugins the round opened or closed, applied to the streaming session's own `openPlugins`. */
+  pluginOps?: PluginOps;
+}
+
+/** An edit of `openPlugins`, relative to whichever session it lands on. */
+export interface PluginOps {
+  open?: string[];
+  close?: string[];
+}
+
+export function applyPluginOps(session: ChatSession, ops: PluginOps): ChatSession {
+  const closed = new Set(ops.close ?? []);
+  const next = (session.openPlugins ?? []).filter((code) => !closed.has(code));
+  for (const code of ops.open ?? []) if (!next.includes(code)) next.push(code);
+  return { ...session, openPlugins: next };
 }
 
 export type ChatRequestContent = string | ChatRequestPart[];
@@ -126,6 +160,8 @@ export interface ChatSession {
   imageMode?: "auto" | "text" | "always";
   /** Generate image: the size asked for, `<width>x<height>`. Absent means the workflow's default. */
   imageSize?: string;
+  /** Plugins whose MCP tools this conversation offers the model (picked with `@`). */
+  openPlugins?: string[];
   messages: ChatMessage[];
   updatedAt: string;
 }
@@ -150,7 +186,7 @@ export interface StartChatStreamOptions {
    * The model ended its answer with a tool call: run it on the same reply,
    * before the conversation is saved (`patch` edits that reply).
    */
-  onToolCalls?: (calls: import("./chatImageTool").ToolCall[], patch: (change: Partial<ChatMessage>) => void) => Promise<void>;
+  onToolCalls?: (calls: import("./chatImageTool").ToolCall[], patch: (change: Partial<ChatMessage>) => void) => Promise<void | ToolRoundResult>;
   emptyResponseMessage: string;
   interruptedMessage: string;
   cluster: ClusterView | null;
@@ -173,6 +209,8 @@ export const turnsOnly = (messages: ChatMessage[]) =>
     .map((m) => ({ ...m, content: m.requestContent ?? m.content }));
 
 const STORAGE = storageKey("chat.sessions");
+/** Tool rounds one answer may take before the Chat stops calling. */
+const MAX_TOOL_ROUNDS = 8;
 /** Sessions kept before the oldest is dropped, so storage cannot grow forever. */
 const MAX_SESSIONS = 50;
 /** Keep streaming progress visible without making every token a React commit. */
@@ -311,6 +349,12 @@ export interface ChatSessionController {
   lastStreamResult: ChatStreamResult | null;
   startStream: (options: StartChatStreamOptions) => void;
   stopStream: () => void;
+  /**
+   * Edits `openPlugins` of the session a stream is writing, through the
+   * stream's own copy (a plain `setSession` would be overwritten by it).
+   * False when no stream is live for that session.
+   */
+  applyStreamPluginOps: (sessionId: string, ops: PluginOps) => boolean;
 }
 
 const ChatSessionContext = createContext<ChatSessionController | null>(null);
@@ -328,6 +372,12 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   const beforeChange = useRef<((kind: "select" | "new" | "delete") => void) | null>(null);
   const activeSessionId = useRef(session.id);
   const streamAbort = useRef<AbortController | null>(null);
+  const streamOps = useRef<{ sessionId: string; apply: (ops: PluginOps) => void } | null>(null);
+  const applyStreamPluginOps = useCallback((sessionId: string, ops: PluginOps) => {
+    if (streamOps.current?.sessionId !== sessionId) return false;
+    streamOps.current.apply(ops);
+    return true;
+  }, []);
   const deletedStreamSessions = useRef(new Set<string>());
   const [streamingSessionId, setStreamingSessionId] = useState<string | null>(null);
   const [lastStreamResult, setLastStreamResult] = useState<ChatStreamResult | null>(null);
@@ -403,7 +453,22 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
         if (immediate) scheduler.flush();
       };
 
+      // The stream owns the session copy: an edit made under it goes through here.
+      const applyOps = (ops: PluginOps) => {
+        live = applyPluginOps(live, ops);
+        if (streamAbort.current !== controller) return;
+        scheduler.schedule();
+        scheduler.flush();
+      };
+      const ownOps = { sessionId: options.session.id, apply: applyOps };
+      streamOps.current = ownOps;
       try {
+        // Plugin tools answer and the model writes again on the same reply:
+        // each round sends the turns plus the calls and results so far.
+        let extraMessages: unknown[] = [];
+        let prefix = "";
+        let roundTools = options.tools;
+        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         let streamed = emptyChatStream();
         let toolCalls: import("./chatImageTool").ToolCall[] = [];
         const requestStartedAt = performance.now();
@@ -426,14 +491,16 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
             thinking_enabled: options.thinkingEnabled,
             ...(options.ragEnabled === undefined ? {} : { rag: options.ragEnabled }),
             ...(options.ragEnabled && options.ragCollection ? { rag_collection: options.ragCollection } : {}),
-            ...(options.tools && options.tools.length > 0 ? { tools: options.tools } : {}),
-            messages: turnsOnly(options.history).map((message) => ({
+            ...(roundTools && roundTools.length > 0 ? { tools: roundTools } : {}),
+            messages: [...turnsOnly(options.history).map((message) => ({
               role: message.role,
               // An image the model made earlier stays in the conversation as text.
               content: message.imagePrompt
                 ? `${message.content}${message.content ? "\n" : ""}[generated an image: ${message.imagePrompt}]`
                 : message.content,
             })),
+              ...extraMessages,
+            ],
           },
           controller.signal,
         )) {
@@ -463,12 +530,12 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
             }
             if (typeof delta === "string" && delta) {
               streamed = consumeChatDelta(streamed, delta);
-              patchReply({ content: streamed.content, reasoning: streamed.reasoning || undefined, reasoningTokens: streamed.reasoningTokens || undefined });
+              patchReply({ content: prefix + streamed.content, reasoning: streamed.reasoning || undefined, reasoningTokens: streamed.reasoningTokens || undefined });
             }
             if (Array.isArray(toolDelta)) toolCalls = accumulateToolCalls(toolCalls, toolDelta);
             if (typeof reasoningDelta === "string" && reasoningDelta) {
               streamed = consumeReasoningDelta(streamed, reasoningDelta);
-              patchReply({ content: streamed.content, reasoning: streamed.reasoning, reasoningTokens: streamed.reasoningTokens });
+              patchReply({ content: prefix + streamed.content, reasoning: streamed.reasoning, reasoningTokens: streamed.reasoningTokens });
             }
             const metrics = chunk?.x_pom;
             if (metrics && typeof metrics === "object") finalMetrics = metrics;
@@ -490,7 +557,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           });
           streamed = finishChatStream(streamed, measuredMetrics);
           patchReply({
-            content: streamed.content,
+            content: prefix + streamed.content,
             reasoning: streamed.reasoning || undefined, reasoningTokens: streamed.reasoningTokens || undefined,
             tokensPerSecond: streamed.tokensPerSecond,
             tokensGenerated: streamed.tokensGenerated,
@@ -502,7 +569,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
         } else {
           streamed = finishChatStream(streamed);
         }
-        patchReply({ content: streamed.content, reasoning: streamed.reasoning || undefined, reasoningTokens: streamed.reasoningTokens || undefined }, true);
+        patchReply({ content: prefix + streamed.content, reasoning: streamed.reasoning || undefined, reasoningTokens: streamed.reasoningTokens || undefined }, true);
         if (streamAbort.current === controller && streamed.trace) {
           setLastStreamResult({
             sessionId: options.session.id,
@@ -514,9 +581,18 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           });
         }
         if (toolCalls.length > 0 && options.onToolCalls && !streamed.error) {
-          await options.onToolCalls(toolCalls, (change) => patchReply(change, true));
-        } else if (!streamed.content && !streamed.reasoning && !streamed.error) {
+          const next = await options.onToolCalls(toolCalls, (change) => patchReply(change, true));
+          if (next && next.messages.length > 0 && !controller.signal.aborted) {
+            extraMessages = [...extraMessages, ...next.messages];
+            if (next.tools) roundTools = next.tools;
+            if (next.pluginOps) applyOps(next.pluginOps);
+            if (streamed.content) prefix = `${prefix}${streamed.content}\n\n`;
+            continue;
+          }
+        } else if (!prefix && !streamed.content && !streamed.reasoning && !streamed.error) {
           patchReply({ error: options.emptyResponseMessage }, true);
+        }
+        break;
         }
       } catch (error) {
         if (controller.signal.aborted) {
@@ -535,6 +611,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           if (!deletedStreamSessions.current.delete(live.id)) upsert(live);
           streamAbort.current = null;
           setStreamingSessionId(null);
+          if (streamOps.current === ownOps) streamOps.current = null;
         } else {
           scheduler.cancel();
         }
@@ -555,6 +632,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     lastStreamResult,
     startStream,
     stopStream,
+    applyStreamPluginOps,
   }), [
     sessions,
     upsert,
@@ -567,6 +645,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     lastStreamResult,
     startStream,
     stopStream,
+    applyStreamPluginOps,
   ]);
 
   return createElement(ChatSessionContext.Provider, { value }, children);

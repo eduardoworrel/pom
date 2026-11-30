@@ -180,6 +180,14 @@ const ROUTE_RULES: &[RouteRule] = &[
         method: None,
         scope: RouteScope::LocalOnly,
     },
+    // A machine's engine and plugin logs, for the Logs screen. Its own
+    // operator (admin or worker) reads them; another node only as an admin
+    // (`node_to_node_scope`).
+    RouteRule {
+        prefix: "/api/ui/logs/read",
+        method: Some(Method::GET),
+        scope: RouteScope::ServingMember,
+    },
     // The public plugin store, read by the node so the browser never leaves
     // its own origin (`crate::plugins::plugin_catalog`).
     RouteRule {
@@ -388,6 +396,13 @@ const ROUTE_RULES: &[RouteRule] = &[
         method: None,
         scope: RouteScope::LocalOnly,
     },
+    // The Pieces wallpaper is this machine's desktop, its operator's whatever
+    // the role (`webui/appearance.rs`).
+    RouteRule {
+        prefix: "/api/ui/appearance",
+        method: None,
+        scope: RouteScope::LocalOnly,
+    },
     // The first run guide belongs to whoever sits at this machine.
     RouteRule {
         prefix: "/api/ui/guide",
@@ -397,6 +412,13 @@ const ROUTE_RULES: &[RouteRule] = &[
     // The machine's own name: its operator's to choose, whatever its role.
     RouteRule {
         prefix: "/api/ui/network/node-name",
+        method: None,
+        scope: RouteScope::LocalOnly,
+    },
+    // Delegating this machine's management to the admins is its operator's
+    // consent, given and withdrawn only here (`Config.admin_delegated`).
+    RouteRule {
+        prefix: "/api/ui/network/admin-delegation",
         method: None,
         scope: RouteScope::LocalOnly,
     },
@@ -561,6 +583,11 @@ const ROUTE_RULES: &[RouteRule] = &[
         scope: RouteScope::AnyAdmin,
     },
     RouteRule {
+        prefix: "/api/ui/cluster-console",
+        method: None,
+        scope: RouteScope::AnyAdmin,
+    },
+    RouteRule {
         prefix: "/api/ui/deploy",
         method: None,
         scope: RouteScope::AnyAdmin,
@@ -718,16 +745,61 @@ pub(crate) fn route_scope(method: &Method, path: &str) -> RouteScope {
         })
 }
 
-/// The scope a route takes when another node asks, where it is narrower
-/// than for this machine's own operator. A worker downloads models and walks
-/// its folders for itself (`ServingMember`), but making another machine
+/// What a node lets the network's admins do on its behalf: on a worker,
+/// whether its operator delegated its management (`Config.admin_delegated`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RemoteManagement {
+    pub(crate) profile: crate::profile::NodeProfile,
+    pub(crate) admin_delegated: bool,
+}
+
+impl RemoteManagement {
+    /// A worker that did not delegate its management.
+    fn withheld(self) -> bool {
+        self.profile == crate::profile::NodeProfile::Worker && !self.admin_delegated
+    }
+
+    /// A worker whose operator delegated its management to the admins.
+    fn delegated(self) -> bool {
+        self.profile == crate::profile::NodeProfile::Worker && self.admin_delegated
+    }
+}
+
+/// The plugin surface a delegated worker opens to an admin: the whole of
+/// it, installing, activating, configuring, updating, removing and using a
+/// plugin's screens, plus the store listing the Plugins screen reads.
+fn is_plugin_surface(path: &str) -> bool {
+    is_under(path, "/api/ui/plugins") || is_under(path, "/api/ui/plugin-catalog")
+}
+
+/// The scope a route takes when another node asks, where it differs from
+/// the one this machine's own operator gets. A worker downloads models and
+/// walks its folders for itself (`ServingMember`), but making another machine
 /// download or rescan is an admin's act: a worker signing that request for a
 /// neighbour is refused. Reading a machine's downloads stays open to the same
 /// callers as before.
-pub(crate) fn node_to_node_scope(method: &Method, path: &str, scope: RouteScope) -> RouteScope {
-    let admin_only = (method == Method::POST && is_under(path, "/api/ui/model-provider/downloads"))
+///
+/// On a worker, admin delegation decides the rest: a worker that did not
+/// delegate its management refuses every node a download (`LocalOnly`); a
+/// delegated one opens its plugin surface to any admin of the trust chain
+/// (`AnyAdmin`), which stays `LocalOnly` everywhere else.
+pub(crate) fn node_to_node_scope(
+    method: &Method,
+    path: &str,
+    scope: RouteScope,
+    management: RemoteManagement,
+) -> RouteScope {
+    let download = method == Method::POST && is_under(path, "/api/ui/model-provider/downloads");
+    if download && management.withheld() {
+        return RouteScope::LocalOnly;
+    }
+    if is_plugin_surface(path) && scope == RouteScope::LocalOnly && management.delegated() {
+        return RouteScope::AnyAdmin;
+    }
+    let admin_only = download
         || is_under(path, "/api/ui/models/rescan")
-        || (method == Method::POST && is_under(path, "/api/ui/instances"));
+        || (method == Method::POST && is_under(path, "/api/ui/instances"))
+        || is_under(path, "/api/ui/logs/read");
     if admin_only && scope == RouteScope::ServingMember {
         RouteScope::AnyAdmin
     } else {
@@ -792,10 +864,29 @@ mod policy_tests {
         route_scope(&Method::GET, path)
     }
 
+    const DELEGATED_WORKER: RemoteManagement = RemoteManagement {
+        profile: crate::profile::NodeProfile::Worker,
+        admin_delegated: true,
+    };
+    const WITHHELD_WORKER: RemoteManagement = RemoteManagement {
+        profile: crate::profile::NodeProfile::Worker,
+        admin_delegated: false,
+    };
+    const ADMIN_NODE: RemoteManagement = RemoteManagement {
+        profile: crate::profile::NodeProfile::Admin,
+        admin_delegated: false,
+    };
+
     #[test]
     fn another_node_needs_an_admin_to_download_or_rescan_here() {
-        let post =
-            |path: &str| node_to_node_scope(&Method::POST, path, route_scope(&Method::POST, path));
+        let post = |path: &str| {
+            node_to_node_scope(
+                &Method::POST,
+                path,
+                route_scope(&Method::POST, path),
+                DELEGATED_WORKER,
+            )
+        };
         assert_eq!(
             post("/api/ui/model-provider/downloads"),
             RouteScope::AnyAdmin
@@ -809,7 +900,8 @@ mod policy_tests {
             node_to_node_scope(
                 &Method::GET,
                 "/api/ui/model-provider/downloads",
-                scope_of("/api/ui/model-provider/downloads")
+                scope_of("/api/ui/model-provider/downloads"),
+                DELEGATED_WORKER,
             ),
             RouteScope::ServingMember
         );
@@ -818,6 +910,75 @@ mod policy_tests {
         assert_eq!(
             route_scope(&Method::POST, "/api/ui/models/rescan"),
             RouteScope::ServingMember
+        );
+    }
+
+    /// A worker that did not delegate its management refuses every other
+    /// node a download, an admin included; it still lets them read what it
+    /// is downloading. An admin node keeps taking downloads from an admin.
+    #[test]
+    fn a_worker_that_did_not_delegate_refuses_remote_downloads() {
+        let scope = |method: Method, path: &str, management| {
+            node_to_node_scope(&method, path, route_scope(&method, path), management)
+        };
+        for path in [
+            "/api/ui/model-provider/downloads",
+            "/api/ui/model-provider/downloads/ab/cancel",
+            "/api/ui/model-provider/downloads/ab/retry",
+        ] {
+            assert_eq!(
+                scope(Method::POST, path, WITHHELD_WORKER),
+                RouteScope::LocalOnly
+            );
+            assert_eq!(scope(Method::POST, path, ADMIN_NODE), RouteScope::AnyAdmin);
+        }
+        assert_eq!(
+            scope(
+                Method::GET,
+                "/api/ui/model-provider/downloads",
+                WITHHELD_WORKER
+            ),
+            RouteScope::ServingMember
+        );
+    }
+
+    /// Only a delegated worker opens its plugins to the admins; a worker that
+    /// did not delegate and an admin node keep them to their own operator.
+    #[test]
+    fn only_a_delegated_worker_opens_its_plugins_to_admins() {
+        let scope = |method: Method, path: &str, management| {
+            node_to_node_scope(&method, path, route_scope(&method, path), management)
+        };
+        for (method, path) in [
+            (Method::GET, "/api/ui/plugins"),
+            (Method::POST, "/api/ui/plugins/activate"),
+            (
+                Method::POST,
+                "/api/ui/plugins/github-repositories/repository-id/install",
+            ),
+            (Method::POST, "/api/ui/plugins/logs/preferences"),
+            (Method::GET, "/api/ui/plugin-catalog"),
+        ] {
+            assert_eq!(
+                scope(method.clone(), path, DELEGATED_WORKER),
+                RouteScope::AnyAdmin,
+                "{path}"
+            );
+            assert_eq!(
+                scope(method.clone(), path, WITHHELD_WORKER),
+                RouteScope::LocalOnly,
+                "{path}"
+            );
+            assert_eq!(
+                scope(method, path, ADMIN_NODE),
+                RouteScope::LocalOnly,
+                "{path}"
+            );
+        }
+        // Delegation opens the plugins, not the rest of the operator's routes.
+        assert_eq!(
+            scope(Method::POST, "/api/ui/rejoin", DELEGATED_WORKER),
+            RouteScope::LocalOnly
         );
     }
 

@@ -1072,6 +1072,16 @@ group the nodes of one card by. See `deployment.md`, section 1.7.
 
 ### Chat images
 
+`GET /api/ui/chat/agents` lists the ACP agents of this machine's plugins for
+the Chat: `{"agents": [{plugin_code, id, name, version, status, proxy_path,
+protocol_version, cwd}]}`, where `cwd` is the machine's shared projects
+workspace (sessions start there; ACP needs an absolute path) and `proxy_path` is
+`/api/ui/plugins/<code>/proxy<acp.path>` and `status` is the service's, or
+`stopped` for a stopped on-demand plugin (the Chat calls
+`POST /api/ui/plugins/<code>/open` before connecting). It is on the user
+surface only to answer a user session with an empty list
+(`plugin_ui::chat_agents`).
+
 `GET /api/ui/chat/capabilities` also answers `image` (`supported` when some
 machine offers a ComfyUI workflow) and `image_workflows` (`[{id, name,
 node_id, inputs?, description?, params?}]`, built-in ones first; `params` are a
@@ -1124,6 +1134,44 @@ tool-call loop against POM; the gateway never runs a tool inside
   `size` `WxH` or `auto`, `model` a built-in workflow's id or name,
   `response_format` `b64_json` or `url`) runs a built-in workflow and answers
   `{created, data}`.
+
+### `/mcp`: installed plugins' tools over MCP
+
+`GET`/`POST`/`DELETE /mcp` is an MCP server (streamable HTTP, protocol
+versions 2024-11-05 to 2025-11-25) that serves the tools active plugins
+declare in their release manifest. Only this machine's operator opens it
+(`PluginToolsAuth`): an active key this node minted with the plugin-tools
+permission (`POST /admin/api-keys {plugin_tools: true}` at creation, or `POST
+/admin/api-keys/:id/plugin-tools {enabled}` on an existing active key - 404
+for an unknown or revoked one, the updated row comes back; the list returns
+`plugin_tools` on every key, off for keys from before the flag), or the
+operator's panel session (a live session cookie naming the operator, or a
+loopback request in local mode - the password header alone is refused - and
+the request must come from the panel: a live session cookie, or
+`Sec-Fetch-Site: same-origin` with a matching `Origin`). The connection key,
+an inference-only key and the chat token get `403
+{"error":"plugin_tools_not_allowed"}`; a request that reached this node from
+another one (a peer's mutual TLS identity, the tunnel, a delegated request, a
+control signature or the node-to-node marker) gets `403
+{"error":"local_only"}`, even with a plugin-tools key; no credential is 401.
+`/mcp` sits outside the UI gate, like `/v1`, and judges its callers itself. An
+unknown or expired `Mcp-Session-Id` is 404. Sessions expire after 30 minutes
+idle. A new session lists only `pom.plugins` (one line per plugin with tools:
+code, summary, tool count), `pom.open_plugin {code}` and
+`pom.close_plugin {code}`; opening a plugin adds its tools, named
+`<code>.<name>`, and sends `notifications/tools/list_changed`. `?plugins=a,b`
+on the `initialize` request opens those plugins, and calling a closed plugin's
+tool opens it. A tool's failure, or the node's (no such tool, plugin not
+running, timeout), is a result with `isError: true` and the reason as text. A
+plugin's events (`POST /api/plugin-host/event`, `plugins-ui.md`) reach the
+sessions that have it open as `notifications/message` with
+`data: {plugin, type, payload}` (each send bounded to 2 s, so a stalled client
+never blocks the plugin). With no panel password, local mode trusts the
+processes of the machine, so any local process can pass for the panel; with a
+password only the session cookie opens `/mcp`. `POST /api/ui/notifications/:id/answer
+{action}` (this machine's operator session only, never the connection key or a peer) answers a plugin's confirmation notice from
+the bell; the plugin receives `notification.answer` (`plugins-ui.md`). Code:
+`crates/node/src/mcp.rs`.
 
 ### Token budgets, checked before the pipeline
 
@@ -1312,6 +1360,17 @@ and `bootstrap` (the first run wizard), then `download_model`,
 `deploy_model`, `chat` and `join` (the hints); the progress is `first_run_guide` in `pom.json`,
 removed when the last step is done or the guide is dismissed, after which
 both calls answer `active: false`. An unknown step is 400),
+`appearance` (the Pieces wallpaper, `LocalOnly`, `webui/appearance.rs`: GET
+answers `{wallpaper, unsplash_key, images}`; POST takes `{wallpaper?,
+unsplash_key?}` - a wallpaper of `kind` `default`, `unsplash` (only an
+`https://images.unsplash.com/` url), `unsplash_random` (`query` of 1 to 64 bytes, `every_minutes` 0 to 1440) or `own` (an image this node holds), an
+empty key forgets it - and answers the new state; `POST appearance/images?name=`
+takes one image as the raw body, up to 25 MB, recognised by its first bytes
+as PNG, JPEG, WebP, GIF or AVIF (never SVG; 415 otherwise), named by its
+content hash so the same bytes are one image, at most 48 per node;
+`GET appearance/images/:id` serves it with `nosniff`, `DELETE` removes it and
+a wallpaper that was it goes back to `default`. Kept under
+`<project root>/appearance/`),
 `network/advertise-addr` (POST `{advertise_addr, advertise_only?}`, answers `advertise_only` and `advertise_only_restart`), `network/node-name` (POST `{node_name}`, at most 64
 characters and no control characters; empty goes back to the system hostname;
 it writes `node_name` to the config and renames the node live, answering
@@ -1525,7 +1584,8 @@ authorizes the signature by its own route policy (`ServingMember`: an admin,
 or an attested worker; never a visitor) and downloads with its own Hugging
 Face token into its own models folder: only the call crosses, never a file.
 From another node the writes take an admin's signature (`node_to_node_scope`,
-see `security-model.md`). The start body also takes `extra_files`, other files
+see `security-model.md`), and a worker that did not delegate its management
+refuses them to every node (`local_operator_only`). The start body also takes `extra_files`, other files
 of the same repository (split parts, a projector, an MTP draft) started as
 their own rows; the answer adds `extra_download_ids`, `skipped` (already
 installed or downloading) and `failed` (`{ filename, code }`).
@@ -1723,7 +1783,35 @@ principal_unreachable` while the principal is away) and applied locally once
 the principal accepts. The effect needs no restart and is announced as a
 trigger for the other nodes' authenticated fetch.
 
-**`GET /api/ui/cluster-logs`** - `AnyAdmin`: requires `ConnectionAuth` on
+**`POST /api/ui/plugins/:code/lifecycle`** - `LocalOnly`, same origin:
+`{lifecycle: "on_demand" | "resident" | null}`, how the plugin loads on this
+machine, over its manifest (`null` follows the manifest again). Answers
+`{code, on_demand, running, lifecycle_override}`; turning it always on starts
+the process. See `plugins-ui.md`.
+
+**`GET /api/ui/logs/read?source=<code>&node_id=<id>`** - one log source of one
+machine, for the Logs screen: `{ source, name?, running, previous_run, lines }`.
+`source=llama.cpp` is the in-process engine (`engine_log`: the current load
+attempt, or the previous process's file after a crash, `previous_run: true`);
+any other source is a plugin service with `logs` (read through `rpc.logs`) or
+of kind `inference` (read from `rpc.status`'s `log`), 404 `no_log_source`
+otherwise. `engine` carries an inference engine's facts while it serves -
+`{state, model, n_ctx, in_flight, runtime}`, from the plugin's `engine.status`
+or, for llama.cpp, from the node's runtime - and `stopped` marks an on-demand
+engine at rest. `ServingMember` on the machine itself; `node_id` naming another
+machine is forwarded there signed (`forward_to_node`), only from an admin
+node (403 otherwise), and that node takes the route as `AnyAdmin`
+(`node_to_node_scope`).
+
+**`GET /api/ui/cluster-console`** - `AnyAdmin`, `ConnectionAuth`: the
+cluster console's read, with no plugin. Every admin keeps the last 2000 lines
+it received in memory (`ClusterLogs::recent`) and answers the same
+`{ entries, dropped }` shape as `cluster-logs`, newest `limit` (default 500)
+in arrival order, optionally one `deploy_id`. A restart empties it; the
+history is the plugin's.
+
+**`GET /api/ui/cluster-logs`** - `AnyAdmin`: the logs plugin's history (403
+`logs_plugin_required` without the plugin active); requires `ConnectionAuth` on
 any admin with effective authority, principal or secondary, and returns the lines persisted in the local replica, in
 arrival order, with `deploy_id`, origin timestamp, node name and a drop
 counter. It accepts `deploy_id` and `limit`; it does not reorder by
@@ -2079,3 +2167,32 @@ production equivalent is `--no-discovery`.
 None open in this file. (The `/admin/transfer-offers` stub now returns the real
 offers, and the `/api/ui` read GETs are behind the administrative surface
 boundary.)
+
+## Admin delegation
+
+A worker that delegated its management (`Config.admin_delegated`,
+`security-model.md`) lets the admins download models and manage its plugins
+from their own dashboard.
+
+- **`POST /api/ui/network/admin-delegation`** - `LocalOnly`. Body
+  `{ admin_delegated: bool }`; answers `{ admin_delegated }`. Saved to the
+  config, applied to the gate at once and announced as `admin/delegated-v1`
+  with the next gossip. Only a worker delegates: `true` on another profile is
+  409 `not_a_worker`. `GET /api/ui/node` carries `admin_delegated`.
+- **Joining.** `POST /api/ui/network-chat/lobby/admission` takes
+  `admin_delegated` (ignored for a visitor); the lobby request
+  (`LobbyRequest::Admission`) and the principal's `AdmissionRecord` carry it,
+  so the admission lists show it before an admin decides. Joining writes this
+  machine's own choice to its config, never what the grant says. Older nodes
+  send none: not delegated.
+- **Plugin calls to another machine.** Any `/api/ui/plugins*` or
+  `/api/ui/plugin-catalog*` call with `?node_id=<another member>` is forwarded
+  by this node to that machine, signed by itself, after this node's own gate
+  let its operator through (`remote_management::forward_layer`), and the answer
+  comes back unchanged (404 `node_not_found`, 502 `node_unreachable`,
+  `{ error: { code, message } }`). A plugin's own interface (`/proxy`,
+  `/assets/`, `/api/ui/plugins/events`, `/api/ui/plugins/ui`) is never
+  forwarded, and a call another node signed is never forwarded again. The
+  worker decides: delegated, an admin's signature passes (`AnyAdmin`);
+  otherwise `local_operator_only`.
+

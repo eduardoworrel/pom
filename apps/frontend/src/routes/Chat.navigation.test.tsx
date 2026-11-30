@@ -45,6 +45,12 @@ const trace: RequestTrace = {
   hops: [{ node_id: "abcdef0123456789", start_layer: 0, end_layer: 15, ms: 10, bytes_sent: 100, bytes_received: 200, calls: 1 } as never],
 };
 
+// No node behind the tests: the Chat's MCP session fails at once instead of dialing.
+vi.mock("../lib/mcpClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/mcpClient")>()),
+  McpClient: { connect: () => Promise.reject(new Error("no /mcp in tests")) },
+}));
+
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return {
@@ -99,6 +105,8 @@ const chatScenario = vi.hoisted(() => ({
  * proving it.
  */
 vi.mock("../lib/queries", () => ({
+  usePublicPluginCatalog: () => ({ data: { plugins: [] } }),
+  useChatAgents: () => ({ data: { agents: [] }, isLoading: false }),
   useAdminSurface: () => ({ data: "available", isLoading: false, isError: false }),
   useAdminAccess: () => ({ data: { default_password: false } }),
   usePluginUi: () => ({ data: { plugins: [] }, isLoading: false, isError: false }),
@@ -174,7 +182,8 @@ afterEach(() => {
 describe("navigation after the chat", () => {
   it("opens an empty conversation without a title bar", async () => {
     mount();
-    await screen.findByTestId("chat-empty");
+    // 5 s, not the default 1 s: under a full parallel `vitest run src/routes` the first Chat mount takes over 1 s.
+    await screen.findByTestId("chat-empty", undefined, { timeout: 5000 });
     expect(screen.queryByRole("heading", { name: "Chat", level: 1 })).toBeNull();
     expect(screen.queryByText("cobertura indisponível")).toBeNull();
   });
@@ -184,7 +193,8 @@ describe("navigation after the chat", () => {
     chatScenario.capabilities = { vision: "unavailable", coverage: "unavailable", rag: "supported", rag_collections: ["docs"] };
     mount("admin");
 
-    const missing = await screen.findByTestId("chat-missing-piece");
+    // 5 s, not the default 1 s: under a full parallel `vitest run src/routes` the first Chat mount takes over 1 s.
+    const missing = await screen.findByTestId("chat-missing-piece", undefined, { timeout: 5000 });
     expect(missing.textContent).toContain("Falta uma peça: a rede não está servindo nenhum modelo");
     expect(missing.querySelector('img[alt="POM"]')).toBeTruthy();
     expect(screen.getAllByTestId("puzzle-piece")).toHaveLength(3);
@@ -223,7 +233,8 @@ describe("navigation after the chat", () => {
   it("asks a machine that cannot deploy to call an administrator", async () => {
     chatScenario.models = [];
     mount("visitor");
-    const missing = await screen.findByTestId("chat-missing-piece");
+    // 5 s, not the default 1 s: under a full parallel `vitest run src/routes` the first Chat mount takes over 1 s.
+    const missing = await screen.findByTestId("chat-missing-piece", undefined, { timeout: 5000 });
     expect(missing.textContent).toContain("Peça a um administrador");
     expect(screen.queryByTestId("no-model-steps")).toBeNull();
   });
@@ -288,7 +299,8 @@ describe("navigation after the chat", () => {
 
   it("shows no conversation list or New chat while there is no conversation", async () => {
     mount();
-    await screen.findByTestId("chat-empty");
+    // 5 s, not the default 1 s: under a full parallel `vitest run src/routes` the first Chat mount takes over 1 s.
+    await screen.findByTestId("chat-empty", undefined, { timeout: 5000 });
     expect(screen.queryByTestId("chat-session-list")).toBeNull();
     expect(screen.queryByRole("button", { name: "Conversa nova" })).toBeNull();
   });

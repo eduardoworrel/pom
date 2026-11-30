@@ -46,6 +46,9 @@ fn main() {
         .open(&log_path)
         .expect("open the fake host log");
     writeln!(log, "POM_PLUGIN_DB={database_path}").expect("write the plugin database path");
+    // Whether the node started this host inside a sandbox policy.
+    let sandbox = std::env::var("POM_PLUGIN_SANDBOX").map(|_| "set").unwrap_or("unset");
+    writeln!(log, "POM_PLUGIN_SANDBOX={sandbox}").expect("write the sandbox marker");
 
     loop {
         let Some(request) = read_frame(&mut reader).expect("ler frame IPC") else {
@@ -109,6 +112,16 @@ fn main() {
                     ("ui.upstream", Some(upstream)) => {
                         json!({"id": id, "ok": true, "result": upstream, "error": null})
                     }
+                    // A tool whose reply is larger than the node accepts.
+                    ("rpc.tools.call", _)
+                        if payload["params"]["name"] == "big_reply" =>
+                    {
+                        let text = "x".repeat(1024 * 1024 + 16);
+                        json!({"id": id, "ok": true, "result": {"content": [{"type": "text", "text": text}]}, "error": null})
+                    }
+                    ("rpc.tools.call", _) if payload["params"]["name"] == "failing" => {
+                        json!({"id": id, "ok": true, "result": {"content": [{"type": "text", "text": "no such chat"}], "is_error": true}, "error": null})
+                    }
                     // Plugin RPC: echo what the node forwarded.
                     (op, _) if op.starts_with("rpc.") => {
                         json!({"id": id, "ok": true, "result": {
@@ -116,6 +129,7 @@ fn main() {
                             "params": payload.get("params").cloned().unwrap_or(Value::Null),
                             "profile": payload.get("profile").cloned().unwrap_or(Value::Null),
                             "node_id": payload.get("node_id").cloned().unwrap_or(Value::Null),
+                            "caller_plugin": payload.get("caller_plugin").cloned().unwrap_or(Value::Null),
                         }, "error": null})
                     }
                     _ => {

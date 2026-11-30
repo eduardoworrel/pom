@@ -1,0 +1,19 @@
+# AppArmor profile for pom-plugin-host: lets it create the unprivileged user
+# namespace of the plugin sandbox's extra layer (its own PID, mount and IPC
+# namespaces), which Ubuntu 23.10 and later refuse by default. Nothing else
+# changes: the host stays unconfined and applies its own sandbox (Landlock and
+# seccomp) to the plugin. Without this profile the plugin still runs in the
+# baseline sandbox. See docs/subsystems/plugins-ui.md, "Release preferences and
+# host context".
+#
+# Install: copy to /etc/apparmor.d/pom-plugin-host, adjust the path below to
+# where pom-plugin-host lives on this machine, then
+#   sudo apparmor_parser -r /etc/apparmor.d/pom-plugin-host
+abi <abi/4.0>,
+include <tunables/global>
+
+profile pom-plugin-host /usr/local/bin/pom-plugin-host flags=(unconfined) {
+  userns,
+
+  include if exists <local/pom-plugin-host>
+}

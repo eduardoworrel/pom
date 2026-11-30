@@ -211,6 +211,11 @@ pub const CAP_GATEWAY_CLIENT: &str = "gateway/client-v1";
 /// re-runs sampled work for the metering ledger and is never planned for
 /// inference nor made a deployment target.
 pub const CAP_METERING_VALIDATOR: &str = "metering/validator-v1";
+/// Announced by a worker whose operator delegated its management to the
+/// network's admins (`Config.admin_delegated`): an admin may download models
+/// and manage plugins on it. The announce only informs the screens; the
+/// worker itself enforces it.
+pub const CAP_ADMIN_DELEGATED: &str = "admin/delegated-v1";
 /// The node signs GPU work receipts in the session lifecycle answers when
 /// the gateway hands a bundle nonce (`crate::metering`).
 pub const CAP_METERING_RECEIPT: &str = "metering/receipt-v1";

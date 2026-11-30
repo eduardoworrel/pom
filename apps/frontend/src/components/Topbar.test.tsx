@@ -140,7 +140,7 @@ describe("profile in the toolbar", () => {
   it("labels a worker's profile and leaves a visitor's out", () => {
     nodeData = fakeNode({ profile: "worker" });
     mountTopbar("worker");
-    expect(screen.getByTestId("node-profile").textContent).toBe("worker");
+    expect(screen.getByTestId("node-profile").getAttribute("aria-label")).toBe("worker");
     cleanup();
 
     nodeData = fakeNode({ profile: "visitor" });

@@ -43,7 +43,9 @@ namespace. The real code of Request Logs and Statistics lives in
 | Field | Rule |
 |---|---|
 | `schema`, `plugin_code` | `pom-plugin-ui/v1`; the code must be the installed plugin's |
-| `icon_image` | optional; path of a `.png` asset. The frontend uses it in the menu and falls back to `menu[].icon` when the image fails or is missing |
+| `icon_image` | optional; path of a `.png` asset. The frontend uses it in the menu and falls back to `menu[].icon` when the image fails or is missing. It replaces the icon of every menu entry of the plugin |
+| `app_icon` | optional; path of a declared `.png` asset: the app's own icon on Services and Plugins, apart from the menu (a plugin with several entries keeps their Lucide icons). Without it those screens use `icon_image`; the store's icon, when the store lists the plugin, comes first |
+| `display_name` | optional; the product's name per language (`en` required, up to 60 bytes each): what Services, notices and loaders call the plugin, instead of its first menu label. The store's name, when it lists the plugin, comes first on Services |
 | `lifecycle` | optional; `resident` (default, the process starts with POM and the heartbeat restarts it) or `on_demand` (see "On-demand processes"). Any other value refuses the manifest |
 | `description` | optional; short text per language (`en` required, up to 2000 bytes each), shown on the Plugins screen card |
 | `screenshots` | optional; up to 8 images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) as paths relative to the root of the plugin's GitHub repository or `https://` URLs without credentials. They are not assets and the node never serves them: relative paths become `https://raw.githubusercontent.com/<owner>/<repo>/HEAD/<path>` and the browser loads them straight from GitHub |
@@ -156,7 +158,7 @@ the previous route's component. The plugin does not bundle another React:
 `lib/pluginHost.ts` exposes on `globalThis.__POM_HOST__` React, ReactDOM, the
 JSX runtime, React Query, the design kit (`components/ui`), `format`,
 `useI18n`, `useTheme`, `useCluster`, `api.get`, `api.post`, `Modal`, `TelemetryLine`,
-`ExecutionTelemetry`, `Markdown` and `storageKey`. The plugin swaps those
+`ExecutionTelemetry`, `Markdown`, `Terminal` and `storageKey`. The plugin swaps those
 imports for reads of that object when bundling; hooks and contexts are the
 application's. The surface is versioned (`PLUGIN_HOST_VERSION`) and only grows
 compatibly. Version 2 added `context()` (current language and theme), `events`,
@@ -175,8 +177,31 @@ added `plugin(code).loader`, POM's loader and installer over the screen (below,
 to the node's API with the panel's own credentials (the connection key and the
 admin access token the tab holds), so a screen can act on the node routes it
 draws; the Hugging Face plugin starts downloads and saves the token with it.
-The node still authorizes every call. The plugin's CSS
-uses the same color tokens (CSS variables) as POM.
+The node still authorizes every call. Version 9 added `components.Terminal`,
+the panel's log terminal (`components/Terminal.tsx`, the one the cluster
+console and the Logs screen draw): `lines` are strings or
+`{ key?, source?, time?, level?, text }`, with `loading`, `error`, `notice`,
+`empty{title, hint}`, `compact`, `copyLimit`, `className` and `testId`; it
+follows the bottom while the reader stays there and copies the last lines. A
+plugin that shows its engine's or service's output draws it with this instead
+of a terminal of its own, falling back to its own markup on an older host.
+The plugin's CSS uses the same color tokens (CSS variables) as POM.
+
+## A plugin's log on the Logs screen
+
+The Logs screen (`lib/logsHub.ts`, every admin and worker, no plugin needed)
+has one tab per log source: llama.cpp, and each plugin service that publishes
+a log. A service publishes one by answering `host.services` with
+`"logs": true` (any kind: an image studio, a vector database) and handling
+`rpc.logs`: params `{ service, lines }` (the service id and the most lines the
+screen shows, 500), reply `{ lines: string[] }`, oldest first. The query
+carries `profile`, which is `admin` when another machine's admin reads the log
+through this node (the node already proved the caller is an admin) and the
+local profile otherwise. A service of kind `inference` gets its tab even
+without `logs`: the node reads the `log` array its `rpc.status` returns, which
+is what the engine plugins released before this contract answer. The node
+reads every source through `GET /api/ui/logs/read` (`http-api.md`), and an
+admin reads another machine's by `node_id`.
 
 ## Opening a plugin screen
 
@@ -262,6 +287,20 @@ it; the node reads the flag from the last `ui.manifest` it saved in `pom.db`
 (`plugin_ui_manifest:<code>`), so the decision holds before any process exists.
 A resident plugin behaves as before.
 
+An inference engine may be on demand (vLLM and Avalon are, with no menu
+entry): Settings > Services starts and stops it, marked as an
+inference engine, with the model it serves. `plugin_engine::run` opens an
+on-demand engine before `engine.load`, so a deployment or a restart that
+resumes a slice starts it. The node saves the inference services an
+on-demand plugin publishes while it runs (`plugin_inference_services:<code>`
+in `pom.db`) and keeps publishing them while it is stopped with status
+`stopped` (`PluginManager::with_saved_inference_services`), which the deploy
+screen counts as usable. `POST /api/ui/plugins/<code>/close` on the engine
+this machine serves its model with releases that model first (as
+`/api/ui/unload`), or the supervisor would open the engine again. A POM
+older than this never starts an on-demand plugin by itself, so an on-demand
+engine needs a node that has it.
+
 - The menu keeps listing the plugin with its saved manifest while the process
   is stopped (`GET /api/ui/plugins/ui` returns `on_demand` and `running`).
   Its labels, icon and documentation load too: `GET
@@ -278,6 +317,32 @@ A resident plugin behaves as before.
   piece paused, "The <name> piece is paused", why (closed, it uses no memory,
   processor or GPU, and keeps its settings), that it can be closed again with
   the X, and an "Open <name>" button.
+- **Pieces** (`routes/Pieces.tsx`, `/pieces`, a main menu entry below
+  Plugins; `/config/services` and `/config/background-services` redirect)
+  shows every
+  plugin as an app icon with its name (the store's name and icon first, then
+  `display_name` / `app_icon`) on a desktop: the POM pieces animate on a dark
+  sky behind it, the stopped apps are free icons the operator drags anywhere
+  (kept in the browser), and the open ones sit on the POM's dock, which floats over every screen
+  (`components/pieces/`),
+  resident ones pinned before a divider and closable ones after it. An
+  open on-demand app closes from its X (confirmed, then `/close`); a click on
+  the icon opens the app's settings window: open or close it, its memory, and
+  how it loads on this machine. It is the only place to close a plugin with no
+  menu entry (`pom-plugin-goose`, the engines).
+- **The operator picks how a plugin loads.** `POST /api/ui/plugins/<code>/lifecycle`
+  `{lifecycle: "on_demand" | "resident" | null}` saves the choice for this
+  machine (`plugin_lifecycle:<code>` in `pom.db`), over the manifest's
+  `lifecycle`; `null` gives it back. `PluginRuntime::on_demand` reads the
+  choice first, so boot, heartbeat, open and close follow it; turning a plugin
+  always on starts it at once. `GET /api/ui/plugins/ui` reports
+  `lifecycle_default` (the manifest's) and `lifecycle_override`. The logs
+  plugin (the business pack) is always on (`ALWAYS_ON_PLUGINS` in
+  `plugins.rs`): `on_demand` is false whatever is saved, the route refuses
+  `on_demand` for it, and the panel offers no choice.
+  `GET /api/ui/plugins/ui` adds `memory_bytes` to a running plugin: the
+  resident memory of its host's process tree (`process_memory.rs`, `/proc`
+  on Linux; omitted elsewhere or when unmeasurable).
 - A running on-demand plugin shows an X badge in the menu; `POST
   /api/ui/plugins/<code>/close` stops the process and leaves the plugin
   installed and licensed.
@@ -341,6 +406,98 @@ card, only while the plugin is active, and shows the reason returned by the
 node when saving is refused. An absolute storage directory that does not exist
 yet is created on save. After saving, the node resends `host.configure` and
 sends `host.event` with `preferences.changed`.
+
+### Tools (`tools`)
+
+The release manifest may also carry a `tools` section
+(`PluginManifest.tools`, `enterprise_protocol::tools`): `{summary, list:
+[{name, description, input_schema, destructive?}]}`. `summary` is one line
+(at most 200 characters) shown while the plugin is closed; `list` has at most
+16 tools; a name matches `^[a-z][a-z0-9_]{0,47}$` and is unique;
+`input_schema` is a JSON object (JSON Schema for the arguments);
+`destructive: true` makes the POM Chat ask before running it. The node
+exposes a tool as `<code>.<name>`. A plugin without the section offers no
+tools, and a node released before the section refuses a manifest that has it
+(update POM first). A tool is offered only while the plugin's host is ready.
+
+The node forwards a call as the plugin operation `rpc.tools.call` with
+`{name, arguments, profile, caller_plugin?}` (`profile` is this node's
+profile; `caller_plugin` is set when another plugin called) and the plugin
+answers `{content: [MCP content blocks], is_error?}`; any other reply becomes
+one text block. **A call has 10 s** (`TOOL_IPC_TIMEOUT`, also the IPC query's
+limit, because `pom-plugin-host` serves one IPC request at a time): work that
+takes longer starts in the background, returns a handle and is polled by a
+second tool. The serialized result is at most 1 MiB. The agent side is `/mcp`
+(`http-api.md`); the first providers are the harness plugin (six tools, with
+`notify_user`/`ask_user` confirmations) and openmausbot (six tools, calling
+and called). Clients that do not reread the tool list after `list_changed`
+use the built-ins `pom.plugin_tools {code}` (descriptions and input schemas,
+opens nothing) and `pom.call {tool, arguments}` (runs `<code>.<name>` without
+opening the plugin). Code: `crates/node/src/plugin_tools.rs`, `mcp.rs`.
+
+The same release manifest may carry a `sandbox` section
+(`PluginManifest.sandbox`, `enterprise_protocol::sandbox`): `network`
+(`loopback` default, `internet`), `listen` (`loopback` default, `network`),
+`gpu` and `read_paths` (absolute or `~/`, no `..`, at most 16). Absent, the
+plugin is a legacy plugin and runs as it always did, with no sandbox; that is
+the compatibility rule of the plugin sandbox
+(`docs/superpowers/specs/2026-11-27-plugin-sandbox-design.md`). Unknown fields
+and values are accepted and an unknown value reads as the narrowest one. The
+node keeps the declaration of the installed release (license, GitHub and
+development installs, the last read from the source's `release/manifest.json`
+or root `manifest.json` at rebuild time) and the Plugins screen shows it as a
+badge on the card: "Not sandboxed" for a legacy plugin, "Sandbox declared"
+while the declaration is not applied (Windows, `POM_DEV_MODE=1` with
+`POM_PLUGIN_SANDBOX=off`, or a host started before the release that declared
+it: a running plugin keeps its process until it is closed and opened again),
+"Sandbox" once the running
+host reported a level (`PluginStatus.sandbox_enforced`, `sandbox_level`); the
+tooltip lists what it asks for, the level and that the network is not
+isolated yet.
+
+On Linux and macOS the node resolves the declaration into a policy
+(`plugins::sandbox_launch`) and `pom-plugin-host` applies it before loading the
+plugin (`crates/plugin-host/AGENTS.md`). An install or update (GitHub,
+licensed or development rebuild) starts the new host with the new release's
+own declaration (`start_host_in`), before its install state is stored; a
+restart reads it back from that stored state. Landlock and seccomp on Linux, a
+Seatbelt profile through `sandbox_init` on macOS (level `baseline`, no PID
+namespace; a `TMPDIR` too long for engine sockets moves to
+`/private/tmp/pom-<code>` instead of `/dev/shm`). What changes for a sandboxed
+plugin (the `/proc`, `/dev/shm` and namespace points are Linux's):
+
+- it reads and writes only its home `<data dir>/<code>/`, the workspace and
+  the model folders, and reads the system folders, its install folder and its
+  `read_paths`; the data folder (`pom.json`, the node's keys, `pom.db`) and
+  every other plugin's home are out of reach;
+- its database moves into its home and a symlink stays at `POM_PLUGIN_DB`
+  (SQLite follows it and keeps its `-wal` beside the real file); a plain file
+  at the old path beside a moved one is a refusal to start, not a guess;
+- `HOME` is `<home>/home` and `TMPDIR` `<home>/tmp` (or `/dev/shm/pom-<code>`
+  when that path is longer than 60 bytes, for the Unix sockets engines put
+  there); on the baseline `/tmp` is not reachable, under the extra layer it is
+  a tmpfs of its own;
+- it cannot signal, `ptrace` or read the memory of any process outside its
+  tree. On the baseline it still sees other processes in `/proc` (their
+  command lines included) and shares `/dev/shm`; the extra layer (own PID,
+  mount and IPC namespaces) hides them, and needs unprivileged user
+  namespaces: an AppArmor profile with `userns,` for `pom-plugin-host` on
+  Ubuntu 23.10 and later, and in Docker a seccomp profile that allows
+  `unshare`, an AppArmor profile and `systempaths=unconfined`
+  (`docs/reports/2026-11-27-plugin-sandbox-linux-spike.md`); the host profile
+  is `packaging/apparmor/pom-plugin-host` and the Docker opt-in is in
+  `packaging/docker/README.md`;
+- the network is not filtered yet: Landlock cannot tell loopback from the
+  internet. A network namespace with the node reached over
+  `host_api.socket_path` and the plugin's servers bridged for the proxy is the
+  next step. `enterprise_protocol::sandbox_widens` (and its
+mirror `lib/pluginSandbox.ts` on the screen) tells whether an update asks for
+more, leaving the sandbox included. The GitHub install dialog lists what a
+release with a sandbox asks for (a POM team plugin that declares one goes
+through the dialog instead of installing at once) and, on an update that asks
+for more, says so in amber; the "Check for updates" list marks such an update
+"Asks for more permissions". A license-server release shows nothing before
+install, because the store's listing does not carry the sandbox.
 
 `host.configure` includes the local values under `preferences`, together with
 the gateway context, for the active plugin itself. This is IPC between the node
@@ -437,7 +594,8 @@ operation:
  "gateway": {"openai_base_url": "http://127.0.0.1:8080/v1", "api_key": "sk-..."},
  "workspace_root": "/data/workspace",
  "model_dirs": ["/models/full", "/mnt/disk2/models"],
- "host_api": {"base_url": "http://127.0.0.1:8080/api/plugin-host", "token": "<hex>"},
+ "host_api": {"base_url": "http://127.0.0.1:8080/api/plugin-host", "token": "<hex>",
+              "socket_path": "/data/.pom-host-api.sock"},
  "preferences": {"features": {"capture_headers": false}, "storage_directory": null}}
 ```
 
@@ -483,6 +641,26 @@ The dashboard draws each service next to its machine: in the Flow, hanging
 under the machine's card with a connecting line, and in the machine's detail
 card (`components/PluginServices.tsx`). A plugin that does not know the
 operation answers with an error, which is ignored.
+
+A service of kind `acp_agent` announces an agent the Chat can talk to over
+the Agent Client Protocol (`pom-plugin-goose` is the first):
+
+```json
+{"id": "goose", "kind": "acp_agent", "name": "Goose", "status": "ready",
+ "version": "1.57.0", "acp": {"path": "/acp", "protocol_version": 1}}
+```
+
+`acp.path` is a path on the plugin's own upstream (`ui.upstream`), reached by
+the browser as `/api/ui/plugins/<code>/proxy<path>`: letters, digits and
+`/._-`, starting with `/`, no `..` segment, 2 to 128 bytes;
+`protocol_version` is the ACP major version (>= 1). An `acp_agent` entry
+without a valid `acp` is dropped; `acp` on any other kind is ignored. The node
+saves each running plugin's agents (`plugin_acp_agents:<code>` in `pom.db`,
+`PluginManager::acp_agents`) so the Chat keeps offering them while an
+on-demand plugin is stopped, with `status: "stopped"` (a value only this
+listing produces); choosing one opens the plugin. A plugin that is not
+installed has no agents, whatever was saved, and uninstalling it deletes the
+saved list. The pure merge is `plugin_services::chat_agents`.
 
 A service of kind `image` (the ComfyUI plugin's) also lists the image model
 components it serves now, `components: [{deploy_id, name, component, files,
@@ -605,10 +783,21 @@ secret in `host.configure`, new at every start of the node, and sends it in
 (`RouteScope::HandlerAuth`, outside the session gate). The token names the
 plugin, so a plugin only ever speaks as itself.
 
+On Unix the node also serves the same routes (`plugin_host_api::routes`) on a
+Unix socket, `host_api.socket_path` in `host.configure`: `<project
+root>/.pom-host-api.sock`, or `pom-host-api-<hash of the root>.sock` in the
+temporary directory when that path is longer than 100 bytes (a socket path is
+limited to about 107). Mode 0600, the same token, `http://localhost` as the
+host; absent when the node could not bind it. It is the transport for a
+plugin whose sandbox gives it its own network namespace, which has no route to
+the node's loopback while a socket on a path crosses namespaces; a plugin that
+reaches loopback may keep using `base_url`.
+
 | Route | Answer |
 |---|---|
 | `GET /api/plugin-host/node` | `{node_id, hostname, public_key, did_key, role, principal_node_id}`: the node key in hex and as a `did:key`, the node's role in the trust chain (`principal`, `admin`, `visitor` or `member`) |
 | `GET /api/plugin-host/peers` | `{peers: [{node_id, hostname, principal, visitor}]}`: the live peers |
+| `GET /api/plugin-host/plugins` | `{plugins: [{code, version, lifecycle, running}]}`: the plugins installed (active) on this machine, the caller included, in code order; no license, path, token or preference. A plugin offers what depends on another one from it (Harness opens its Goose tab only while `goose` is installed) |
 | `POST /api/plugin-host/peer` | `{node_id, op, params}` runs `peer.<op>` of **the same plugin** on that machine, through the signed peer call above (or locally, with `caller.local: true`, for this node's own `node_id`), and answers `{reply}`; 404 when the node is not a live peer, 502 when its plugin refused |
 | `GET /api/plugin-host/catalog/images` | `{image_files, metadata_complete}`: the image model files of this node's whole-model folders (the `image_files` entries of `GET /api/ui/models`), read fresh on each call |
 | `POST /api/plugin-host/catalog/refresh` | `{ok: true}` after asking the node to rescan its catalog, so a file the plugin just wrote reaches the screens and the deploy survey |
@@ -621,6 +810,10 @@ plugin, so a plugin only ever speaks as itself.
 | `POST /api/plugin-host/image-deploy` | `{name, components: [{component, node_id, path}]}` deploys as `POST /api/ui/image-deploy` does: `{deploy_id}`, 400 for a choice the survey refuses, 502 when a machine could not serve |
 | `POST /api/plugin-host/image-undeploy` | `{deploy_id}` releases it everywhere: `{released: [{node_id, ok, error?}]}` |
 | `POST /api/plugin-host/sign` | `{statement}` signed by the node key: `{signature, public_key, did_key}` (hex) |
+| `POST /api/plugin-host/message` | `{target, type, payload}` delivers `plugin.message {id, from, type, payload}` to another plugin of this machine: to its native backend (`host.event`) and to its screens only (the event's `target` is the receiver). `from` is the caller's token, never a field it fills; `type` is `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`; `payload` at most 64 KiB (413). Answers `{id}`; 404 `not_installed`, 409 `not_running` (an on-demand plugin that is closed), 400 `invalid` (`PluginManager::send_plugin_message`) |
+| `POST /api/plugin-host/notify` | `{title, body?, level?}` (`info` default, `success`, `warning`, `error`; title at most 200 bytes, body 4000) shows a notice of the caller in the bell and as a toast, like the screen's `notification.notify` with `scope: "local"`: the node queues a `plugin.notice` that `PluginBridge` turns into the notice (`readNodeNotice`) instead of relaying it to the screens. Answers `{id}` | With `actions: [{id, label}]` (1 to 3, `id` matching `^[a-z][a-z0-9_]{0,31}$`, `expired` reserved, label at most 40 characters) and `expires_in_s?` (1 to 86400, default 900) the notice is a **confirmation**: the bell shows the buttons, the first answer (`POST /api/ui/notifications/:id/answer {action}`) wins, and the node delivers the native event `notification.answer {notice_id, action, by: "operator"}` to the plugin (`host.event`, and the same envelope in the screens' queue). Only this machine's operator answers: the request must have passed the panel's administrative gate (`AdminAuth`, marked `SessionPrincipal::Operator`); and come from the panel itself: a live administrative session cookie, or, in local mode where the gate admits any loopback request, the browser's `Sec-Fetch-Site: same-origin` with a matching `Origin` (`plugin_proxy::same_origin`). With no panel password, local mode trusts the processes of the machine (a local process can forge those browser headers); with a password only the session cookie works. The connection key alone, a peer-signed or node-to-node request, a request carrying a plugin host token and a person's provider session get 403. A plugin's lost `host.event` for an expired-at-restart confirmation is kept and retried at the next host start. `by` is fixed to `"operator"` for now. A second answer, or one after expiry, is 409; a closed entry is dropped 10 minutes later, after which a late answer is 404. With no answer in time the plugin gets `action: "expired"`, `by: null`. The open ids are kept per plugin in the local settings (`plugin_open_confirms:<code>`): after a node restart they move to `plugin_stale_confirms:<code>` and the plugin gets each one as `expired` when its host next starts. A plugin should still apply its own timeout and never wait on an answer forever (`PluginManager::plugin_confirm`/`answer_notice`, `Confirms`) |
+| `POST /api/plugin-host/event` | `{type, payload, notify?}` sends the event to the MCP sessions (`/mcp`, `http-api.md`) that opened this plugin, as `notifications/message` with `data: {plugin, type, payload}` (`McpSessions::publish`, each send bounded 2 s), and answers `202`. `type` is `[A-Za-z0-9._-]{1,64}`, `payload` at most 64 KiB (413). With `notify` (the body of `notify` above, actions included) the node also shows it to the operator through the same path as `notify`, so the plugin decides per event whether the person hears of it, and answers `{notice_id}`; a bad `notify` refuses the whole event (400). Without `notify` nothing reaches the bell: the agent connected over MCP decides what to do with the event |
+| `POST /api/plugin-host/tools/call` | `{name, arguments}` calls another plugin's MCP tool (`<code>.<tool>`, `plugin_tools::call`) with the caller as `caller_plugin` and this node's profile, and answers `{content, is_error}`. A plugin calling its own tools through the node is 409 (it calls them directly; this avoids self loops); 404 unknown tool, 409 `not_running`, 504 timeout, 502 failed call |
 
 The node key also signs announces, control envelopes, grants and the pkarr
 record, so `sign` never signs arbitrary bytes: only one line of printable
@@ -737,7 +930,11 @@ envelope, whatever the channel:
 | `deployment.started` | `{kind, deploy_id, job_id, model, nodes, deployment_name?, reused?, version?}` | a deployment (`kind: "deploy"`) or redeployment (`"redeploy"`) started on this node |
 | `model.serving` | `{model, deploy_ids, node_ids}` | a model starts being served by the network (enters `/v1/models`) |
 | `model.stopped` | `{model}` | a model stops being served |
+| `plugin.installed` / `plugin.updated` | `{code, version}` | a plugin was installed on this machine, or its version changed |
+| `plugin.removed` | `{code}` | a plugin was uninstalled from this machine |
 | `loader.retry` | `{}` | the person clicked "Try again" on the plugin's loader error (to that plugin only) |
+| `plugin.message` | `{id, from, type, payload}` | another plugin of this machine sent one (`POST /api/plugin-host/message`), to the target only, on both channels |
+| `notification.answer` | `{notice_id, action, by}` | the operator answered one of this plugin's confirmation notices from the bell, or it expired (`action: "expired"`, `by: null`), to that plugin only, on both channels; the bell also drops the buttons in every tab |
 
 Browser channels (`lib/pluginEvents.ts`, fed by `components/PluginBridge.tsx`):
 
@@ -757,7 +954,11 @@ plugin, the node events published by `PluginManager::publish_event`:
 `deployment.started` (emitted by `deploy_endpoint` and `redeploy_endpoint`) and
 `model.serving`/`model.stopped` (`spawn_serving_watcher`, which every 5 s
 compares the served models, the same as `/v1/models`; the first snapshot is
-only the baseline). The node events also sit in a sequenced queue of 100, read
+only the baseline). `plugin.installed`/`plugin.updated`/`plugin.removed` come from
+`spawn_installed_watcher`, which every 5 s compares the installed plugins
+(`PluginManager::installed_summaries`) whatever path installed them; its
+first snapshot is the baseline too, so a plugin that starts later reads the
+current state from `GET /api/plugin-host/plugins`. The node events also sit in a sequenced queue of 100, read
 by the UI at `GET /api/ui/plugins/events?after=<seq>` (open to every profile,
 like the rest of `/api/ui/plugins`); without `after`, the response only carries
 the current sequence. `PluginBridge` polls the route every 3 s and forwards the
@@ -771,7 +972,11 @@ through
 `CustomEvent("pom:plugin-request", {detail: {protocol, id, type, plugin_code, payload}})`
 and same-origin `postMessage`. `runPluginCommand` validates protocol, active
 plugin and payload, and always answers with a `notification.response`
-addressed to the plugin:
+addressed to the plugin. A plugin screen in a dock window runs in an iframe
+of the panel with no executor of its own: its commands go to the top
+window's runner (`window.__pomRunPluginCommand`, same origin), so the bell,
+dialogs and toasts are the shell's, and the answer is published in the
+window where the plugin listens:
 
 | Command | Payload | Result |
 |---|---|---|

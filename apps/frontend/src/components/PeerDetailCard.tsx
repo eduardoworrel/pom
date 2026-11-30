@@ -17,6 +17,7 @@ import { motion } from "framer-motion";
 import { ChevronRight, Lock } from "lucide-react";
 import { type ReactNode } from "react";
 import { Modal } from "./Confirm";
+import { EngineFailure } from "./EngineFailure";
 import { GpuTemperature } from "./GpuTemperature";
 import { servedSystem } from "../lib/gpu";
 import { MachineIcon, gpuDisplayName, machineKind } from "./MachineIcon";
@@ -448,6 +449,11 @@ export function PeerDetailCard({
                   {t("dashboard.here")}
                 </Badge>
               )}
+              {n?.profile === "worker" && n.admin_delegated && (
+                <Badge tone="iris" className="px-1.5 py-0 text-[0.58rem]" data-testid="peer-delegated">
+                  {t("lobby.delegation.delegatedShort")}
+                </Badge>
+              )}
               {cpuWarning && (
                 <span data-testid="peer-cpu-warning" className="inline-flex">
                   <AlertTooltip
@@ -514,6 +520,9 @@ export function PeerDetailCard({
         </div>
       ) : (
         <>
+          {n?.status.failure && (
+            <EngineFailure className="border-b border-line px-3" failure={n.status.failure} machine={n.hostname || peer.short_id} />
+          )}
           {/*
             The machine's toolbar, at the top.
             They were scattered across the foot of the card, one per section, and to restart

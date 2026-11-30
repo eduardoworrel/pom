@@ -11,6 +11,14 @@ relative path (`api.ts`) and the browser never learns a peer's address.
 
 ## Per-file
 
+- `acp/connection.ts` - the Chat's generic ACP client: `@agentclientprotocol/sdk`
+  1.5.0 `ClientSideConnection` over `createWebSocketStream` on the page's own
+  origin (`wsUrl`), `connectAcp` (takes any `Stream`, tested against the SDK's
+  `AgentSideConnection` in memory) and `openAcp`; `modelChoice` flattens the
+  agent's model `configOptions`. `acp/session.ts` - the conversation as a pure
+  reducer (`applyUpdate`, `pushUser`, `pushPermission`, `answerPermission`).
+  `queries.ts` `useChatAgents` reads `GET /api/ui/chat/agents`.
+
 - `api.ts` - fetch wrapper over relative paths with same-origin credentials,
   connection-key auth, administrative-password auth only for `/api/ui/**`,
   `/api/transfer/**` and `/admin/**`, conditional JSON GETs with ETag caching, the SSE reader and the deployment
@@ -49,6 +57,18 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   associate the complete telemetry capture with the specific reply while the
   persisted message patch settles. A 402 sets `errorKind: "payment_required"` on the reply, which the
   Chat shows as out of credit with a link to `/config/credit`.
+- `mcpClient.ts` - `McpClient`, a thin wrapper over `@modelcontextprotocol/sdk`
+  (`Client` + `StreamableHTTPClientTransport`, loaded on `connect` in its own
+  chunk) for the node's `/mcp` with the panel session's cookie: `connect(plugins)`
+  (`/mcp?plugins=a,b`), `listTools` (with `destructive` from
+  `annotations.destructiveHint`), `call`, `plugins` (parses `pom.plugins`),
+  `open`/`close`, `onEvent` (`notifications/message` data `{plugin, type,
+  payload}`), `onToolsChanged`, `dispose`. `openAiTools`/`toOpenAiName` turn
+  `harness.send_message` into the OpenAI-safe `harness__send_message` and back.
+  `chatMcp.ts` `useChatMcp` is the Chat's session: one connection per mount,
+  the server's open plugins synced to `ChatSession.openPlugins`. A
+  `chatStore` `onToolCalls` that returns `{messages, tools?}` continues the
+  request on the same reply (tool rounds).
 - `chatWaiting.ts` - which line the Chat shows before the first token: the
   set (`wake`, `pieces`, `assemble`, `long`) from the `asleep` flag and the
   elapsed time, and the rotation inside it. Texts are `chat.wait.<set>.<n>`;
@@ -254,6 +274,24 @@ relative path (`api.ts`) and the browser never learns a peer's address.
 - `speculation.ts` - the single speculation choice (`none`/`mtp`/`lookup`) over
   `mtp_enabled` + `speculative_decoding_enabled`, and `MTP_MIN_PROBABILITY`
   (0.75, the node's default), written when MTP is chosen.
+- `adminDelegation.ts` - admin delegation as the screens read it, from each
+  peer's `node.admin_delegated`: `adminMayManage` (this node, an admin, or a
+  delegated worker), `withholdsManagement` (a worker known not to delegate:
+  DeployModel hides "Download here" there), `delegatedWorkers` (the Plugins
+  screen's targets) and `delegationLabel` (the "Delegated" / "Not delegated"
+  tag on admission records). The worker enforces it; these only avoid
+  offering what it would refuse.
+- `pluginTarget.ts` - `withPluginTarget(path, nodeId)` adds `?node_id=` to a
+  plugin management call (never a plugin's screens, assets, events, RPC or
+  lifecycle) so this node forwards it to that machine (`remote_management`).
+- `pluginCluster.ts` - one plugin across the managed machines:
+  `clusterMachines` (this machine, delegated workers, then the workers that
+  did not delegate, greyed; never an admin), `machinePlugin` (installed version
+  and the one next step: install the newest release compatible with that
+  machine, registering the repository there first; update a GitHub install;
+  activate the license; apply a licensed update), `useMachinesPlugins` (each
+  machine's plugins and repositories, query key `cluster-plugins`),
+  and `runMachineAction`; releases come from `pluginReleases.ts`.
 - `pluginCatalog.ts` - reads the public plugin catalog through this node
   (`/api/ui/plugin-catalog`, `api.ts`), so the page never leaves its own origin
   and the store's CORS policy does not matter; `fetchPublicPluginCatalog` takes an
@@ -736,8 +774,12 @@ The mechanism lives in `docs/subsystems/plugins-ui.md`; these are the files that
   router read (`setPluginUi`, `resolvePluginRoute`, `pluginRouteProfiles`, `pluginMenuItems`,
   `pluginLabel`, `pluginAssetUrl`, `pluginSlot`). It knows no specific plugin.
 - `pluginHost.ts` - the SDK on `globalThis.__POM_HOST__` (React, React Query, the design kit, i18n,
-  theme, `api.get`, `api.post` from version 8...) that plugin screens use instead of packaging their
-  own copies. Its version history is in `plugins-ui.md`.
+  theme, `api.get`, `api.post` from version 8, `components.Terminal` from version 9...) that plugin
+  screens use instead of packaging their own copies. Its version history is in `plugins-ui.md`.
+- `logsHub.ts` - the Logs screen's tabs and routes: `logSources` (llama.cpp on every machine that
+  may hold a model, plus each plugin service with `logs` or of kind `inference`), `logNodes` (this
+  machine, or every peer for an admin), `logsTabs`, `logsHome` (where `/logs` lands without the
+  plugin) and `isLogsHubPath` (the hub's routes are not the advertising fallback).
 - `pluginReady.ts` - the "finished rendering" signal of a plugin screen: `usePluginReady` arms the
   gate on the host mount and opens it on `__POM_HOST__.ready()` or after `PLUGIN_READY_GRACE_MS`,
   whichever comes first, or when the plugin opens its screen through its loader. The signal is never
@@ -759,3 +801,10 @@ The mechanism lives in `docs/subsystems/plugins-ui.md`; these are the files that
   reload.
 - `pluginI18n.ts` - loads/validates/installs the plugin's text catalogs (`syncPluginCatalogs`), in
   the selected locales.
+- `wallpaper.ts` - the Pieces wallpaper on the node (`/api/ui/appearance`): `appearanceApi`
+  (state, save, add/remove images), `useAppearance`/`useWallpaper`/`useImageUrl` (images read as
+  blobs with the panel's credentials), the Unsplash search with the operator's key and the
+  attribution. Pages of the panel learn of a change through a `storage` event on
+  `<slug>.wallpaper.rev`.
+- `activeApp.ts` - the dock app last opened as a whole page (full screen mode), so Settings and a
+  plugin with several pages keep their side list (`components/pieces/SettingsWindow.tsx`).

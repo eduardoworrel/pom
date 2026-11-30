@@ -64,6 +64,9 @@ const manifest = {
     Object.entries(brand.logo ?? {}).map(([theme, p]) => [theme, publish(p)]),
   ),
   mark: publish(brand.mark),
+  // The template glyph of the macOS menu bar (black on transparent), drawn by
+  // the top bar as a mask so it takes the theme's text colour.
+  menubar: publish(brand.menubar),
   icon: publish(brand.icon),
   favicon: publish(brand.favicon),
   icons: Object.fromEntries(

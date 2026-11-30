@@ -16,6 +16,8 @@ The Chat talks to the model your network serves, through the same OpenAI-compati
 ## Below the box
 
 :::cards
+### Agents
+When a plugin of this machine serves an agent (the Goose plugin), a picker beside the model lets you talk to it instead. The agent works in the machine's projects folder, shows each tool it runs and asks before doing anything risky; close it in Settings > Services.
 ### Model
 Which model answers. Only models some machine of the network is serving show up here.
 ### Inference head
@@ -31,6 +33,10 @@ The clip adds one or more files to the message; images go to models that have vi
 When the network serves an image model, a **Generate image** menu appears below the box. In **Automatic** (the default) just ask for a picture: the model writes a detailed prompt from the conversation and makes the image, and **Prompt** under the images shows what it wrote. **Always image** sends every message straight to the workflow, and **Text only** never makes images. The same menu picks the workflow - each image model offers a ready text-to-image one, and an administrator can publish any ComfyUI workflow with **PoM > Publish to Chat**. While it works the answer shows the pieces coming together with the step, then the images as thumbnails. A click opens one full size with **Download**. The same menu picks the image size. Attach an image to the message to use it as the base: the new image starts from it (with the ready workflow, or a published one that takes an image). The images are copied to this node and kept in `.comfyui/images` inside the workspace, named by their content, so they stay when the machine that made them goes away; the conversation keeps only that name. **Text answer** goes back to the language model.
 
 An administrator who publishes a ComfyUI workflow chooses which of its inputs the Chat fills (a text, a number, a switch, a list of options, an image) and writes what it does. Each such workflow becomes a function: in **Automatic** the model calls it when the conversation asks for it, filling the values itself, and under **Functions** in the same menu **Run...** opens a form with a field per input, already set to the workflow's values. A workflow can make images, video or audio; video and audio play in the answer with **Download**. The same functions work through the API with any key of this node, for programs that call tools themselves.
+
+## Plugin tools
+
+Type **@** in the box to list this machine's plugins that offer tools (the harness, for example) and pick one: it shows as a chip above the box, the conversation remembers it, and the model can use that plugin's tools while it answers. The X on the chip takes it out. Without a pick the model only sees the tools that list and open plugins, so it can still ask for one by itself. A tool that can change or delete something asks you first with **Run**; refusing tells the model you said no. Each tool the model called shows under the answer, folded, with what it sent and what came back. While a plugin is in the conversation, the events it publishes (an agent that finished, for example) show as cards in the conversation. The Chat talks to its own node with your panel session; plugin confirmations with buttons still arrive in the bell.
 
 ## After an answer
 

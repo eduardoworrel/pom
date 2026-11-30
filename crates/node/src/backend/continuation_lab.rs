@@ -504,6 +504,7 @@ async fn no_with_peer_capacities(
         active: true,
         created_at: String::new(),
         user_id: String::new(),
+        plugin_tools: false,
     };
     state.database.insert_api_key(&api_key).unwrap();
     state.auth.write().await.api_keys.push(api_key);

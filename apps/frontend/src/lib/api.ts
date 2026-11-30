@@ -158,6 +158,34 @@ export async function downloadNetworkChatFile(messageId: string): Promise<Blob> 
   return response.blob();
 }
 
+/** Reads a node-served binary (an image) with the same credentials as `request`. */
+export async function requestBlob(path: string): Promise<Blob> {
+  const headers: Record<string, string> = {};
+  if (connectionKey) headers.Authorization = `Bearer ${connectionKey}`;
+  if (adminAccessToken && isAdminSurfacePath(path)) headers[ADMIN_ACCESS_TOKEN_HEADER] = adminAccessToken;
+  const response = await fetch(path, { headers, credentials: "same-origin" });
+  if (!response.ok) {
+    noteAdminSessionLost(response, path);
+    const { message, body } = await explain(response);
+    throw new ApiError(response.status, message, body);
+  }
+  return response.blob();
+}
+
+/** Posts a raw body (a file) and reads the JSON answer, with the same credentials as `request`. */
+export async function postRaw<T>(path: string, body: Blob): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": body.type || "application/octet-stream" };
+  if (connectionKey) headers.Authorization = `Bearer ${connectionKey}`;
+  if (adminAccessToken && isAdminSurfacePath(path)) headers[ADMIN_ACCESS_TOKEN_HEADER] = adminAccessToken;
+  const response = await fetch(path, { method: "POST", headers, credentials: "same-origin", body });
+  if (!response.ok) {
+    noteAdminSessionLost(response, path);
+    const { message, body: detail } = await explain(response);
+    throw new ApiError(response.status, message, detail);
+  }
+  return (await response.json()) as T;
+}
+
 /** Thrown for any non-2xx answer, carrying whatever the node explained. */
 export class ApiError extends Error {
   constructor(
@@ -358,6 +386,14 @@ export function openPlugin(code: string) {
 }
 
 /** Stops the process of an on-demand plugin (X badge). */
+/** How a plugin loads on this machine; `null` follows its manifest again. */
+export function setPluginLifecycle(code: string, lifecycle: "on_demand" | "resident" | null) {
+  return api.post<{ code: string; on_demand: boolean; running: boolean }>(
+    `/api/ui/plugins/${encodeURIComponent(code)}/lifecycle`,
+    { lifecycle },
+  );
+}
+
 export function closePlugin(code: string) {
   return api.post<{ code: string; running: boolean }>(
     `/api/ui/plugins/${encodeURIComponent(code)}/close`,

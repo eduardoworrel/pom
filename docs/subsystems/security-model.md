@@ -234,7 +234,27 @@ session gate; another node goes through `caller_may_ask` (`gateway/state.rs`).
   download (`POST /api/ui/model-provider/downloads...`) and
   `/api/ui/models/rescan` take an admin's signature, not a worker's
   (`node_to_node_scope`): a worker downloads for itself, only an admin makes
-  another machine download. Reading the downloads stays `ServingMember`.
+  another machine download - and on a worker only when it delegated its
+  management (below). Reading the downloads stays `ServingMember`.
+- **Admin delegation.** A worker is delegated or not
+  (`Config.admin_delegated`): its operator picks it when asking to join (the
+  admission request carries it, so the admins see it before deciding) and may
+  give or withdraw it on My Machine at any time
+  (`POST /api/ui/network/admin-delegation`, `LocalOnly`). The worker enforces
+  it in its own gate (`node_to_node_scope` with `RemoteManagement`): a worker
+  that did not delegate takes a remote download start/cancel/retry/dismiss as
+  `LocalOnly` (refused to every node, an admin included, `local_operator_only`);
+  a delegated one opens its whole plugin surface (`/api/ui/plugins*`,
+  `/api/ui/plugin-catalog*` - installing, activating licenses, configuring,
+  updating, removing) to any admin of the chain (`AnyAdmin`), and accepts a
+  file transfer offer an admin signed without its operator's click
+  (`transfer.rs::accepts_for_admin`). Nothing else of
+  the operator's opens. An admin node and a visitor ignore the flag: an admin's
+  downloads stay `AnyAdmin` and its plugins `LocalOnly`. The flag is announced
+  as `admin/delegated-v1` and shown in `/api/ui/node`, for the screens only;
+  the admission record keeps what the worker said when it asked. A file saved
+  before the flag existed reads as not delegated, so such a worker stops
+  taking remote downloads until its operator delegates (release note).
 - A forwarded `POST /api/ui/leave` (removing another machine) needs an admin's
   signature, and the principal's when the machine leaving is an admin.
 - **The administrative UI** uses an in-memory session with an `HttpOnly`,
@@ -263,6 +283,24 @@ An API key never leaves the node that minted it.
   it before the request leaves; the principal admits the message by the
   sender's transport identity and membership.
 
+## Plugin tools at `/mcp`
+
+A plugin tool runs on this machine with this machine's data, so `/mcp` does
+not open to every inference key: a key handed out to use the models runs no
+plugin tool. `auth::PluginToolsAuth` admits only a key minted with
+`plugin_tools` (off by default, set by the operator on the keys screen; keys
+from before the column stay off) and the operator's panel session
+(a live session cookie naming the operator, or a loopback request in local
+mode, then `plugins::operator_panel_request`, shared with the notice answer
+route); the password header alone opens nothing there and mints no session. It
+refuses the connection key, inference-only keys and any request that came from
+another node (`local_only`), whatever credential it carries. The same panel
+check guards answering a plugin's confirmation from the bell
+(`POST /api/ui/notifications/:id/answer`). Local mode with no panel password
+trusts the processes of the machine: a local process can forge the browser
+headers the panel check falls back to, so it can open `/mcp` and answer a
+confirmation; with a password, only the session cookie works.
+
 ## Logs, audit and plugins
 
 Admins see every member's logs and request audit; any other node sees only its
@@ -278,6 +316,13 @@ own.
 - **Plugins**: a peer call carries a `caller` object with its `role`
   (`principal`, `admin`, `member`, `visitor`) and `head: false` for visitors.
   Each plugin must check `caller.role` itself.
+- **The plugin sandbox**: a plugin whose release declares a `sandbox` runs
+  confined by `pom-plugin-host` on Linux (Landlock and seccomp) and macOS
+  (Seatbelt): its own folder, the workspace and the model folders, never the
+  node's data folder (`pom.json`, the node key, `pom.db`) nor another plugin's,
+  and no signal, trace or memory access to processes outside its tree. The
+  network is not filtered yet. A plugin that declares nothing runs unconfined,
+  as before. → `plugins-ui.md`
 
 ## GPU work metering
 
@@ -385,7 +430,13 @@ plugin never sees a cookie. Design:
   (`demo_network_chat_post`); files, typing, notices and direct messages are
   refused. Plugins listed in `DEMO_PLUGINS` (every active
   one when unset) open their assets, RPCs and web proxy to a person; the
-  sign-in plugin's `auth` screen and its `rpc.auth.*` never do.
+  sign-in plugin's `auth` screen and its `rpc.auth.*` never do, and neither does the
+  web proxy of a plugin that serves an ACP agent (`user_session::agent_plugins`,
+  filled from every `acp_agent` service the node sees, live or saved): the
+  agent runs commands on the machine as its operator. The proxy is denied by default:
+  it opens only for a plugin the node has already polled for its services
+  (`user_session::seen_plugins`), so a plugin that just started cannot be
+  reached before its agent is recorded.
 - **Demo without sign-in** (`DEMO_NO_AUTH=1`, only with `DEMO_MODE`). A
   plugin whose `auth.providers` answer carries `"guest": true` opens guest
   sessions: `/api/access` names its `guest_url` and the login screen goes
@@ -447,6 +498,12 @@ plugin never sees a cookie. Design:
   alive.
 - **Clock skew** beyond 30 s breaks token checks between the affected nodes.
 - **Plugins** enforce roles themselves through `caller.role`.
+- **Local mode without a password**: the gate admits every loopback request as
+  the operator, and the panel check falls back to `Sec-Fetch-Site:
+  same-origin` with a matching `Origin`, headers a local process can forge. On
+  such a machine any local process can open `/mcp` and answer plugin notices as
+  the operator; setting a panel password closes it (a session cookie is then
+  required).
 
 Code: `crates/node/src/membership.rs`, `admin_trust.rs`,
 `backend/webui/membership.rs`, `backend/gateway/state.rs` (`caller_may_ask`),

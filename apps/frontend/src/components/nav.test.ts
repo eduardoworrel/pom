@@ -63,7 +63,10 @@ describe("navigation structure", () => {
     const labels = NAV.map((section) => section.labelKey);
     const plugins = NAV.find((section) => section.labelKey === "nav.plugins");
     expect(plugins?.to).toBe("/plugins");
-    expect(labels.indexOf("nav.plugins")).toBe(labels.indexOf("nav.documentation") - 1);
+    // Pieces (the apps of this machine as a desktop) sits right below Plugins.
+    expect(labels.indexOf("nav.pieces")).toBe(labels.indexOf("nav.plugins") + 1);
+    expect(labels.indexOf("nav.pieces")).toBe(labels.indexOf("nav.documentation") - 1);
+    expect(NAV.find((section) => section.labelKey === "nav.pieces")?.to).toBe("/pieces");
 
     const settings = NAV.find((section) => section.labelKey === "nav.settings");
     const entries = settings?.children?.map((child) => [child.labelKey, child.to]);
@@ -71,8 +74,8 @@ describe("navigation structure", () => {
     expect(entries).toContainEqual(["nav.about", "/config/about"]);
   });
 
-  it("keeps network chat separate and removes wizard and connection keys from the menu", () => {
-    expect(NAV.map((section) => section.labelKey)).toContain("nav.networkChat");
+  it("keeps the network chat inside Networks and removes wizard and connection keys from the menu", () => {
+    expect(NAV.map((section) => section.labelKey)).not.toContain("nav.networkChat");
     expect(NAV.flatMap((section) => section.children ?? []).map((child) => child.labelKey)).not.toContain("nav.setupWizard");
     expect(NAV.flatMap((section) => section.children ?? []).map((child) => child.labelKey)).not.toContain("nav.connectionKeys");
   });
@@ -80,13 +83,12 @@ describe("navigation structure", () => {
 
 describe("navForProfile", () => {
   it("shows the administrator the whole menu", () => {
-    // Without the Business Pack plugin, Logs and Statistics fold into its one entry.
+    // Logs is the POM's; without the Business Pack plugin, Statistics is its advertising entry.
     const labels = navForProfile("admin").map((s) => s.labelKey);
     expect(labels).toEqual(NAV.map((s) => s.labelKey)
-      .filter((label) => label !== "nav.statistics")
       // A signed-in person's own keys: never a node profile's.
       .filter((label) => label !== "nav.myKeys")
-      .map((label) => label === "nav.logs" ? "nav.businessPack" : label));
+      .map((label) => label === "nav.statistics" ? "nav.businessPack" : label));
     expect(navFooterForProfile("admin")).toEqual([]);
     expect(navFooterForProfile("worker")).toEqual([]);
   });
@@ -104,11 +106,12 @@ describe("navForProfile", () => {
     for (const profile of ["admin", "worker"] as const) {
       const sections = navForProfile(profile, false);
       const labels = sections.map((s) => s.labelKey);
-      // One entry for the one purchase: logs, statistics and quota.
-      expect(labels, profile).not.toContain("nav.logs");
+      // Logs stays (cluster console, engine and service logs); Statistics is
+      // the one advertising entry for the purchase.
+      expect(sections.find((s) => s.labelKey === "nav.logs"), profile).toMatchObject({ to: "/logs" });
       expect(labels, profile).not.toContain("nav.statistics");
       expect(sections.find((s) => s.labelKey === "nav.businessPack"), profile)
-        .toMatchObject({ to: "/logs" });
+        .toMatchObject({ to: "/statistics" });
     }
   });
 
@@ -144,6 +147,7 @@ describe("navForProfile", () => {
     expect(settings?.children?.map((child) => child.to)).toEqual([
       "/config/preferences",
       "/config/storage",
+      "/config/appearance",
       "/config/preferences/admin",
       "/config/about",
     ]);
@@ -156,8 +160,8 @@ describe("navForProfile", () => {
   it("leaves the network in the main menu of infer and moves docs/config to the footer", () => {
     expect(navForProfile("visitor").map((section) => section.labelKey)).toEqual([
       "nav.publicNetworks",
-      "nav.networkChat",
       "nav.plugins",
+      "nav.pieces",
       "nav.network",
     ]);
     expect(navFooterForProfile("visitor").map((item) => [item.labelKey, item.to])).toEqual([

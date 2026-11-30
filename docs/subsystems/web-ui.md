@@ -185,6 +185,82 @@ the boundary.
 
 ## Menu and routes
 
+Pieces (`routes/Pieces.tsx`, `/pieces`, below Plugins in the main menu;
+`/config/services` and `/config/background-services` redirect, and the dock
+of open apps floats over every screen, `components/pieces/Dock.tsx`) shows every plugin as an app, the
+open ones on a dock-like shelf and the stopped ones in a folder, and closes or
+opens the on-demand ones; it is not on the user surface (`USER_ROUTES`).
+The dock starts with POM's own screens as apps (`components/pieces/systemApps.tsx`):
+the menu's entries as `navForProfile` gives them to this profile, with the same
+options as the Sidebar, so it opens nothing the menu hides. Each gets an app icon
+(a tile in its own colour with the menu's glyph); a section with children opens
+its first child. A plugin's menu entries are not POM screens: its app on the dock is the
+plugin's tile, and a plugin with several entries (the logs plugin's Logs,
+Statistics, Quota, Metrics and its Authentication setting) opens one window
+listing them on the side (`usePluginApp`, `SettingsWindow.tsx`, the window
+URL's `pom-app=plugin:<code>`). POM's own Logs (the console and the engines'
+logs) is a dock app of its own only without the business pack; with it, Logs
+is one of the business pack's pages and the dock shows that app alone. The network Chat is a tab of Networks, not a dock icon
+of its own; the Networks icon carries a red count of the unread Chat and
+lobby messages. Pieces leads the dock and its tile goes to the Pieces
+screen itself. The operator drags the icons into any order within each group
+(POM's screens, resident apps, closable apps); the order is kept in
+`localStorage` (`<slug>.dock.order`). On a desktop the top bar ends with the date and time, which open the
+Notification Center (`components/pieces/NotificationCenter.tsx`): translucent
+widgets for the language and theme, this node's usage, the bell's activity and the apps running in the
+background; a phone keeps the usage popover and the bell. Settings > Appearance (`routes/Appearance.tsx`, `/config/appearance`, every
+profile) picks the Pieces wallpaper: the puzzle animation, an Unsplash photo
+by category (searched from the browser with the operator's own Unsplash
+Access Key, credited on the desktop), a random photo of a category
+(`unsplash_random`, a new one on every load or every N minutes, the current
+pick kept in `localStorage` per browser) or images the operator adds. Pieces
+holds a dark loading desk until the choice is known and its image decoded. The choice,
+the key and the images live on the node (`/api/ui/appearance`, see
+`http-api.md`), so every browser sees the same desktop; `lib/wallpaper.ts`
+reads them and tells the panel's other pages of a change through a `storage`
+event. The desktop mode (`DesktopMode` in `windows.tsx`, picked with
+`DesktopModeButton` beside the language, saved in `localStorage`) decides how
+the dock and the POM menu open an app: `full` navigates to its route as a
+whole page (open windows wait, unshown), `tiled` opens windows that tile
+themselves, `custom` opens windows that stay where they are put; moving or
+resizing a window while tiled switches to `custom`. No window is placed or
+zoomed over the dock's band (`DOCK_SPACE`). In `full`, Settings and a plugin
+with several pages still list their pages on the side (`SettingsWindow`
+wraps the shell's `main`, keyed by the app the dock opened, `lib/activeApp.ts`). In `tiled`, windows tile themselves as they open and close (one fills the
+layer, two split it, then two per row with an odd last one across the bottom),
+and a minimized window shrinks into its dock icon. The open windows are kept in
+the browser's `localStorage` (best effort), so a reload brings them back with
+their frames; the dock gives them back their icons. The top bar is a thin
+translucent strip like the macOS menu bar, over the top of the content column,
+with the language and the theme beside the quota and notifications on a
+desktop. At its top left the POM menu (`components/pieces/PomMenu.tsx`), drawn
+with the macOS menu bar glyph (`brand.json` `menubar`), opens Pieces, Plugins,
+Settings, Documentation and About like the Apple menu: Pieces on the desktop,
+the rest in windows, each only for a profile that may open it. From `lg` (1024 px) up the panel is a desktop: the Sidebar is not
+drawn (the dock and the top bar replace it) and a visit landing on `/` opens
+Pieces (`DesktopHome` in `App.tsx`), when the profile may see it. Below `lg`,
+on a phone, the Sidebar is the menu, opened as a drawer from the top bar, and
+keeps the language and theme at its foot. Each dock icon shows its name above
+it on hover. My Network and Settings are one app, Settings: its window
+(`SettingsWindow.tsx`) lists the pages of both menus on the side, grouped by
+menu, like the macOS System Settings, and turns the list into a picker in a
+narrow window. A divider separates them from the plugin apps.
+A click on the dock opens the app in a window over the current screen
+(`components/pieces/windows.tsx`): the screen fills it and its translucent title bar only shows while
+the pointer is near the top edge (the traffic lights stay, faint until the pointer comes their way, and the
+frame's `WindowLeadInset` pads the screen's top tab row or header past them);
+it drags by its title bar, resizes by any
+edge or corner, has the macOS close, minimize and zoom lights and comes to the front
+when clicked; one window per app, several open at once. The window draws the
+same screen the shell draws in `<main>` (`RouteContent` in `App.tsx`, with the
+profile guard and the plugin routes) in an iframe of the panel opened with
+`?pom-window=1` (`lib/windowFrame.ts`), where the shell draws that screen alone.
+The iframe is the window's size, so the screen's layout responds to the window
+and not the browser, and a link inside it moves only that window. Each window
+loads the panel again (its files come from the browser cache) and keeps its own
+query cache. The right-click menu's "Go to screen" still
+navigates the page.
+
 `src/components/nav.ts` holds the menu as data (`NAV`: sections and leaves with
 `labelKey`, route and `end`), consumed by the Sidebar and by the router in
 `src/App.tsx`. `Deploy` (`nav.deployments`) is a single entry to `/deploy` with the rocket
@@ -254,9 +330,9 @@ local-only notice. Routes:
   parameters, and undeploying). Full screen, like Logs, and clicking a
   version's row opens on the right the **same** inspector as the deploy screen,
   read-only, with the parameters that version started with
-- `/deployments/logs` -> DeploymentLogs, a terminal console of the whole
-  cluster's process log, in arrival order at the principal and filterable by
-  `deploy_id`; not to be confused with the request audit at `/logs`. The
+- `/deployments/logs` -> redirects to `/logs/console` (the Cluster console
+  tab, filterable by `deploy_id`); not to be confused with the request audit
+  at `/logs`. The
   history is capped on the principal at the last seven days or 500,000
   records, whichever comes first; `cluster_logs_min_level` in `pom.json`
   controls the minimum captured level and defaults to `info`.
@@ -424,10 +500,12 @@ local-only notice. Routes:
   node); latency stays unavailable there. The switch is "Published stats" in
   Network settings. The menu entry and the screen are now called "Networks".
   Joining is asked, not taken: the row's main button opens the lobby window,
-  whose side panel has "Request admission" with the role to join as, shows the
+  whose side panel has "Request admission" with the role to join as (a worker
+  may check a box, off by default, to be delegated: the admins may then
+  download models, send files and manage plugins on it, `security-model.md`), shows the
   request's state, and offers "Join now" (behind a confirmation) once an admin
   approved. The bell lists machines asking to join this network, with role,
-  direct or relayed connection, latency and hardware, and a link to that
+  delegation, direct or relayed connection, latency and hardware, and a link to that
   candidate's thread, where an admin approves or declines after talking;
   once decided, the candidate's window hides the conversation; on the candidate it lists the answer, with "Join now" when approved.
   After "Join now" the node restarts into the network and, until the roster
@@ -1146,37 +1224,87 @@ fallback.
 
 ## Deployment process logs
 
-`DeploymentLogs.tsx`, at `/deployments/logs`, is the terminal console of the
-cluster's process and not the request audit of `/logs`. The black background
-and monospace font leave each line with the machine name, level and origin
-time; the lines come from the admin's local replica in arrival order and the
-screen polls for new batches every second. The deployment selector sends
-`deploy_id`, allowing the same logs to be opened from a deployment in History.
-
-The lines are kept by the logs plugin (`pom-plugin-logs`) on each admin; the
-POM only captures, carries them to the admins and holds the collection policy.
-Without the plugin active on this node the console says so instead of
-polling, and the Dashboard does not show the dock. While
+`LogsConsole.tsx`, the Logs screen's Cluster console tab at `/logs/console`,
+is the terminal console of the cluster's process and not the request audit
+of `/logs`. Each line carries the machine name, level and origin time, in
+arrival order, polled every second, and the deployment selector sends
+`deploy_id` (History opens it filtered). It is one screen for both sources:
+with the logs plugin active it reads the plugin's persisted history
+(`/api/ui/cluster-logs`), without it the core's in-memory tail
+(`/api/ui/cluster-console`); the panel says which. `/deployments/logs`, the
+old plugin-only screen, redirects there keeping the query. The terminal is
+the shared `ClusterConsole`, the same the Dashboard's dock draws. While
 `NodeInfo.cluster_logs_enabled` is false the console and the dock show
 "Collection off" instead of "Live", since no new line arrives.
 
-`Preferences.tsx` shows the "Process logs between nodes" panel only when the
-logs plugin is active on this machine. The switch is open to every admin
-(a secondary admin's change is passed on to the principal), and the backend rejects turning collection on unless the plugin is
-active there; turning it off always works. Only the admins need the plugin. State and authority come from `GET /api/ui/node`; the change
+`Preferences.tsx` shows the "Process logs between nodes" panel to every
+admin, with or without the logs plugin (a secondary admin's change is passed
+on to the principal): collection feeds the core's cluster console, and the
+plugin, when active, also keeps the history. State and authority come from `GET /api/ui/node`; the change
 uses `POST /api/ui/network/logs` and needs no restart. The counter of entries
 dropped by the bounded queue shows above the terminal, so the screen does not
 present an incomplete view as if it were the full stream.
 
-On the Dashboard, the admin can open `DeploymentLogDock` at the bottom. The
+On the Dashboard, any admin can open `DeploymentLogDock` (the cluster
+console) at the bottom, with no plugin. The
 collapsed bar takes a single line; open, it grows upward to half of the panel,
-queries `GET /api/ui/cluster-logs` in real time and follows the end while the
+queries `GET /api/ui/cluster-console` (the core's in-memory tail) in real time and follows the end while the
 reader stays at the bottom. The deployment's active version is available in an
 inspector on the right, read-only, using `DeploymentInspector` and the same
 fields as the original configuration. Node can also read the versions through
 `GET /api/ui/deployments`, but still without the administrative actions.
 
+### Logs
+
+The Logs entry is the POM's, for every admin and worker, with or without the
+logs plugin (`lib/logsHub.ts`, `components/LogsTabs.tsx`). Its tabs:
+Request logs (`/logs`, only when a plugin serves that route), Cluster console
+(`/logs/console`, admins: the network's process lines, the core's live tail,
+`routes/LogsConsole.tsx`), one tab per log source (`/logs/source/<code>`,
+`routes/LogSource.tsx`: llama.cpp and every plugin service that publishes a
+log, `plugins-ui.md`). A worker sees its own machine's sources; an
+admin sees every machine's and picks the machine in the tab (`?node=`), read
+through `GET /api/ui/logs/read`. An inference engine's tab shows its facts
+above the log (model, context, requests in flight, runtime). Without a plugin serving `/logs`, the entry
+lands on the console (admin) or the llama.cpp tab (worker); Statistics is then
+the Business Pack advertising entry. A plugin's `/logs` claim never takes the
+hub's own routes: plugin routes match by prefix, so `App.tsx` and
+`lib/access.ts` resolve `/logs/console` and `/logs/source/*` as native first
+(`isLogsHubPath`), and `/logs` goes to the plugin only for the profiles it
+serves (`pluginServesLogs`). Every log is drawn by the shared
+`components/Terminal.tsx`, which plugins get as `components.Terminal`.
+
+A machine whose load failed shows it on its card, from `RuntimeStatus.failure`
+in its own status (no plugin, every machine for the admin): a rose line at
+the foot of the Flow card (an alert icon on a compact card) and at the top of
+the details card, with Details opening `EngineFailureDialog` - the engine,
+attempts, the whole message, the engine's last log lines and a copy button
+(`components/EngineFailure.tsx`). See `deployment.md`, "Why a load failed".
+
 ## Chat
+
+### Talking to an ACP agent
+
+When a plugin of this machine serves an ACP agent (`GET /api/ui/chat/agents`,
+polled every 15 s, every 2 s while a chosen agent wakes up), the Chat shows an
+agent picker (`components/chat/AgentPicker.tsx`) beside the model picker:
+"Model" keeps today's conversation, an agent swaps the column for
+`components/chat/AgentChat.tsx`. That one opens a stopped on-demand plugin
+(`POST /api/ui/plugins/<code>/open`) and shows "Starting <name>" until the
+agent reports `ready`, then speaks ACP with the generic SDK
+(`@agentclientprotocol/sdk` 1.5.0, `lib/acp/connection.ts`) over a WebSocket on
+the node's own origin through the plugin proxy (the session cookie
+authenticates it; no token in the URL). Sessions start in the machine's
+workspace (`cwd` of the agent entry). It draws streamed text (Markdown),
+thoughts, plans, each tool call as a card (title, status, input and output on
+demand) and each permission request as a card with the agent's options; the
+earlier sessions come from `session/list` and reopen with `session/load`, and
+the agent's own model option (`configOptions`, category `model`) shows as a
+picker only when offered. A lost connection shows "Try again"; an agent that
+disappears says so and offers going back to the model. The conversation state
+is a pure reducer (`lib/acp/session.ts`). User sessions and the `visitor`
+profile get no picker. POM stores no agent transcript.
+
 
 `src/routes/Chat.tsx` talks to the cluster through `POST /v1/chat/completions`
 with `stream: true`, like any harness - what shows up there is what a harness

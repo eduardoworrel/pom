@@ -1,18 +1,24 @@
-import { AlertTriangle, BookOpen, ChevronLeft, ChevronRight, Download, ExternalLink, GitBranch, Hammer, KeyRound, MessageSquare, Package, RefreshCw, Save, Search, Settings, ShieldCheck, Sparkles, Trash2, Upload, X, XCircle } from "lucide-react";
+import { AlertTriangle, BookOpen, ChevronLeft, ChevronRight, Download, ExternalLink, GitBranch, Github, Hammer, KeyRound, MessageSquare, Package, RefreshCw, Save, Search, Settings, ShieldCheck, Sparkles, Trash2, Upload, X, XCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Tone } from "../components/ui";
 import { Badge, Button, Empty, ErrorState, FullBleedHeader, Input, Panel, PanelHeader, Select, Skeleton, Tabs } from "../components/ui";
 import { Confirm, Modal } from "../components/Confirm";
 import { PlatformIcon } from "../components/PlatformIcon";
-import { PluginUpdatesDialog, type UpdateItem } from "../components/PluginUpdatesDialog";
+import { useUpdatesCheck } from "../components/UpdatesCheck";
+import { compatibleReleases, sameVersion } from "../lib/pluginReleases";
 import { ApiError, api } from "../lib/api";
-import { keys, useDevelopmentPluginSources, useGithubRepositories, useNode, usePlugins, usePublicPlugin, usePublicPluginCatalog } from "../lib/queries";
-import type { DevelopmentPluginError, DevelopmentPluginRebuildResult, DevelopmentPluginSource, GithubRepository, GithubRepositoryRelease, PluginPreferences, PluginPreferencesSchema, PluginStatus, PomCoreUpdateStatus } from "../lib/types";
+import { keys, useCluster, useDevelopmentPluginSources, useGithubRepositories, useNode, usePlugins, usePublicPlugin, usePublicPluginCatalog } from "../lib/queries";
+import { useSearchParams } from "react-router-dom";
+import type { DevelopmentPluginError, DevelopmentPluginRebuildResult, DevelopmentPluginSource, GithubRepository, GithubRepositoryRelease, PluginPreferences, PluginPreferencesSchema, PluginStatus } from "../lib/types";
+import { clusterMachines, machinePlugin, useMachinesPlugins, type ClusterMachine } from "../lib/pluginCluster";
+import { PluginClusterDialog } from "../components/PluginClusterDialog";
+import { Server } from "lucide-react";
 import { releaseForTarget, supportedPlatforms, type PublicPluginCatalogEntry } from "../lib/pluginCatalog";
 import { navigateToPluginContact, navigateToPluginPurchase } from "../lib/pluginPurchase";
 import { promotionEnd, promotionFor, salesByContact, termPrice, type PlanInterval } from "../lib/pluginPricing";
 import { pluginAssetUrl, pluginUiSnapshot } from "../lib/pluginUi";
+import { sandboxPermissions, sandboxSummary, sandboxWidens } from "../lib/pluginSandbox";
 import { useI18n } from "../i18n/provider";
 import { isDemoUser } from "../lib/session";
 
@@ -68,25 +74,6 @@ function localizedText(texts: Record<string, string> | undefined, locale: string
   return texts[locale] ?? texts[locale.split("-")[0]] ?? texts.en ?? Object.values(texts)[0] ?? null;
 }
 
-/** `v1.2.0` and `1.2.0` are the same version when deciding between install and update. */
-function sameVersion(tag: string, version: string | null | undefined): boolean {
-  return Boolean(version) && tag.replace(/^v/i, "") === version!.replace(/^v/i, "");
-}
-
-/** Releases this node can install, from newest to oldest. */
-export function compatibleReleases(repository: GithubRepository): GithubRepositoryRelease[] {
-  return repository.releases
-    .filter((release) => release.available_for_node)
-    .map((release, index) => ({ release, index }))
-    .sort((left, right) => {
-      const a = left.release.published_at ? Date.parse(left.release.published_at) : Number.NaN;
-      const b = right.release.published_at ? Date.parse(right.release.published_at) : Number.NaN;
-      if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return b - a;
-      return left.index - right.index;
-    })
-    .map(({ release }) => release);
-}
-
 function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: string[] }) {
   const { t } = useI18n();
   const dialogTitleId = useId();
@@ -140,8 +127,8 @@ function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: str
   const arrow = "absolute top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
   return (
     <>
-      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={t("plugins.screenshots")}>
-        {screenshots.map((url, index) => (
+      <div className="relative w-40 max-w-full" role="group" aria-label={t("plugins.screenshots")}>
+        {screenshots.slice(0, 1).map((url, index) => (
           <button
             key={`${url}:${index}`}
             type="button"
@@ -151,7 +138,7 @@ function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: str
               returnFocusRef.current = event.currentTarget;
               setActive(index);
             }}
-            className="group overflow-hidden rounded-md border border-line bg-raised transition-colors hover:border-iris focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris"
+            className="group block w-full overflow-hidden rounded-md border border-line bg-raised transition-colors hover:border-iris focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris"
           >
             <img
               src={url}
@@ -162,6 +149,11 @@ function ScreenshotStrip({ name, screenshots }: { name: string; screenshots: str
             />
           </button>
         ))}
+        {screenshots.length > 1 && (
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[0.65rem] font-medium text-white">
+            +{screenshots.length - 1}
+          </span>
+        )}
       </div>
       <dialog
         ref={dialogRef}
@@ -340,6 +332,10 @@ type PluginCardProps = {
   developmentSuccess: string | null;
   developmentFailure: string | null;
   onDevelopmentBuild: (source: DevelopmentPluginSource) => void;
+  /** On an admin with delegated workers: how many machines hold this plugin. */
+  cluster?: { installed: number; total: number; updates: number } | null;
+  /** Opens the cluster dialog; absent when there is no other machine to manage. */
+  onManageCluster?: () => void;
 };
 
 function PluginCard({
@@ -372,6 +368,8 @@ function PluginCard({
   developmentSuccess,
   developmentFailure,
   onDevelopmentBuild,
+  cluster,
+  onManageCluster,
 }: PluginCardProps) {
   const readOnly = isDemoUser();
   const { t } = useI18n();
@@ -390,7 +388,9 @@ function PluginCard({
       ?? repository?.manifest.description
       ?? null;
   const iconUrl = entry?.icon_url
-    ?? (uiPlugin?.manifest.icon_image ? pluginAssetUrl(code, uiPlugin.manifest.icon_image) : null);
+    ?? ((uiPlugin?.manifest.app_icon ?? uiPlugin?.manifest.icon_image)
+      ? pluginAssetUrl(code, (uiPlugin?.manifest.app_icon ?? uiPlugin?.manifest.icon_image)!)
+      : null);
   const release = entry ? releaseForTarget(entry.releases, targetOs, targetArch) : null;
   const hasRequiredLicense = entry?.requires_license === true;
   const fromGithub = Boolean(repository) || status?.public_install === true;
@@ -408,7 +408,6 @@ function PluginCard({
     : status?.state
       ? stateTone(status.state)
       : "neutral";
-  const installedAt = formatDateTime(status?.installed_at, locale);
   // The validity of the license, not the technical `lease_expires_at` that the
   // heartbeat pushes every few days.
   const licenseExpiresAt = formatDateTime(
@@ -421,7 +420,7 @@ function PluginCard({
     .map((interval) => ({ interval, ...termPrice(entry, interval, locale) }))
     .filter((term) => term.full !== null);
   const promotion = terms.some((term) => term.sale) ? terms.map((term) => promotionFor(entry?.promotion, term.interval)).find(Boolean) ?? null : null;
-  const screenshots = (entry?.screenshot_urls.length ? entry.screenshot_urls : repository?.screenshot_urls ?? []).slice(0, 4);
+  const screenshots = (entry?.screenshot_urls.length ? entry.screenshot_urls : repository?.screenshot_urls ?? []);
   const isLicenseEnded = status?.state === "expired" || status?.state === "revoked";
   const hasLicense = entry?.requires_license !== false
     && status?.public_install !== true
@@ -503,7 +502,14 @@ function PluginCard({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-sm font-semibold text-fg">{name}</h2>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate font-display text-sm font-semibold text-fg">{name}</h2>
+            {platforms.length > 0 && (
+              <span className="flex shrink-0 items-center gap-1.5 text-muted" aria-label={t("plugins.platforms")}>
+                {platforms.map((os) => <PlatformIcon key={os} os={os} label={t(`plugins.platform.${os}`)} />)}
+              </span>
+            )}
+          </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Badge tone={badgeTone}>{licenseLabel}</Badge>
             {entry?.featured && <Badge tone="iris">{t("plugins.featured")}</Badge>}
@@ -511,9 +517,31 @@ function PluginCard({
             {entry?.pom_team === false && <Badge tone="neutral">{t("plugins.community")}</Badge>}
             {fromGithub && <Badge tone="neutral">GitHub</Badge>}
             {status?.development_install && <Badge tone="neutral">{t("plugins.devInstalled")}</Badge>}
+            {status && (status.active || status.plugin_version || status.development_install) && (
+              <span title={sandboxSummary(status.sandbox, status.sandbox_enforced === true, t, status.sandbox_level)} data-testid={`plugin-sandbox-${code}`}>
+                {!status.sandbox
+                  ? <Badge tone="amber">{t("plugins.unsandboxed")}</Badge>
+                  : status.sandbox_enforced
+                    ? <Badge tone="aqua">{t("plugins.sandboxed")}</Badge>
+                    : <Badge tone="neutral">{t("plugins.sandboxDeclared")}</Badge>}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {(repository?.repository_url ?? entry?.github_url) && (
+            <a
+              href={repository?.repository_url ?? entry?.github_url ?? undefined}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t("plugins.repository")}
+              title={(repository?.repository_url ?? entry?.github_url ?? "").replace(/^https:\/\//, "")}
+              data-testid={`plugin-repository-${code}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-line/40 hover:text-fg"
+            >
+              <Github className="h-4 w-4" aria-hidden="true" />
+            </a>
+          )}
           {repository && !readOnly && (
             <>
               <button
@@ -564,12 +592,6 @@ function PluginCard({
             <p className="break-words">{status.installation_error}</p>
           </div>
         )}
-        {repository && (
-          <a className="block truncate text-[0.7rem] text-iris underline" href={repository.repository_url} target="_blank" rel="noreferrer">
-            {repository.repository_url.replace(/^https:\/\//, "")}
-          </a>
-        )}
-
         <ScreenshotStrip name={name} screenshots={screenshots} />
 
         {hasRequiredLicense && activationUsage && machineUsageState && machineUsageCount && (
@@ -600,20 +622,6 @@ function PluginCard({
             <div>
               <dt className="eyebrow mb-0.5 text-[0.6rem]">{t("plugins.version")}</dt>
               <dd className="font-mono text-fg">{version}</dd>
-            </div>
-          )}
-          {platforms.length > 0 && (
-            <div>
-              <dt className="eyebrow mb-0.5 text-[0.6rem]">{t("plugins.platforms")}</dt>
-              <dd className="flex items-center gap-2 pt-0.5 text-muted">
-                {platforms.map((os) => <PlatformIcon key={os} os={os} label={t(`plugins.platform.${os}`)} />)}
-              </dd>
-            </div>
-          )}
-          {active && installedAt && (
-            <div>
-              <dt className="eyebrow mb-0.5 text-[0.6rem]">{t("plugins.installedAt")}</dt>
-              <dd className="text-fg">{installedAt}</dd>
             </div>
           )}
           {hasLicense && licenseExpiresAt && (
@@ -749,6 +757,16 @@ function PluginCard({
                 : developmentSource.active ? t("plugins.devRebuildInstall") : t("plugins.devInstall")}
             </Button>
           )}
+          {onManageCluster && (
+            <Button
+              variant="outline"
+              icon={<Server className="h-3.5 w-3.5" aria-hidden="true" />}
+              data-testid={`plugin-cluster-${code}`}
+              onClick={onManageCluster}
+            >
+              {t("plugins.cluster.button")}
+            </Button>
+          )}
           {entry?.coming_soon && !active && (
             <Badge tone="iris">{t("plugins.comingSoon")}</Badge>
           )}
@@ -765,6 +783,17 @@ function PluginCard({
           )}
         </div>
 
+        {cluster && onManageCluster && (
+          <button
+            type="button"
+            data-testid={`plugin-cluster-summary-${code}`}
+            onClick={onManageCluster}
+            className="text-left text-[0.7rem] text-muted underline-offset-2 hover:text-fg hover:underline"
+          >
+            {t("plugins.cluster.summary", { installed: cluster.installed, total: cluster.total })}
+            {cluster.updates > 0 && ` · ${t("plugins.cluster.summaryUpdates", { count: cluster.updates })}`}
+          </button>
+        )}
         {deactivateFailedCode === code && (
           <p role="alert" className="text-xs text-rose">{t("plugins.deactivateFailed")}</p>
         )}
@@ -872,11 +901,25 @@ export function Plugins() {
   const catalog = usePublicPluginCatalog();
   const githubRepositories = useGithubRepositories();
   const node = useNode();
+  // An admin manages the plugins of the workers that delegated their
+  // management, one plugin at a time, from each card's Cluster dialog.
+  const liveCluster = useCluster();
+  const isAdmin = node.data?.profile === "admin" && !readOnly;
+  const machines: ClusterMachine[] = isAdmin
+    ? clusterMachines(liveCluster.data?.peers, node.data?.hostname ?? t("plugins.cluster.thisMachine"))
+    : [];
+  const managedCount = machines.filter((machine) => machine.nodeId !== null && !machine.withheld).length;
+  const clusterReads = useMachinesPlugins(machines, managedCount > 0);
+  const [clusterCode, setClusterCode] = useState<string | null>(null);
   // Local development builds install on this machine only, so every profile
   // gets them; `pom_dev_mode` is what turns them on.
   const developmentEnabled = node.data?.pom_dev_mode === true;
   const developmentSources = useDevelopmentPluginSources(developmentEnabled);
-  const [tab, setTab] = useState<"catalog" | "develop">("catalog");
+  // `?tab=` picks a tab (old links); Services moved to Pieces.
+  const [searchParams] = useSearchParams();
+  const askedTab = searchParams.get("tab");
+  const [chosenTab, setTab] = useState<"catalog" | "develop">(askedTab === "develop" ? "develop" : "catalog");
+  const tab = chosenTab;
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -910,85 +953,13 @@ export function Plugins() {
   const [preferencesError, setPreferencesError] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<string | null>(null);
   const [deactivateFailedCode, setDeactivateFailedCode] = useState<string | null>(null);
-  const [updatesChecking, setUpdatesChecking] = useState(false);
-  const [updates, setUpdates] = useState<{ items: UpdateItem[]; error: string | null } | null>(null);
+  const updatesCheck = useUpdatesCheck();
 
   async function refreshPluginData() {
     await Promise.all([
       plugins.refetch(),
       queryClient.invalidateQueries({ queryKey: keys.pluginUi }),
     ]);
-  }
-
-  /** Asks every installed plugin's source and POM's own releases at once. */
-  async function checkAllUpdates() {
-    setUpdatesChecking(true);
-    const items: UpdateItem[] = [];
-    const failed: string[] = [];
-    const statuses = (plugins.data ?? []).filter((status) => status.active);
-    const nameOf = (code: string) => publicEntries.find((entry) => entry.code === code)?.display_name
-      ?? repositories.find((repository) => repository.manifest.plugin_code === code)?.manifest.display_name
-      ?? code;
-    const pluginChecks = statuses.map(async (status) => {
-      if (status.public_install) {
-        const repository = repositories.find((candidate) => candidate.repository_url === status.github_repository);
-        if (!repository) return;
-        const fresh = await api.post<GithubRepository>(`/api/ui/plugins/github-repositories/${encodeURIComponent(repository.id)}/refresh`);
-        const releases = compatibleReleases(fresh ?? repository);
-        const installed = releases.findIndex((release) => sameVersion(release.tag_name, status.plugin_version));
-        const newest = releases[0];
-        if (!newest || installed === 0) return;
-        items.push({
-          key: `github:${status.code}`,
-          kind: "github",
-          name: nameOf(status.code),
-          from: status.plugin_version,
-          to: newest.tag_name,
-          changelog: newest.changelog,
-          unverified: publicEntries.find((entry) => entry.code === status.code)?.pom_team !== true,
-          install: () => api.post(`/api/ui/plugins/github-repositories/${encodeURIComponent(repository.id)}/install`, {
-            release_id: newest.release_id,
-          }),
-        });
-      } else if (!status.development_install || status.licensed_plugins.includes(status.code)) {
-        const answer = await api.post<PluginStatus[]>(`/api/ui/plugins/${encodeURIComponent(status.code)}/update/check`);
-        const update = (Array.isArray(answer) ? answer : []).find((entry) => entry.code === status.code)?.available_update;
-        if (!update) return;
-        items.push({
-          key: `licensed:${status.code}`,
-          kind: "licensed",
-          name: nameOf(status.code),
-          from: status.plugin_version,
-          to: update.version,
-          changelog: update.changelog,
-          install: () => api.post(`/api/ui/plugins/${encodeURIComponent(status.code)}/update/apply`, { release_id: update.release_id }),
-        });
-      }
-    });
-    const pomCheck = api.post<PomCoreUpdateStatus>("/api/ui/pom-update/check").then((answer) => {
-      if (answer?.check_error && !answer.core_update) failed.push(`POM: ${answer.check_error}`);
-      const update = answer?.core_update;
-      if (!update) return;
-      items.push({
-        key: "pom",
-        kind: "pom",
-        name: "POM",
-        from: answer.current_version ?? null,
-        to: update.release_id,
-        changelog: update.changelog,
-        blocked: update.installable
-          ? null
-          : t(update.blocked === "container" ? "about.pomBlockedContainer" : "about.pomBlockedInvitation"),
-        install: () => api.post("/api/ui/pom-update/apply", { release_id: update.release_id }),
-      });
-    });
-    const results = await Promise.allSettled([...pluginChecks, pomCheck]);
-    for (const result of results) {
-      if (result.status === "rejected") failed.push(result.reason instanceof Error ? result.reason.message : String(result.reason));
-    }
-    setUpdates({ items, error: failed.length > 0 ? `${t("plugins.updatesCheckFailed")} ${failed.join("; ")}` : null });
-    setUpdatesChecking(false);
-    await Promise.all([githubRepositories.refetch(), refreshPluginData()]);
   }
 
   async function activate(event: React.FormEvent<HTMLFormElement>) {
@@ -1230,6 +1201,22 @@ export function Plugins() {
     repository_url: repositoryUrl,
   }));
 
+  /** The install dialog's permissions: what the release asks for and whether an update asks for more. */
+  function installSandboxNote(target: { repository: GithubRepository; update: boolean }) {
+    const next = target.repository.manifest.sandbox ?? null;
+    const installed = cardFor(target.repository.manifest.plugin_code)?.status?.sandbox ?? null;
+    const widens = target.update && sandboxWidens(installed, next);
+    if (!next && !widens) return null;
+    return (
+      <div data-testid="install-sandbox-note" className={`rounded-lg border px-3 py-2.5 text-xs text-fg ${widens ? "border-amber/40 bg-amber/10" : "border-line bg-raised/40"}`}>
+        <p className="font-medium">{t(widens ? "plugins.sandboxWidensTitle" : "plugins.sandboxAsks")}</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted">
+          {(next ? sandboxPermissions(next, t) : [t("plugins.sandboxLeaves")]).map((line) => <li key={line}>{line}</li>)}
+        </ul>
+      </div>
+    );
+  }
+
   /** Registers a catalog plugin's repository and installs its newest release
    * for this node; only an unverified plugin asks first. */
   async function installLatest(code: string, repositoryUrl: string, trusted: boolean) {
@@ -1247,7 +1234,8 @@ export function Plugins() {
         setGithubFailureMessage(t("plugins.githubNoCompatibleReleases"));
         return;
       }
-      if (trusted) {
+      // A plugin that declares a sandbox shows what it asks for first.
+      if (trusted && !repository.manifest.sandbox) {
         await api.post(`/api/ui/plugins/github-repositories/${encodeURIComponent(repository.id)}/install`, {
           release_id: newest.release_id,
         });
@@ -1263,10 +1251,29 @@ export function Plugins() {
     }
   }
 
+  /** How many of the managed machines hold `code`, and how many can update. */
+  function clusterSummary(code: string, repositoryUrl: string | null, requiresLicense: boolean) {
+    const live = machines.filter((machine) => !machine.withheld);
+    let installed = 0;
+    let updates = 0;
+    for (const machine of live) {
+      const read = clusterReads.get(machine.nodeId ?? "self")?.data;
+      if (!read) continue;
+      const state = machinePlugin(code, repositoryUrl, requiresLicense, read.statuses, read.repositories);
+      if (state.version) installed += 1;
+      if (state.version && state.action) updates += 1;
+    }
+    return { installed, total: live.length, updates };
+  }
+
   function renderCard({ code, entry, status, repository, licenseStatus }: ReturnType<typeof cardFor>) {
+    const repositoryUrl = repository?.repository_url ?? entry?.github_url ?? null;
+    const requiresLicense = entry?.requires_license === true && !repository;
     return (
       <PluginCard
         key={code}
+        cluster={managedCount > 0 ? clusterSummary(code, repositoryUrl, requiresLicense) : null}
+        onManageCluster={managedCount > 0 && (repositoryUrl || requiresLicense) ? () => setClusterCode(code) : undefined}
         code={code}
         entry={entry}
         status={status}
@@ -1301,8 +1308,9 @@ export function Plugins() {
         onGithubInstall={(target, release, update) => {
           const trusted = entry?.pom_team === true;
           // A POM team plugin installs its latest release at once; anything
-          // else (and every update) is confirmed first.
-          if (trusted && !update) {
+          // else (and every update) is confirmed first, and so is a plugin
+          // that declares a sandbox, so the operator sees what it asks for.
+          if (trusted && !update && !target.manifest.sandbox) {
             void runGithubAction(target.id, () => api.post(`/api/ui/plugins/github-repositories/${encodeURIComponent(target.id)}/install`, {
               release_id: release.release_id,
             }));
@@ -1325,32 +1333,55 @@ export function Plugins() {
   }
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-ink">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <FullBleedHeader
         title={t("plugins.title")}
         subtitle={readOnly ? t("demo.readOnly") : t("plugins.subtitle")}
         actions={readOnly ? undefined : (
-          <Button
+          <div className="flex flex-wrap items-center gap-2">
+          {tab === "catalog" && <Button
             variant="outline"
-            loading={updatesChecking}
+            loading={updatesCheck.checking}
             icon={<RefreshCw className="h-3.5 w-3.5" />}
-            onClick={() => void checkAllUpdates()}
+            onClick={() => void updatesCheck.run()}
           >
             {t("plugins.updatesCheck")}
-          </Button>
+          </Button>}
+          </div>
         )}
       />
+      {clusterCode && (() => {
+        const card = cardFor(clusterCode);
+        const repositoryUrl = card?.repository?.repository_url ?? card?.entry?.github_url ?? null;
+        return (
+          <PluginClusterDialog
+            open
+            code={clusterCode}
+            name={card?.entry?.display_name ?? card?.repository?.manifest.display_name ?? clusterCode}
+            repositoryUrl={repositoryUrl}
+            requiresLicense={card?.entry?.requires_license === true && !card?.repository}
+            machines={machines}
+            onClose={() => setClusterCode(null)}
+          />
+        );
+      })()}
       {!readOnly && <Tabs
         label={t("plugins.tabsLabel")}
         value={tab}
         onChange={setTab}
         items={[
-          { value: "catalog", label: t("plugins.tabCatalog") },
-          { value: "develop", label: t("plugins.tabDevelop") },
+          { value: "catalog" as const, label: t("plugins.tabCatalog") },
+          { value: "develop" as const, label: t("plugins.tabDevelop") },
         ]}
       />}
 
       <div className="min-h-0 min-w-0 flex-1 overflow-auto px-5 py-5">
+        {tab === "catalog" && managedCount > 0 && (
+          <div data-testid="plugins-cluster-banner" className="mb-4 flex items-center gap-2 rounded-lg border border-iris/30 bg-iris/8 px-3 py-2 text-xs text-fg">
+            <Server className="h-4 w-4 shrink-0 text-iris" aria-hidden="true" />
+            <span>{t("plugins.cluster.banner", { count: managedCount })}</span>
+          </div>
+        )}
         {tab === "catalog" ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)]">
           <div className="order-2 min-w-0 space-y-4 lg:order-1">
@@ -1547,15 +1578,7 @@ export function Plugins() {
         )}
       </div>
 
-      {updates && (
-        <PluginUpdatesDialog
-          open
-          items={updates.items}
-          error={updates.error}
-          onClose={() => setUpdates(null)}
-          onInstalled={() => Promise.all([githubRepositories.refetch(), refreshPluginData()])}
-        />
-      )}
+      {updatesCheck.dialog}
       {preferencesCard && preferencesSchema && (
         <PreferencesDialog
           open
@@ -1576,6 +1599,7 @@ export function Plugins() {
         description={installTarget ? (
           <div className="space-y-3">
             <p>{t(installTarget.update ? "plugins.githubInstallConfirmDescription" : "plugins.githubInstallLatestDescription", { version: installTarget.release.tag_name })}</p>
+            {installSandboxNote(installTarget)}
             {!installTarget.trusted && (
               <div role="alert" className="flex gap-2 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2.5 text-xs text-fg">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber" aria-hidden="true" />

@@ -24,7 +24,9 @@ import {
   SlidersHorizontal,
   Terminal,
   type LucideIcon,
+  Palette,
 } from "lucide-react";
+import { PuzzleIcon } from "./icons/PuzzleIcon";
 import { canAccessRoute } from "../lib/access";
 import { pluginAssetUrl, pluginLabelKey, pluginMenuItems, resolvePluginRoute } from "../lib/pluginUi";
 import type { Profile } from "../lib/profile";
@@ -77,7 +79,8 @@ export const NAV: NavSection[] = [
   { labelKey: "nav.publicNetworks", icon: Globe2, to: "/public-networks" },
   { labelKey: "nav.dashboard", icon: Gauge, to: "/" },
   { labelKey: "nav.chat", icon: MessagesSquare, to: "/chat", chatPanelProfiles: ["visitor"] },
-  { labelKey: "nav.networkChat", icon: MessagesSquare, to: "/network-chat" },
+  // The network Chat is a tab of Networks (`routes/PublicNetworks.tsx`,
+  // `?tab=chat`); `/network-chat` redirects there.
   // Searching and downloading models is the Hugging Face plugin's own menu
   // entry (Search Models), not a child of this one.
   { labelKey: "nav.models", icon: Boxes, to: "/models" },
@@ -94,6 +97,8 @@ export const NAV: NavSection[] = [
   // not a setting. The menus of the installed plugins are inserted right
   // after it, before Documentation (`withPluginMenus`).
   { labelKey: "nav.plugins", icon: Puzzle, to: "/plugins" },
+  // The POM's "operating system": the apps of this machine on a desktop.
+  { labelKey: "nav.pieces", icon: PuzzleIcon, to: "/pieces" },
   // The repo's own documentation, not a screen that reads the cluster: the
   // folder AGENTS.md files and subsystem READMEs embedded at build time.
   {
@@ -124,6 +129,8 @@ export const NAV: NavSection[] = [
     children: [
       { labelKey: "nav.preferences", to: "/config/preferences", icon: SlidersHorizontal },
       { labelKey: "nav.storage", to: "/config/storage", icon: FolderTree },
+      // The Pieces wallpaper, kept in this browser (`routes/Appearance.tsx`).
+      { labelKey: "nav.appearance", to: "/config/appearance", icon: Palette },
       { labelKey: "nav.administrativePreferences", to: "/config/preferences/admin", icon: SlidersHorizontal },
       { labelKey: "nav.about", to: "/config/about", icon: Info },
     ],
@@ -168,18 +175,13 @@ function withPluginMenu(sections: NavSection[], profile: Profile): NavSection[] 
     if (section.children) copy.children = section.children.map((child) => ({ ...child }));
     return copy;
   });
-  // Without a plugin serving them, Request Logs and Statistics are the same
-  // advertising page of one purchase (the Business Pack plugin, `logs`, also
-  // brings Quota): one menu entry, so it does not look like three things to buy.
+  // Logs is the POM's for admins and workers (cluster console, engine and
+  // service logs, `lib/logsHub.ts`); the logs plugin only adds Request logs
+  // to it. Without a plugin serving Statistics, that entry is the advertising
+  // page of the plugin (the Business Pack: request logs, statistics, quota).
   if (!resolvePluginRoute("/logs") && !resolvePluginRoute("/statistics")) {
-    // The deployment logs are kept by the same plugin, so without it the whole
-    // Logs section is that one entry: the Business Pack plugin's page.
-    const logs = result.findIndex((section) => section.labelKey === "nav.logs");
-    if (logs >= 0) {
-      result[logs] = { labelKey: "nav.businessPack", icon: result[logs].icon, to: "/logs" };
-    }
     const statistics = result.findIndex((section) => section.to === "/statistics");
-    if (statistics >= 0) result.splice(statistics, 1);
+    if (statistics >= 0) result[statistics] = { labelKey: "nav.businessPack", icon: result[statistics].icon, to: "/statistics" };
   }
   const replace = (
     target: { labelKey: string; icon?: LucideIcon; iconImage?: string; pluginCode?: string },

@@ -169,6 +169,28 @@ describe("Notifications network offers", () => {
     expect(pluginNotices()).toEqual([]);
   });
 
+  it("a plugin notice with actions shows its buttons and posts the answer", async () => {
+    vi.mocked(api.post).mockResolvedValue({ ok: true });
+    addPluginNotice({
+      id: "c1",
+      code: "chat",
+      title: "Enviar a resposta?",
+      level: "info",
+      createdAt: new Date().toISOString(),
+      source: "local",
+      actions: [{ id: "send", label: "Enviar" }, { id: "discard", label: "Descartar" }],
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    renderNotifications([]);
+    fireEvent.click(screen.getByRole("button", { name: /atividade/i }));
+    expect(screen.getByRole("button", { name: "Descartar" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Enviar" })).toBeNull());
+    expect(api.post).toHaveBeenCalledWith("/api/ui/notifications/c1/answer", { action: "send" });
+    expect(pluginNotices()[0].answered).toBe("send");
+    expect(screen.getByText("Respondido: Enviar")).toBeTruthy();
+  });
+
   it("keeps a deploy that just finished, unread until the bell opens, and lets it be removed", () => {
     queryMocks.jobs.data = {
       jobs: [{

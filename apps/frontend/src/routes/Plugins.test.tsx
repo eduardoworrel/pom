@@ -68,6 +68,7 @@ function activationCandidate(plugin_code: string) {
 }
 
 const mocks = vi.hoisted(() => ({
+  installedUi: undefined as unknown[] | undefined,
   post: vi.fn(),
   del: vi.fn(),
   navigateToPluginPurchase: vi.fn(),
@@ -125,9 +126,13 @@ const mocks = vi.hoisted(() => ({
     data: { system: { os: "linux", arch: "x86_64" } },
   },
   catalogQueries: [] as unknown[],
+  cluster: { data: undefined as { peers: unknown[] } | undefined },
 }));
 
-vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => mocks.queryClient }));
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => mocks.queryClient,
+  useQueries: ({ queries }: { queries: unknown[] }) => queries.map(() => ({ data: undefined, isLoading: true })),
+}));
 vi.mock("../lib/api", () => ({
   api: { post: mocks.post, del: mocks.del },
   ApiError: class extends Error {
@@ -136,6 +141,8 @@ vi.mock("../lib/api", () => ({
 }));
 vi.mock("../lib/queries", () => ({
   keys: { pluginUi: ["plugin-ui"] },
+  // No app installed here unless a test says so: the screen opens on the catalog.
+  usePluginUi: () => ({ data: { plugins: mocks.installedUi ?? [] }, isLoading: false, refetch: vi.fn() }),
   usePlugins: () => mocks.plugins,
   useGithubRepositories: () => mocks.githubRepositories,
   useDevelopmentPluginSources: () => mocks.developmentSources,
@@ -145,8 +152,21 @@ vi.mock("../lib/queries", () => ({
   },
   usePublicPlugin: () => ({ data: null, isLoading: false }),
   useNode: () => mocks.node,
+  useCluster: () => mocks.cluster,
 }));
 vi.mock("../lib/pluginPurchase", () => ({ navigateToPluginPurchase: mocks.navigateToPluginPurchase, navigateToPluginContact: mocks.navigateToPluginContact }));
+
+/** A GitHub plugin registered on this node, the card the cluster tests open. */
+function githubRepositoryFixture() {
+  return {
+    id: "repo-g",
+    repository_url: "https://github.com/acme/pom-plugin-github-example",
+    manifest: { schema: 1, plugin_code: "github_example", display_name: "GitHub Example", description: null, plugin_abi: 1, feature_set: [], artifacts: {}, preferences: null },
+    releases: [{ release_id: "1", tag_name: "v1.0.0", name: null, changelog: null, published_at: "2026-01-01T00:00:00Z", prerelease: false, asset_name: "g.so", asset_size: 1, available_for_node: true }],
+    checked_at: "2026-09-24T00:00:00Z",
+    check_error: null,
+  };
+}
 
 function renderPage(initialLocale: "en" | "pt-BR" = "pt-BR") {
   return render(
@@ -184,10 +204,49 @@ describe("Plugins", () => {
     mocks.catalog.refetch.mockReset();
     mocks.catalogQueries.length = 0;
     mocks.node.data = { system: { os: "linux", arch: "x86_64" } };
+    mocks.cluster.data = undefined;
     mocks.navigateToPluginPurchase.mockReset();
     mocks.navigateToPluginContact.mockReset();
     mocks.queryClient.invalidateQueries.mockReset();
     localStorage.clear();
+  });
+
+  it("gives each plugin a Cluster button and a banner on an admin with delegated workers", () => {
+    mocks.node.data = { profile: "admin", hostname: "admin-01", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    mocks.cluster.data = { peers: [{ node_id: "w", short_id: "w", is_self: false, node: { profile: "worker", hostname: "gpu-box", admin_delegated: true } }] };
+    mocks.githubRepositories.data = [githubRepositoryFixture()];
+    renderPage("en");
+    expect(screen.getByTestId("plugins-cluster-banner").textContent).toContain("1 delegated worker");
+    expect(screen.getByTestId("plugin-cluster-github_example")).toBeTruthy();
+  });
+
+  it("shows no Cluster button without a delegated worker or to a worker", () => {
+    mocks.githubRepositories.data = [githubRepositoryFixture()];
+    mocks.node.data = { profile: "admin", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    mocks.cluster.data = { peers: [{ node_id: "w", short_id: "w", is_self: false, node: { profile: "worker", admin_delegated: false } }] };
+    renderPage("en");
+    expect(screen.queryByTestId("plugin-cluster-github_example")).toBeNull();
+    expect(screen.queryByTestId("plugins-cluster-banner")).toBeNull();
+    cleanup();
+    mocks.node.data = { profile: "worker", system: { os: "linux", arch: "x86_64" } } as typeof mocks.node.data;
+    mocks.cluster.data = { peers: [{ node_id: "w2", short_id: "w2", is_self: false, node: { profile: "worker", admin_delegated: true } }] };
+    renderPage("en");
+    expect(screen.queryByTestId("plugin-cluster-github_example")).toBeNull();
+  });
+
+  it("has no Services tab any more: the apps moved to Pieces", () => {
+    mocks.installedUi = [{
+      code: "goose",
+      version: "0.1.0",
+      manifest: { schema: "pom-plugin-ui/v1", plugin_code: "goose", menu: [], routes: [], screens: {}, assets: [] },
+      on_demand: true,
+      running: false,
+    }];
+    renderPage("en");
+    expect(screen.queryByRole("tab", { name: "Services" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Plugins" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: /check for updates/i })).toBeTruthy();
+    mocks.installedUi = undefined;
   });
 
   it("sends the license key once, clears the field and never writes it to storage", async () => {
@@ -288,7 +347,8 @@ describe("Plugins", () => {
     expect(screen.getByText("R$ 14,99/mês")).toBeTruthy();
     expect(screen.getByAltText("Alpha & Beta")).toBeTruthy();
     const screenshotGroup = screen.getByRole("group", { name: "Capturas de tela" });
-    expect(within(screenshotGroup).getAllByRole("img", { name: /captura de tela/i })).toHaveLength(4);
+    expect(within(screenshotGroup).getAllByRole("img", { name: /captura de tela/i })).toHaveLength(1);
+    expect(within(screenshotGroup).getByText(/^\+\d+$/)).toBeTruthy();
     expect(screen.getByText("Sigma")).toBeTruthy();
     expect(screen.getByText("Licença ativa")).toBeTruthy();
     expect(screen.getByText("1.1.0")).toBeTruthy();
@@ -683,8 +743,7 @@ describe("Plugins", () => {
     // The compact card does not repeat the last update lookup nor the features.
     expect(within(card as HTMLElement).queryByText(updateDate)).toBeNull();
     expect(within(card as HTMLElement).queryByText("Funcionalidades")).toBeNull();
-    expect(within(card as HTMLElement).getByText("Última instalação")).toBeTruthy();
-    expect(within(card as HTMLElement).getByText(installDate)).toBeTruthy();
+    expect(within(card as HTMLElement).queryByText("Última instalação")).toBeNull();
     expect(within(card as HTMLElement).getByText("Licença válida até")).toBeTruthy();
     expect(within(card as HTMLElement).getByText(expirationDate)).toBeTruthy();
     expect(within(card as HTMLElement).queryByText(leaseDate)).toBeNull();
@@ -812,6 +871,55 @@ describe("Plugins", () => {
       { repository_url: "https://github.com/acme/new-plugin" },
     ));
     expect(mocks.post).not.toHaveBeenCalledWith(expect.stringContaining("license"), expect.anything());
+  });
+
+  it("shows what an update's sandbox asks for and warns when it asks for more", () => {
+    const repositoryUrl = "https://github.com/acme/new-plugin";
+    const repository = (sandbox: unknown) => ({
+      id: "repo-id",
+      repository_url: repositoryUrl,
+      manifest: {
+        schema: 1, plugin_code: "acme_plugin", display_name: "Acme Plugin", description: null, plugin_abi: 1,
+        feature_set: [], artifacts: { "linux-x86_64": "acme_plugin.so" }, preferences: null, sandbox,
+      },
+      releases: [
+        { release_id: "101", tag_name: "v0.9.0", name: null, changelog: null, published_at: "2025-01-01T00:00:00Z", prerelease: false, asset_name: "a.so", asset_size: 1, available_for_node: true },
+        { release_id: "103", tag_name: "v2.0.0", name: null, changelog: null, published_at: "2026-09-24T00:00:00Z", prerelease: false, asset_name: "a.so", asset_size: 1, available_for_node: true },
+      ],
+      checked_at: "2026-09-24T00:00:00Z",
+      check_error: null,
+    });
+    const narrow = { network: "loopback", listen: "loopback", gpu: false };
+    const installed = (sandbox: unknown) => [pluginStatus("acme_plugin", {
+      active: true, state: "active", public_install: true, github_repository: repositoryUrl, plugin_version: "0.9.0", sandbox,
+    })];
+    const openUpdate = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+      return within(screen.getByRole("dialog", { name: "Atualizar Acme Plugin?" })).getByTestId("install-sandbox-note");
+    };
+
+    mocks.githubRepositories.data = [repository({ ...narrow, gpu: true })];
+    mocks.plugins.data = installed(narrow);
+    renderPage();
+    let note = openUpdate();
+    expect(note.textContent).toContain("Esta atualização pede mais que a versão instalada:");
+    expect(note.textContent).toContain("Usa a GPU");
+    cleanup();
+
+    mocks.githubRepositories.data = [repository(narrow)];
+    mocks.plugins.data = installed(narrow);
+    renderPage();
+    note = openUpdate();
+    expect(note.textContent).toContain("Este plugin pede:");
+    expect(note.textContent).toContain("Rede: só esta máquina");
+    cleanup();
+
+    mocks.githubRepositories.data = [repository(null)];
+    mocks.plugins.data = installed(narrow);
+    renderPage();
+    note = openUpdate();
+    expect(note.textContent).toContain("Esta atualização pede mais");
+    expect(note.textContent).toContain("Sem sandbox");
   });
 
   it("offers only the newer compatible releases of an installed plugin as updates", async () => {
@@ -1065,6 +1173,35 @@ describe("Plugins", () => {
     expect(screen.getByText("Digite sua chave de licença")).toBeTruthy();
   });
 
+  it("marks an installed plugin as not sandboxed, sandbox declared, or sandboxed", () => {
+    mocks.node.data = { profile: "admin", pom_dev_mode: false, system: { os: "linux", arch: "x86_64" } };
+    mocks.catalog.data = { plugins: [publicPlugin("legacy"), publicPlugin("declared"), publicPlugin("enforced"), publicPlugin("absent")] };
+    const sandbox = { network: "internet", listen: "loopback", gpu: true, read_paths: ["/opt/cuda"] };
+    mocks.plugins.data = [
+      pluginStatus("legacy", { active: true, plugin_version: "1.0.0" }),
+      pluginStatus("declared", { active: true, plugin_version: "1.0.0", sandbox }),
+      pluginStatus("enforced", { active: true, plugin_version: "1.0.0", sandbox, sandbox_enforced: true, sandbox_level: "baseline" }),
+      pluginStatus("absent"),
+    ];
+    renderPage();
+
+    const legacy = screen.getByTestId("plugin-sandbox-legacy");
+    expect(legacy.textContent).toBe("Sem sandbox");
+    expect(legacy.getAttribute("title")).toContain("não declara sandbox");
+    const declared = screen.getByTestId("plugin-sandbox-declared");
+    expect(declared.textContent).toBe("Sandbox declarado");
+    expect(declared.getAttribute("title")).toContain("ainda não aplica");
+    expect(declared.getAttribute("title")).toContain("Rede: internet");
+    expect(declared.getAttribute("title")).toContain("Usa a GPU");
+    expect(declared.getAttribute("title")).toContain("Também lê: /opt/cuda");
+    const enforced = screen.getByTestId("plugin-sandbox-enforced");
+    expect(enforced.textContent).toBe("Sandbox");
+    expect(enforced.getAttribute("title")).toContain("Roda no próprio sandbox");
+    expect(enforced.getAttribute("title")).toContain("ainda vê a lista dos outros processos");
+    expect(enforced.getAttribute("title")).toContain("O acesso à rede ainda não é isolado.");
+    expect(screen.queryByTestId("plugin-sandbox-absent")).toBeNull();
+  });
+
   it("shows a safe build failure stage and exit code without compiler output", async () => {
     mocks.node.data = { profile: "admin", pom_dev_mode: true, system: { os: "linux", arch: "x86_64" } };
     mocks.developmentSources.data = {
@@ -1162,10 +1299,10 @@ describe("Plugins", () => {
     expect(screen.getByTestId("plugins-pagination-bottom")).toBeTruthy();
     expect(screen.getAllByText(`Página 1 de ${pages}`)).toHaveLength(2);
     fireEvent.click(screen.getAllByRole("button", { name: "Próxima" })[0]);
-    expect(mocks.catalogQueries.at(-1)).toEqual({ q: undefined, page: 2, perPage: PAGE_SIZE, exclude: ["base"] });
+    expect(mocks.catalogQueries.filter(Boolean).at(-1)).toEqual({ q: undefined, page: 2, perPage: PAGE_SIZE, exclude: ["base"] });
 
     fireEvent.change(screen.getByLabelText("Buscar plugins"), { target: { value: "  qdrant " } });
-    await waitFor(() => expect(mocks.catalogQueries.at(-1)).toEqual({ q: "qdrant", page: 1, perPage: PAGE_SIZE, exclude: ["base"] }));
+    await waitFor(() => expect(mocks.catalogQueries.filter(Boolean).at(-1)).toEqual({ q: "qdrant", page: 1, perPage: PAGE_SIZE, exclude: ["base"] }));
   });
 
   it("puts the example plugin and the publishing link in the Develop your plugin tab", async () => {

@@ -86,6 +86,8 @@ mod db;
 mod decisions;
 #[path = "backend/delegation.rs"]
 mod delegation;
+#[path = "backend/remote_management.rs"]
+mod remote_management;
 #[path = "backend/deploy/mod.rs"]
 mod deploy;
 #[path = "models/deployment.rs"]
@@ -149,6 +151,7 @@ mod local_discovery;
 mod local_discovery_tests;
 #[cfg(target_os = "macos")]
 mod macos_status;
+mod mcp;
 mod membership;
 #[path = "backend/messages.rs"]
 mod messages;
@@ -204,6 +207,7 @@ mod plugin_services;
 mod plugin_session;
 #[path = "inference/plugin_stage_link.rs"]
 mod plugin_stage_link;
+mod plugin_tools;
 mod plugin_ui;
 #[path = "plugins.rs"]
 mod plugins;
@@ -221,6 +225,7 @@ mod prefix_cache_lab;
 #[cfg(test)]
 #[path = "inference/prefix_reuse_lab.rs"]
 mod prefix_reuse_lab;
+mod process_memory;
 mod process_tree;
 #[path = "profile.rs"]
 pub(crate) mod profile;
@@ -249,6 +254,8 @@ pub mod route;
 pub mod route_plan;
 #[path = "inference/runtime.rs"]
 mod runtime;
+#[path = "inference/engine_log.rs"]
+mod engine_log;
 #[path = "inference/scheduler.rs"]
 mod scheduler;
 #[path = "backend/serve.rs"]
@@ -579,6 +586,7 @@ fn run_main() -> Result<()> {
     // node's own log otherwise.
     crash::install();
     respawn::remember_argv(std::env::args().collect());
+    engine_log::install();
     let (log_capture, log_receiver) =
         cluster_logs::LogCapture::new(cluster_logs::LOG_CAPTURE_QUEUE_CAPACITY);
 
@@ -1205,6 +1213,7 @@ fn blank_config(gateway_port: u16, p2p_port: u16) -> config::Config {
     use crate::config::Config;
     Config {
         validator: false,
+        admin_delegated: false,
         // A new machine starts with iroh on: the hub line hides workers, but a
         // fresh network still reaches NAT-hidden visitors through relays
         // (spec 2026-11-15).
@@ -1830,8 +1839,23 @@ fn spawn_gateway_companions(gw_state: &GatewayState, database: &Arc<db::PomDb>, 
     crate::windows_firewall::spawn_startup_check(database.clone(), bind_port);
     crate::webui::spawn_network_settings_ratchet(gw_state.clone());
     crate::metering::spawn_refresher(gw_state.clone());
+    #[cfg(unix)]
+    if let Some(socket) =
+        crate::plugin_host_api::socket_path_for(&crate::config::project_root())
+    {
+        if let Err(error) =
+            crate::plugin_host_api::spawn_unix_server(gw_state.clone(), socket.clone())
+        {
+            warn!(
+                %error,
+                socket = %socket.display(),
+                "host_api Unix socket unavailable; plugins use loopback TCP"
+            );
+        }
+    }
     crate::plugins::spawn_host_context(gw_state.clone());
     crate::plugins::spawn_serving_watcher(gw_state.clone());
+    crate::plugins::spawn_installed_watcher(gw_state.clone());
     crate::plugins::spawn_bundled_plugins(gw_state.clone());
     crate::gateway::spawn_public_directory_republisher(gw_state.clone());
     crate::webui::spawn_public_stats_publisher(gw_state.clone());
@@ -2131,6 +2155,7 @@ async fn start_node(
         runtime: node_runtime.clone(),
         audit,
         plugins: plugins.clone(),
+        mcp: Default::default(),
         pom_core_update: pom_core_update.clone(),
         database: database.clone(),
         gateway_port,
@@ -2203,7 +2228,7 @@ async fn start_node(
                 info!("↩️  idle slice restored after restart: {label} {a}-{b}");
             }
             lastslice::LastSlice::Pending { cfg, attempts } => {
-                if attempts >= lastslice::MAX_AUTOMATIC_ATTEMPTS {
+                if attempts >= lastslice::MAX_PROCESS_RESUMES {
                     node_runtime.note_unloadable_slice(&cfg, attempts).await;
                 } else {
                     match lastslice::resume_attempt(&cfg) {

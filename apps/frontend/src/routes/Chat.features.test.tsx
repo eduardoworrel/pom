@@ -30,6 +30,12 @@ const imageResizeScenario = vi.hoisted(() => ({
   reject: false,
 }));
 
+// No node behind the tests: the Chat's MCP session fails at once instead of dialing.
+vi.mock("../lib/mcpClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/mcpClient")>()),
+  McpClient: { connect: () => Promise.reject(new Error("no /mcp in tests")) },
+}));
+
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return {
@@ -55,6 +61,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 });
 
 vi.mock("../lib/queries", () => ({
+  useChatAgents: () => ({ data: { agents: [] }, isLoading: false }),
   useConnection: () => ({ data: { phase: "connected", since: 0, last_error: null } }),
   useNode: () => ({
     data: {

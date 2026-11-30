@@ -217,13 +217,22 @@ Per-file list:
   Below the information panel, `../components/MeteringPanel` switches GPU
   work metering at run time (principal only, read-only for others, hidden on a
   visitor).
+- `MyMachine.tsx` admin delegation: on a worker, a panel shows whether the
+  machine delegated its management to the admins (`node.admin_delegated`) and
+  gives or withdraws it (`POST /api/ui/network/admin-delegation`).
+- `Plugins.tsx` cluster management: every action of a card stays on this
+  machine. On an admin with delegated workers in sight (`lib/pluginCluster.ts`
+  `clusterMachines`), a banner says how many it manages, and each card with a
+  GitHub source or a required license gets a **Cluster** button and an "On N
+  of M machines · K updates" line (`clusterSummary` over `useMachinesPlugins`)
+  that open `components/PluginClusterDialog.tsx` for that plugin.
 - `Plugins.tsx` - `/plugins` combines the public catalog, read by the node
   (`/api/ui/plugin-catalog`), with local state from
   `GET /api/ui/plugins`, using `code` as the identity. The public client lives
   in `lib/pluginCatalog.ts` and accepts plugins
   with a compatible commercial release. Missing image data uses placeholders;
-  up to four screenshots open in an Escape-dismissible lightbox that restores
-  focus. Descriptions use Brazilian Portuguese when available and otherwise
+  the card shows the first screenshot (with a "+N" count); a click opens
+  every one in an Escape-dismissible lightbox that restores focus. Descriptions use Brazilian Portuguese when available and otherwise
   fall back to English. License validity, granted plugins, activation
   candidates and usage by `plugin_code` come from the node's authenticated
   state, never the public catalog. The full-bleed screen follows the header and
@@ -258,7 +267,7 @@ Per-file list:
   that ignores it is still filtered here) and lives in the Develop tab; a visitor,
   with no Develop tab, gets it in the list. Its right column is license activation and the "Add from GitHub"
   card (public repository URL), plus a development notice only when the source
-  mount is missing, empty or unreadable. The header's "Check for updates" asks
+  mount is missing, empty or unreadable. The header's "Check for updates" (`components/UpdatesCheck.tsx`, also in the top bar's POM menu; release helpers in `lib/pluginReleases.ts`) asks
   every installed plugin (a GitHub install refreshes its repository, a licensed
   one calls `update/check`) and POM (`/api/ui/pom-update/check`) at once and
   opens `components/PluginUpdatesDialog.tsx` with what is newer: Install per
@@ -267,8 +276,9 @@ Per-file list:
   install button) and links to `https://pieceofmind.cloud/plugins/publicar/`,
   saying that a submission is reviewed before it is listed. Cards no longer
   show the plugin code; one Version field shows the installed version or else
-  the newest one this node can install, and the supported systems are icons
-  (`components/PlatformIcon.tsx`). A catalog card with a `github_url` shows Install: it
+  the newest one this node can install, the supported systems are icons beside the title
+  (`components/PlatformIcon.tsx`), the repository is a GitHub icon link in the
+  card's actions, and the install date is not shown. A catalog card with a `github_url` shows Install: it
   registers the repository and installs its newest release compatible with
   this node, at once for a `pom_team: true` plugin and after a confirmation
   with an unverified-code warning for anything else (the install is at the
@@ -421,7 +431,9 @@ while the node does not answer.
   deliberately invisible in a common browser and it only publishes `open` on the
   WebKit bridge `pomOpenWindow`, which opens the larger window without creating a parallel flow of
   authentication.
-- `NetworkChat.tsx` - its own page `/network-chat`, with the same visual pattern
+- `NetworkChat.tsx` - drawn as the "Network Chat" tab of `PublicNetworks.tsx`
+  (`?tab=chat`, a red unread count on the tab; `/network-chat` redirects
+  there, keeping `?lobby=`), with the same visual pattern
   as the AI Chat. It reads the
   authenticated snapshot and sends text, file and typing actions through the
   node's endpoint-backed gateway. It resolves `node_id` to the node hostname/name
@@ -432,7 +444,9 @@ while the node does not answer.
   messages while it is near the bottom, and the page uses the full-bleed
   `PageHeader` pattern instead of a rounded outer panel. On the
   phone, the participants stay hidden until the `Ver online` ("See online") button is pressed;
-  the Sidebar entry receives the counter of unread messages and opening
+  the Sidebar's Networks entry and the dock's Networks icon receive the counter
+  of unread messages (`useChatUnread`, members' room plus lobby; the read
+  markers follow other pages of the panel through `storage` events) and opening
   the route marks the current snapshot as read. When the snapshot says
   `lobbyEnabled`, a tab pair switches between the `network` and `lobby` rooms
   (`useNetworkChat(room)`); only an admin gets the lobby (the snapshot's
@@ -445,6 +459,34 @@ while the node does not answer.
   carries Approve / Decline for its pending request (`useAdmissions`,
   `admissionsApi.decide`). `?lobby=<node_id>` (the bell's link) opens the lobby
   on that thread and is then dropped from the address.
+### Plugin tools (MCP)
+
+`Chat.tsx` is an MCP client of its own node (`/mcp`, `crates/node/src/mcp.rs`)
+through `lib/chatMcp.ts` `useChatMcp` over `lib/mcpClient.ts`, authenticated by
+the panel session (same-origin cookie, no Authorization header). `@` in the
+composer opens `components/PluginMention.tsx` with the plugins `pom.plugins`
+lists; a pick goes to `ChatSession.openPlugins` (chips above the box) and the
+hook keeps the server's open set equal to it. On send, when the node has a
+plugin with tools, the request carries the listed tools (the `pom.*` built-ins
+plus the open plugins' ones) next to the image tools, renamed for OpenAI
+(`harness.send_message` -> `harness__send_message`, mapped back by
+`openAiTools`). A plugin call runs through MCP (a `destructiveHint` tool asks
+first in a `Confirm`), the results go back as `tool` messages and the model
+writes again on the same reply (`chatStore` tool rounds, at most 8); the reply
+keeps them in `toolRuns`, drawn folded under the answer. In a mixed round each
+call goes to its own runner (image or MCP); two tools that map to the same
+OpenAI name keep the first and warn in the console. Earlier turns' tool calls
+and results are not replayed: only the reply text is sent in later turns. A
+plugin's result is untrusted text fed straight to the model; what bounds it is
+the 8-round cap and the confirmation before a destructive tool. When the model
+opens or closes a plugin itself (`pom.open_plugin`/`pom.close_plugin`), the
+round's `sessionPatch` updates `openPlugins` (chips, event cards and a reload
+agree with the server) and `useChatMcp`'s `markOpened`/`markClosed` keep the
+synced set in step. Events (`notifications/message`) of an open plugin become
+`event` rows with `pluginEvent`, drawn by `components/PluginEventCard.tsx`;
+they are appended after a running stream ends. Tests: `Chat.mcp.test.tsx`; the
+other Chat test files mock `McpClient.connect` to fail at once.
+
 ## Information screens
 - `Documentation.tsx` - Two audiences, one screen, switched by a tab pair at
   the top of the navigation column (`?tab=guides|reference`).
@@ -460,6 +502,8 @@ while the node does not answer.
   `import.meta.glob` + the manifest - no node route, so it renders on any
   machine serving `dist/`, even one that never had the repo.
   Three decisions that are not cosmetic:
+  - **In a dock window its side list is translucent** (`isWindowFrame`), like
+    the Settings window's, and the reader stays opaque.
   - **The screen is full-bleed** (`App.tsx` lists `/documentation` alongside `/`
     in `isFullBleed`) and owns its scrolling: the nav column and the reader
     scroll independently, each a flex child with `min-h-0`. Without that
@@ -496,6 +540,29 @@ while the node does not answer.
   links, search + clear, empty state, and the mobile nav/reader/`Voltar`
   contract. Loading the embedded set requires
   `src/docs/` to exist, which `npm test`'s `pretest` hook guarantees.
+- `Pieces.tsx` - Pieces (`/pieces`, main menu right below Plugins; the old
+  `/config/services` addresses redirect): the POM's "operating system",
+  apart from the Dashboard. A dark sky with the POM pieces locking together
+  (`components/PuzzleBackdrop.tsx`), the closed apps as free icons the
+  operator drags anywhere (positions in `localStorage`,
+  `storageKey("services.desktop")`; pointer capture starts only once a drag
+  moves, so a plain click reaches the button), selected like any desktop's (a
+  click selects, Ctrl/Cmd toggles, Shift adds, a box drawn on the empty desk
+  selects what it touches, Esc or a press on the desk clears, dragging a
+  selected icon moves the whole selection), and the running apps with no
+  screen (inference engines) are in the top bar's Notification Center
+  (`components/pieces/NotificationCenter.tsx`). A
+  double click (or Enter) on a closed app launches it; a hover gear opens its settings; a right
+  click the system menu. The open apps are on the global dock. State and
+  windows come from `components/pieces/PiecesProvider.tsx`. Test:
+  `Pieces.test.tsx`.
+- `Appearance.tsx` - Settings > Appearance (`/config/appearance`, every
+  profile): the Pieces wallpaper - the puzzle animation, an Unsplash photo by
+  category (the operator's own Access Key, searched from the browser, credited
+  and its use reported as Unsplash asks) or the operator's own images - all
+  kept on the node through `/api/ui/appearance` (`lib/wallpaper.ts`), so every
+  browser sees the same desktop; and which POM screens the dock shows
+  (`lib/dockPrefs.ts`, this browser). Test: `Appearance.test.tsx`.
 - `About.tsx` - an information screen at `/config/about`, the last leaf of
   Settings. It shows the repository's MIT `LICENSE` and the Open Source
   Initiative page, the risk/LGPD notice and links to the site (`pieceofmind.cloud`), contact
@@ -587,6 +654,9 @@ while the node does not answer.
   in-flight request count. A missing `/api/ui/node` response is rendered as
   unavailable, never as an empty model, incomplete pipeline or zero.
 ## Deploy
+- `DeployModel.tsx` and `Deployments.tsx` sit under one tab row
+  (`components/DeployTabs.tsx`, wrapped in `App.tsx`): Deploy (`/deploy`) and
+  History (`/deployments`); the History button left the Deploy Studio's bar.
 - `DeployModel.tsx` - "Deploy on the network". Full-bleed Deploy Studio: a
   top bar with the mode (**Pipeline** or **Image model** - slice sets, Whole
   model and Tensor are not modes any more, `kind` is always `whole`), the
@@ -646,7 +716,12 @@ while the node does not answer.
   card shows that projection, amber over capacity), a **Head** badge on a
   machine serving layer 0, and the per-machine GPU
   layers / KV-on-GPU (llama.cpp only). Its remove button is "Take X off the
-  map", distinct from the card's X. A machine without the model says so.
+  map", distinct from the card's X. The card's title bar also holds
+  `MachineInstanceAction`: "+ Instance" on a host, behind a `Confirm` that
+  explains a second POM node on the same machine (two models on one card, or
+  one per card, if the hardware holds them) and posts `/api/ui/instances`;
+  "Remove instance" on an instance, at once. Test:
+  `DeployModel.instance.test.tsx`. A machine without the model says so.
   There is no inference engine selector: llama.cpp runs every model; a real MoE
   model (`DeployPlan.is_moe`) only blocks Tensor Parallelism. While the survey
   names no head, the projector list comes from the catalog.
@@ -704,13 +779,16 @@ while the node does not answer.
   panel shows `job.outputs` (`"<host>: <motivo>"`) below the message.
   Test: `Deployments.test.tsx` (expansion, the active badge, `{version}` in the API).
 ## Logs, keys and the audit
-- `DeploymentLogs.tsx` - the full-bleed console of the cluster's process log on
-  `/deployments/logs`. It queries the admin's local replica, refreshes every
-  second, keeps the arrival order the API returns and can filter by
-  `deploy_id`; while the node reports `cluster_logs_enabled: false` it shows a "Collection off" badge and a notice (with a link to Administrative preferences for the principal) instead of "Live", since no new line arrives; it keeps only the black terminal, follows the end while the
-  reader is at the end, pauses the follow when scrolling up, offers a visible state button to
-  reactivate it and copies the last 500 lines. It is not the
-  request audit, which belongs to the `enterprise` plugin.
+- `LogsConsole.tsx` - the Logs screen's Cluster console tab (`/logs/console`,
+  admin), filterable by `deploy_id`: the logs plugin's history
+  (`useClusterLogs`) when it is active, the core's live tail
+  (`useClusterConsole`) otherwise, on `ClusterConsole`; collection off,
+  dropped lines and errors show above the terminal. It replaced
+  `DeploymentLogs` (`/deployments/logs` redirects here). Test:
+  `LogsConsole.test.tsx`. `LogSource.tsx` - one log source tab (`/logs/source/:code`):
+  llama.cpp or a plugin service, read through `useLogSource`
+  (`/api/ui/logs/read`); an admin picks the machine (`?node=`), this machine
+  first. Test: `LogSource.test.tsx`.
 - `Keys.tsx` - Two screens in one file. `TokenKeys` delegates the full-bleed table
   `ApiKeysTable`: per-node API tokens for
   harnesses - `GET/POST /admin/api-keys`, `DELETE /admin/api-keys/:id`. The
@@ -727,10 +805,11 @@ while the node does not answer.
   appears when `authority_level` is present. A token belongs to the node that
   minted it: it works there only, never leaves it, and survives a change of
   network, so the screen has no node picker.
-- Request Logs and Statistics **do not exist here**: they are screens of the
-  `enterprise` plugin, delivered by `pom-plugin-logs` through the plugin UI
-  mechanism (`docs/subsystems/plugins-ui.md`). `App.tsx` shows the fallback
-  `../components/EnterpriseFeatureShowcase.tsx` when the plugin is not active.
+- Request Logs and Statistics **do not exist here**: they are screens of
+  `pom-plugin-logs`, delivered through the plugin UI mechanism
+  (`docs/subsystems/plugins-ui.md`). Without the plugin `/logs` goes to the
+  POM's Logs tabs and `/statistics` shows
+  `../components/EnterpriseFeatureShowcase.tsx`.
 ## Settings leaves
 - `ModelPaths.tsx` - edits `model_dirs` and the workspace via
   `POST /api/ui/paths`. The Storage screen (`Armazenamento`) has no slice

@@ -437,6 +437,11 @@ pub struct ApiKey {
     /// keys. Requests with the key carry it as `Caller::user_id`.
     #[serde(default)]
     pub user_id: String,
+    /// Whether the key also opens this machine's plugin tools at `/mcp`
+    /// (`auth::PluginToolsAuth`). Off by default: a key handed out to use the
+    /// models runs no plugin tool with this machine's data.
+    #[serde(default)]
+    pub plugin_tools: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -451,6 +456,14 @@ pub struct Config {
     /// no model (validators spec, 1). Set by the admission grant.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub validator: bool,
+    /// A worker that delegates its management to the network's admins: an
+    /// admin may download models and install, activate, configure and remove
+    /// plugins on it from the admin's own dashboard. The worker's operator
+    /// picks it when asking to join and may change it on My Machine at any
+    /// time; the worker enforces it (`webui::node_to_node_scope`). Absent in
+    /// a file saved before it existed: not delegated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin_delegated: bool,
     /// This file is a local preference shell waiting for first access. It is
     /// set when leaving a network so setup can preserve machine preferences
     /// without booting the old network.
@@ -1657,6 +1670,7 @@ mod tests {
         let cfg = Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -1770,6 +1784,7 @@ mod tests {
         let cfg = Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -2034,6 +2049,7 @@ mod tests {
         let mut cfg = Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             profile: crate::profile::NodeProfile::Worker,
@@ -2244,6 +2260,7 @@ mod tests {
         let cfg = Config {
             no_iroh: false,
             validator: false,
+            admin_delegated: false,
             retired_tls_required: (),
             saved_at: None,
             gpus: None,
@@ -2281,6 +2298,7 @@ mod tests {
                     active: false,
                     created_at: "2026-01-01T00:00:00Z".into(),
                     user_id: String::new(),
+                    plugin_tools: false,
                 },
                 ApiKey {
                     id: "active-id".into(),
@@ -2292,6 +2310,7 @@ mod tests {
                     active: true,
                     created_at: "2026-02-01T00:00:00Z".into(),
                     user_id: String::new(),
+                    plugin_tools: false,
                 },
             ],
             blocked_nodes: vec![],

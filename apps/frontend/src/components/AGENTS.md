@@ -8,9 +8,13 @@ visualizations (`PipelineRail`, `ModelNetworkCanvas`, `DeployNetworkCanvas`), an
 for destructive or remote actions (`Confirm`/`Modal`, `ErrorBoundary`,
 `AddNodeDialog`, `ReleaseSlice`, `RemoveNode`, `LeaveNode`,
 `UndeployPipeline`), and `PeerDetailCard`, the one card for a machine shown in
-the Dashboard details tab and in the window the Flow canvas opens. Test files
+the Dashboard details tab and in the window the Flow canvas opens. `EngineFailure`
+shows `status.failure` when a load failed as one rose line (top of this card,
+foot of the Flow card; an alert icon on a compact card) with Details opening
+`EngineFailureDialog`: engine, attempts, message, the engine's last log lines
+and a copy button (no plugin; the admin sees every machine's). Test files
 present: `AddNodeDialog.test.tsx`, `Confirm.test.tsx`, `DeploymentInspector.idle.test.tsx`,
-`GpuTemperature.test.tsx`, `LeaveNode.test.tsx`, `UndeployPipeline.test.tsx`,
+`EngineFailure.test.tsx`, `GpuTemperature.test.tsx`, `LeaveNode.test.tsx`, `UndeployPipeline.test.tsx`,
 `ModelNetworkCanvas.test.tsx`,
 `PeerDetailCard.test.tsx`. Fake peers for these tests come from
 `../test/fixtures.ts` and must have the *full* shape the node serves. A partial
@@ -147,8 +151,18 @@ Per-file list:
   POM is always last, since installing it restarts the node; each row keeps
   its own installing/installed/failed state. The checks themselves live in
   `../routes/Plugins.tsx` (`checkAllUpdates`); tests in `Plugins.test.tsx`.
-- `PluginLoading.tsx` - the puzzle drawn in place of a plugin screen that is
-  still opening (`MissingPiece variant="loading"`, named with `plugins.loadingNamed`),
+- `PluginClusterDialog.tsx` - one plugin on the cluster, opened from a plugin
+  card's Cluster button: a row per machine (`lib/pluginCluster.ts`) with its
+  version and its next step (install, update to, activate license), a
+  checkbox, Select all, "Apply to N machines" and, behind a confirmation,
+  "Uninstall from N machines" (or a row's trash button; the same
+  `/api/ui/plugins/:code/deactivate` the card uses, `uninstallFromMachine`); each machine runs on its own
+  with its running/done/failed state and Try again. A license key field shows
+  for a licensed plugin and is never saved. Workers that did not delegate are
+  listed greyed. Tests in `PluginClusterDialog.test.tsx`.
+- `PluginLoading.tsx` - the Pieces wallpaper's animation (`PuzzleBackdrop` with
+  `loop` and a faster `speed`) drawn in place of a plugin screen that is
+  still opening, named with `plugins.loadingNamed`,
   and in place of the advertising card while the node has not answered
   `GET /api/ui/plugins/ui` yet (`App.tsx`), so a plugin's screen never flashes
   behind a fallback.
@@ -166,6 +180,13 @@ Per-file list:
   default) so a broken plugin never breaks the host screen.
 ## Chat, history and shared tables
 
+- `chat/AgentPicker.tsx` / `chat/AgentChat.tsx` - the Chat's ACP agent mode
+  (`docs/subsystems/web-ui.md`, "Talking to an ACP agent"): the picker beside
+  the model, hidden without agents; the agent column that opens a stopped
+  plugin, connects through `lib/acp/connection.ts`, draws tool and permission
+  cards and the agent's sessions and model option. Tests in
+  `chat/AgentChat.test.tsx`.
+
 - `Markdown.tsx` - a memoized assistant-answer renderer: `ReactMarkdown` with
   `remark-gfm` + `rehype-highlight` (auto-detect language), inline vs fenced
   code split, every fenced block gets a copy button (answers here are mostly
@@ -181,10 +202,77 @@ Per-file list:
   list owns the bounded `overflow-y-auto` region, active `aria-pressed` state,
   delete action and localized new-conversation button.
 - `ApiKeysTable.tsx` - the full-bleed API keys table. Every key belongs to the
-  node that minted it and works there only, so there is no node picker.
-- `DeploymentLogDock.tsx` - the Dashboard's collapsed bar for the admin, which
-  expands upwards to half the area and follows the deployment log in
-  real time with auto-scroll.
+  node that minted it and works there only, so there is no node picker. Each
+  active key has a "Plugin tools" checkbox that posts
+  `/admin/api-keys/:id/plugin-tools` and refetches the list, so keys minted
+  before the permission existed can open `/mcp`.
+- `DeploymentLogDock.tsx` - the Dashboard's cluster console for any admin,
+  with no plugin: a collapsed bar that expands upwards to half the area and
+  reads the core's live tail (`useClusterConsole`, `/api/ui/cluster-console`).
+- `pieces/` - the POM's "operating system", shared by the Pieces screen and the
+  shell: `PiecesProvider.tsx` (mounted once in `App.tsx`, inside `WindowsProvider`, so launching an app from the desktop opens it as a window outside full screen mode: the apps, which
+  one is launching - on the dock, bouncing, then its screen - and the
+  windows any icon opens: `AppSettings` with how the plugin loads, the
+  right-click `ContextMenu`, the close confirmation), `Dock.tsx` (the open
+  apps with a screen, absolute over the shell's content column so it centres
+  on the screens; always shown on Pieces, elsewhere hidden until the pointer
+  reaches the bottom edge; POM's own screens first, then a divider, resident
+  apps, a divider and the closable ones), `systemApps.tsx` (POM's screens as
+  dock apps: the menu's sections from `navForProfile`, so the dock follows the
+  menu's permissions, less Pieces and a plugin's single entry, with My Network
+  and Settings gathered into one Settings app whose `panes` list both menus;
+  `useMenuSections`/`useSettingsApp` read the menu for this profile; each drawn by
+  `SystemAppIcon`; the tile colours avoid `amber`/`rose`/`sky`/`lime`, which
+  are one-colour theme tokens with no shades), `../icons/PuzzleIcon.tsx` is Pieces' icon (menu, dock, POM menu): the
+  four pieces of `PuzzleBackdrop` as strokes, typed as a lucide icon; the
+  file `assets/brand/pieces-icon.svg` is the same drawing. `DesktopModeButton.tsx` (beside the language: full screen, tiled
+  windows or custom windows, the `mode` of `WindowsProvider`), `PomMenu.tsx` (the top bar's Apple-like menu on a desktop: the
+  `brand.menubar` glyph as a mask, opening Pieces, Plugins, Settings,
+  Documentation and About, filtered by `canAccessRoute`, and "Check for updates", the Plugins screen's check of every plugin and POM, shared through `UpdatesCheck.tsx` `useUpdatesCheck`), `WindowLeadInset.tsx` (in a dock window's frame, pads the top tab row or
+  header - `.pom-tabs`, `header`, `[data-window-lead]` - past the traffic
+  lights, which stay over the screen while the title bar hides), `SettingsWindow.tsx` (also around the shell's `main` in full screen
+  mode, for the app `lib/activeApp.ts` says the dock opened; also a plugin with several menu entries as one
+  app: a window with `pom-app=plugin:<code>` lists its pages; inside a dock window on a Settings
+  page, the macOS System Settings layout: both menus' pages on a translucent side list (the frame document is transparent, `html[data-window-frame]` in `index.css`, and the window blurs the desktop behind it; pages stay opaque), a
+  picker above the page in a narrow window), dock icons show their name above them on hover and drag into another
+  order within their group (HTML drag and drop, saved in `localStorage`); `lib/dockPrefs.ts` keeps what the operator made of the dock: apps dragged there from the Pieces desktop (or "Keep in Dock") stay on it closed, in the place they were dropped, and a click launches them; a POM screen leaves the dock by right click or by dragging it well above the dock, and Settings > Appearance brings it back; closing an app asks first only when it is an engine serving a model; `Launcher.tsx` (the Pieces dock icon opens it, like the macOS Applications folder: a translucent panel in the middle with the POM screens taken off the dock (Pieces itself never leaves it, `FIXED_ON_DOCK`) and the closed apps, a search field (Enter starts the first match) and one click to launch), `windows.tsx` (opening, closing, minimizing or restoring a window tiles
+  the visible ones with `tile()`: one full, two halves, two per row with an odd
+  last one across the bottom; minimizing animates the window into its dock
+  icon, found by the tile's `data-dock-key`; the windows persist in
+  `localStorage` and the dock restores their icons with `setIcon`; a click on the
+  dock opens the app in a macOS-like window over the screen: `WindowsProvider`
+  in `App.tsx`, `WindowLayer` beside the dock; title bar to drag, any edge or corner to
+  resize, close/minimize/zoom lights, front on click, one window per app and
+  several at once. The body is an iframe of this panel at the route with
+  `?pom-window=1` (`lib/windowFrame.ts`), where `App.tsx` draws the screen
+  alone past the same gate: the iframe is the window's size, so Tailwind's
+  breakpoints and `matchMedia` follow the window (container queries would
+  have meant rewriting every screen and plugin), and a link inside moves only
+  that window. A click inside an iframe reaches the page only as a `blur`,
+  which is how the window comes to the front; while one drags, the layer's
+  `data-dragging` makes every iframe yield the pointer. A minimized window
+  stays mounted. Without the provider (tests) the dock navigates instead) and
+  `shared.tsx` (`AppIcon`, `displayName`, `formatMemory`).
+- `pieces/WallpaperView.tsx` - the chosen wallpaper drawn to fill its parent
+  (Pieces' desk, with the Unsplash credit) and `ShellWallpaper`, the shell's
+  copy behind every other screen in full screen mode, where `App.tsx` tints
+  the screen over it (`bg-ink/90`, the screens in `SEE_THROUGH` - Dashboard, Chat, Deploy, Plugins, Networks, Models - `bg-ink/80`, also in a window).
+- `NetworkBackdrop.tsx` - the second POM animation for the Pieces desktop
+  (`{kind: "default", animation: "network"}`): the Chat's POM mark in the
+  middle with pulsing rings, machines as drifting nodes on a grid and requests
+  running along the links to it as packets; one still frame under reduced motion.
+- `PuzzleBackdrop.tsx` - the Pieces desktop's background (and, with `loop`, `PluginLoading`'s): the site's hero
+  animation (four glowing particle pieces drift in, spiral, lock, light runs
+  along the seams, then they drift apart) on a canvas that fills its parent,
+  behind the content, with only the POM pieces, sized by the canvas's smaller
+  side. It plays twice from when it mounts, then rests locked and stops
+  drawing (redrawn on resize); one still frame under reduced motion.
+- `Terminal.tsx` - the panel's one log terminal: lines as strings or
+  `{source, time, level, text}`, level tones, follow-the-bottom (`scrollTop`,
+  no `scrollTo`), copy of the last lines, empty state from the caller.
+  Plugins get it as `components.Terminal` (host v9, `lib/pluginHost.ts`).
+  `ClusterConsole.tsx` maps `ClusterLogEntry` onto it for the dock, the Logs
+  console tab and Deployment Logs. Tests in `Terminal.test.tsx`.
 - `OpenNativeChatWindowButton.tsx` - a macOS button used only when the
   WebKit bridge `pomOpenWindow` is available; it sits in the `Topbar`'s toolbar, not in the
   Chat's body. It is an icon-only control: the full name stays in the accessible
@@ -194,10 +282,14 @@ Per-file list:
   at the end of the `Topbar` and renders only inside the macOS app.
 ## App chrome
 
-- `LogsTabs.tsx` - the Logs entry opens the logs plugin's request logs (`/logs`) with the deployment logs (`/deployments/logs`) as a tab beside them; no tabs without the plugin or for a demonstration visitor, whose `/deployments/logs` goes back to `/logs`.
+- `LogsTabs.tsx` - the Logs screen's tab row (`lib/logsHub.ts`): the
+  plugin's Request logs, the Cluster console (admin), one tab per log source
+  (llama.cpp and plugin services with a log; an admin's covers every machine,
+  `useLogSources`). The console reads the plugin's history when it is active. No row with one tab or for
+  a demonstration visitor. Tests in `LogsTabs.test.tsx`.
 - `nav.ts` - `NAV`: the menu as data. Logs is one leaf (`/logs`). `DEV_ONLY_ROUTES` (Payments and Credit, features still in development) leave the menu unless `navForProfile` gets `devMode` (`pom_dev_mode`, from `POM_DEV_MODE`), and `App.tsx`'s `DevOnly` sends their addresses back to the Dashboard outside that mode. Deploy (`nav.deployments`) is a single entry to
   `/deploy` with `Rocket`; History (`/deployments`) has no menu entry and opens
-  from the History button beside Deploy on that screen. Logs has separate
+  from the History tab of `DeployTabs.tsx`, the tab row over both screens. Logs has separate
   leaves for requests and deployment; Network Chat is its own
   entry, and Models is one entry with no submenu (the search is the Hugging Face
   plugin's Search Models; `PLUGIN_ICONS` has `search` for it). The submenu does not
@@ -411,21 +503,20 @@ Per-file list:
 - `Topbar.tsx` - Sticky header: `NodeChip` (the network this machine is in,
   from `NodeInfo.network_name` and linking to `/config/network`; then
   `ConnectionBadge` on a member; then hostname,
-  the `NatBadge`, peer count, coverage; a machine alone in a network named
+  the `NatBadge`, peer count (the layer coverage is not drawn); a machine alone in a network named
   after it shows only the network badge; the peer count with the coverage is
   the operator's summary and is not drawn for a `visitor`, whose cluster view
   the node narrows on purpose (`Network::hides`), so it would read as a network
   of one machine - what that member has there is `ConnectionBadge`; below `md`,
   a phone or the macOS menu-bar panel, those badges fold into one Info icon,
   `NodeChipButton`,
-  that opens them in a popover like the bell's), the i18n badge of the node's
-  persisted profile (not drawn for a visitor, and inside that popover below `md`), the macOS button of
+  that opens them in a popover like the bell's), the node's persisted profile as an icon (`ShieldCheck` admin, `Server` worker) whose name shows on hover or focus (not drawn for a visitor, and inside that popover below `md`), the macOS button of
   the larger window, `UsageButton` (a gauge icon drawn only when
   `GET /api/ui/quota` says `configured: true`, i.e. this node has a budget set
   for it, with an amber/rose dot near or over a ceiling; a click opens a
   popover like the bell's with each plan's spend and when it turns over, the
   reset credits and a link to `/config/usage` to reset or ask for more; the
-  drawing is `QuotaParts.tsx`, shared with that screen) and the bell (`Notifications`). The `Este nó` ("This node") button is not
+  drawing is `QuotaParts.tsx`, shared with that screen) and the bell (`Notifications`), both below `lg` only: on a desktop the date and time at the end of the bar open `pieces/NotificationCenter.tsx`, a column of translucent widgets (`.pom-widget` in `index.css`) over the right edge - the language and the theme (`PreferencesWidget`, which took them off the desktop bar), usage as rings (`QuotaWidget`), the bell's activity (`Notifications variant="center"`, drawn only when it has items, which also reports the unread count to the button) and the apps running in the background with no screen (`BackgroundServicesWidget`, which left the Pieces desk); the panel is portalled to `document.body` because the bar's backdrop blur would contain a fixed child. The network badge opens Settings on Network information, as a window outside full screen mode. The `Este nó` ("This node") button is not
   rendered.
   Mobile drawer renders `SidebarContent` inside an animated
   panel whose fixed backdrop unmounts synchronously when navigation closes it,
@@ -462,7 +553,12 @@ Per-file list:
   into each of `POM_PHRASES` and closes back, and the `.pom-login-link`
   nodes; styles `.pom-chat-hero*` in `index.css`. Under reduced motion it
   holds PIECE OF MIND open.
-- `Notifications.tsx` - The activity bell: carries the default-password
+- `Notifications.tsx` - The activity bell: a plugin notice with
+  confirmation buttons (`notify.actions` from a plugin's own process) shows
+  them until answered (`POST /api/ui/notifications/:id/answer`; a 409 means
+  another tab answered or it expired) or expired, then "Answered: <label>" or
+  "No longer takes an answer" (`PluginBridge` marks the notice answered when
+  the node's `notification.answer` arrives). It also carries the default-password
   notice (once per start of the node, `lib/defaultPasswordNotice.ts`; it
   replaced the fixed `DefaultPasswordNotice` banner), counts running slicing jobs
   (`useJobs`), transfers worth notifying (`useTransfers` +
@@ -630,6 +726,8 @@ Per-file list:
   as a dead end sent the user looking for a defect that did not exist. See
   `docs/subsystems/p2p-network.md`, "The address that stopped answering".
   `PipelineRail` and `ModelNetworkCanvas` make the same distinction.
+  A worker that delegated its management to the admins gets a "Delegated"
+  badge beside its name (`peer-delegated`).
   `RemoveNode` and `ReleaseSlice` render from here - both in one
   **toolbar at the top of the card**, beside the MTP badge,
   instead of scattered through the footer. `RemoveNode` releases this machine's slice of the model
@@ -737,7 +835,9 @@ Per-file list:
   member or candidate, the principal's refusal codes as sentences, and the
   hardware card the network sees. On a configured node its side panel also
   requests admission (`POST <endpoint>/admission` with the role, limited to
-  the network's `accepted_enrollments`), shows the request's state and, once
+  the network's `accepted_enrollments`; a worker may check "Let the network's
+  admins manage this machine", off by default, sent as `admin_delegated`, and asking again keeps what the
+  pending request said), shows the request's state and, once
   approved, joins behind a confirmation (`admissionsApi.join`). A `standing`
   approval - the machine was admitted to that network before - is not an
   answer to anything: the panel says it already holds the credentials and its
@@ -905,6 +1005,14 @@ Key logic carriers:
   persisted on every move (`writePositions`).
 ## Deploy-time views and inspectors
 
+- `ChatTemplateDialog.tsx` - the deployment's Jinja chat template editor
+  (`RuntimeParams.chat_template`), opened from the inspector's "Chat
+  template" row (llama.cpp engine only). Empty keeps the GGUF's template;
+  "Load the GGUF's template" reads it through `POST /api/ui/model-chat-template`
+  from the machine named by the inspector's `chatTemplateSource` (the deploy
+  screen passes the chosen model's `WholeModelEntry.origin`, the redeploy the
+  primary node's `source_model_path`). Read-only in the version views.
+
 - `DeployNetworkCanvas.tsx` - in a prefill/decode split (a whole model on
   several machines, each row with its `inference_role`), the prefill
   machines are a stage of their own before the decode ones (`stagesOf`,
@@ -925,7 +1033,8 @@ Key logic carriers:
   capture); the two range inputs under it serve the keyboard and screen
   readers only.
 - `ModelPresence.tsx` - `FilePresence` is the generic card foot for a file a machine lacks (`source`, `missing`
-  text); `ModelPresence` wraps it for the model, and the studio uses it for each `mmproj`/`mtp` entry of
+  text; `mayDownload={false}` on a worker that did not delegate its management hides **Download here**
+  and says why); `ModelPresence` wraps it for the model, and the studio uses it for each `mmproj`/`mtp` entry of
   `DeployPlan.copies` aimed at that machine, with the source from `fileSourceOn` (`lib/wholeModels.ts`).
   The foot of a machine card (`DeployNetworkCanvas` `cardFooter`) when the
   machine lacks the selected whole model: its running download from `useMachineDownloads`, or

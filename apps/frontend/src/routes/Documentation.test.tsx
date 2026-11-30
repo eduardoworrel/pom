@@ -192,7 +192,7 @@ describe("Documentation", () => {
     vi.spyOn(api, "getText").mockResolvedValue("# Plugin guide\n\nPlugin content");
     renderDoc();
 
-    fireEvent.click(screen.getByRole("button", { name: /Plugin guide docs-plugin/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Plugin guide$/ }));
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Plugin guide", level: 2 })).toBeTruthy();

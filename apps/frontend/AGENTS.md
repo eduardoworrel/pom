@@ -18,7 +18,7 @@ runtime settings stay local until then.
 ## Build tooling
 
 - Vite 6 + `@vitejs/plugin-react`; React 18, TypeScript 5.7 (project references), Tailwind 3.4 via PostCSS (`postcss.config.js`: `tailwindcss` + `autoprefixer`).
-- `vite.config.ts` - dev server on port 5199, `strictPort`, base `/admin-ui/`, and a proxy of every node-owned path (`/api`, `/v1`, `^/admin(?!-ui)`, `/peers`, `/health`, `/generate`) to `VITE_API_TARGET` (default `http://127.0.0.1:8080`; point it at a real node, e.g. `VITE_API_TARGET=http://<node-ip>:8090`). **`/admin-ui` is not proxied**, even though the node also serves it: it is this application's `base`, and proxying it made `npm run dev` return the node's already built bundle instead of the local code - the screen never changed no matter how much you edited it. And `/admin` must be a regular expression, because the Vite proxy matches its text key by string prefix and not by segment: `/admin-ui/src/App.tsx` starts with `/admin`. There is no sample backend - every screen reads a live node. `cacheDir` is pinned to `node_modules/.vite` because the default fallback silently loses config (no PostCSS, no proxy) when a branch switch restarts the dev server mid-rewrite. `build.outDir = "dist"`, no sourcemaps. The `noRegexLookbehind` plugin fails the build when a non-docs chunk carries a regex lookbehind: the macOS app's WebKit on macOS 11/12 cannot parse one, and the screen importing it dies. `package.json` `overrides` pins `mdast-util-gfm-autolink-literal` to 2.0.0 for that reason (2.0.1 added a lookbehind through `remark-gfm`). Production chunks split route screens, common vendors, the shared Markdown renderer, ICU messages and each generated reference document; `npm run build` verifies the resulting sizes.
+- `vite.config.ts` - dev server on port 5199, `strictPort`, base `/admin-ui/`, and a proxy of every node-owned path (`/api`, `/v1`, `/mcp`, `^/admin(?!-ui)`, `/peers`, `/health`, `/generate`) to `VITE_API_TARGET` (default `http://127.0.0.1:8080`; point it at a real node, e.g. `VITE_API_TARGET=http://<node-ip>:8090`). **`/admin-ui` is not proxied**, even though the node also serves it: it is this application's `base`, and proxying it made `npm run dev` return the node's already built bundle instead of the local code - the screen never changed no matter how much you edited it. And `/admin` must be a regular expression, because the Vite proxy matches its text key by string prefix and not by segment: `/admin-ui/src/App.tsx` starts with `/admin`. There is no sample backend - every screen reads a live node. `cacheDir` is pinned to `node_modules/.vite` because the default fallback silently loses config (no PostCSS, no proxy) when a branch switch restarts the dev server mid-rewrite. `build.outDir = "dist"`, no sourcemaps. The `noRegexLookbehind` plugin fails the build when a non-docs chunk carries a regex lookbehind: the macOS app's WebKit on macOS 11/12 cannot parse one, and the screen importing it dies. `package.json` `overrides` pins `mdast-util-gfm-autolink-literal` to 2.0.0 for that reason (2.0.1 added a lookbehind through `remark-gfm`). Production chunks split route screens, common vendors, the shared Markdown renderer, ICU messages and each generated reference document; `npm run build` verifies the resulting sizes.
 - Tailwind colors are named after CSS variables declared in `src/index.css` (`tailwind.config.js` maps `ink/surface/raised/line/fg/muted/faint/iris/aqua/amber/rose/sky/lime`); plugin purchase colors are theme-specific custom tokens; fonts Space Grotesk (display), IBM Plex Sans (sans), JetBrains Mono (mono).
 - Vitest 3 - `npm test` = `vitest run`. There is no vitest config file; test files that need a DOM opt in per file with the `// @vitest-environment jsdom` pragma (e.g. `routes/Chat.telemetry.test.tsx`, `i18n/provider.test.tsx`).
 - tsconfig: `tsconfig.app.json` (strict, `noUnusedLocals/Parameters`, `@/* -> ./src/*` alias, excludes `*.test.*`) and `tsconfig.node.json` for the build config itself.
@@ -37,7 +37,7 @@ runtime settings stay local until then.
 - `test` - `vitest run`.
 - `licenses` - `node scripts/build-licenses.mjs` (updates the dependency and license catalog used by About).
 - `predev`/`prebuild`/`pretest` - `build-brand.mjs`, `build-docs.mjs` and `build-document-reader.mjs` (regenerate what the dev server, the build and the tests read but Git does not keep).
-- Dependencies: `leaflet` (the map of the network location dialog, lazy chunk), `@tanstack/react-query`, `react-router-dom` (v6 with v7 future flags), `framer-motion`, `react-markdown` + `remark-gfm` + `rehype-highlight`, `@uiw/react-md-editor` + `@uiw/react-markdown-preview` + `rehype-sanitize` for trusted read-only Markdown surfaces, `highlight.js`, `lucide-react`, `recharts`, `clsx`, fontsource font packages.
+- Dependencies: `leaflet` (the map of the network location dialog, lazy chunk), `@modelcontextprotocol/sdk` (the Chat's MCP client, pinned exact, lazy chunk), `@tanstack/react-query`, `react-router-dom` (v6 with v7 future flags), `framer-motion`, `react-markdown` + `remark-gfm` + `rehype-highlight`, `@uiw/react-md-editor` + `@uiw/react-markdown-preview` + `rehype-sanitize` for trusted read-only Markdown surfaces, `highlight.js`, `lucide-react`, `recharts`, `clsx`, fontsource font packages.
 
 ## src root
 
@@ -138,6 +138,7 @@ a choice.
   On mobile, the list of online users stays closed until `See online` is
   triggered.
 - `/admin-ui/chat` -> the compact Chat for the native macOS status bar panel; it keeps only the chat screen, with an `h-full min-h-0 overflow-hidden` layout, and the larger-window button appears only when the native WebKit provides the `pomOpenWindow` bridge.
+- Any route with `?pom-window=1` -> that screen alone, with no Sidebar, Topbar or dock, past the same gate and session (`lib/windowFrame.ts`, read once at start): the content of a dock window, drawn in an iframe the window's size so the screen's breakpoints follow the window (`components/pieces/windows.tsx`).
 - `/models` -> WholeModels (menu "Models", no submenu); `/models/remote`
   redirects to the Hugging Face plugin's Search Models (`lib/modelSearch.ts`), or
   to `/models` without the plugin - searching, downloading and the token are that
@@ -162,8 +163,9 @@ a choice.
 - `/deployments` -> Deployments, full-bleed like Logs: the same
   `DeploymentInspector` from the deploy screen opens on the right, in read-only
   mode, with the parameters of the chosen version
-- `/deployments/logs` -> DeploymentLogs, the terminal console of the cluster's
-  process logs, in arrival order on the principal and filterable by `deploy_id`
+- `/logs/console`, `/logs/source/:code` -> the Logs screen's own tabs (cluster
+  console, engine and service logs, `lib/logsHub.ts`); `/deployments/logs`
+  redirects to `/logs/console`
 - `/setup` is not a route: the deprecated wizard has no path.
 - `/transfers` -> Transfers, off the menu (the bell links to it): an older
   admin's file offers and transfers only, the model downloads being the Hugging
@@ -243,7 +245,7 @@ session per process.
 
 ## Links
 
-- Backend endpoints hit by the UI: `/api/ui/*` (node, cluster, models, cluster/models, deployments, paths, thermal, jobs, requests, requests/stats, chat/telemetry, cluster-logs, plugins list/activate/refresh/deactivate/update, pom-update status/check/apply, network/info, network/geo/*, network/logs, models/delete, deploy/node, deploy/node/remove, undeploy, leave, unload, release, dev/update), `/api/transfer/*` (jobs, offers), `/admin/*` (nodes, api-keys), `/v1/*` (chat/completions, completions, models). All defined in the Rust crate under `crates/node/src/backend/` (`webui/`, `transfer.rs`, `admin.rs`, `reqlog.rs`, `openai.rs`, `devupdate.rs`). A request audit response contains prompt content and is protected by the connection key. The process-log console is distinct from `/logs` and uses the principal's persisted arrival order.
+- Backend endpoints hit by the UI: `/api/ui/*` (node, cluster, models, cluster/models, deployments, paths, thermal, jobs, requests, requests/stats, chat/telemetry, cluster-console, cluster-logs, plugins list/activate/refresh/deactivate/update, pom-update status/check/apply, network/info, network/geo/*, network/logs, models/delete, deploy/node, deploy/node/remove, undeploy, leave, unload, release, dev/update), `/api/transfer/*` (jobs, offers), `/admin/*` (nodes, api-keys), `/v1/*` (chat/completions, completions, models), `/mcp` (the Chat's plugin tools, `src/lib/mcpClient.ts`). All defined in the Rust crate under `crates/node/src/backend/` (`webui/`, `transfer.rs`, `admin.rs`, `reqlog.rs`, `openai.rs`, `devupdate.rs`). A request audit response contains prompt content and is protected by the connection key. The process-log console is distinct from `/logs` and uses the principal's persisted arrival order.
 - Auth: `api.ts` sends same-origin credentials so the gateway can use its
   `HttpOnly` admin session. Administrative requests use the cluster connection
   key, while `/v1/*` chat requests use the dedicated `pom-[node_id]` API key

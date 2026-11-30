@@ -39,6 +39,7 @@ import {
   markDefaultPasswordNoticeRead,
   useDefaultPasswordNoticeState,
 } from "../lib/defaultPasswordNotice";
+import { delegationLabel } from "../lib/adminDelegation";
 import { admissionsApi, retryWaitMinutes, useAdmissionRequests, useAdmissions, type AdmissionRecord } from "../lib/admissions";
 import { useProfile } from "../lib/profile";
 import { useToast } from "../lib/toast";
@@ -55,6 +56,7 @@ import { Badge, Button, Empty, Progress } from "./ui";
 import {
   answerPendingPluginConfirm,
   dismissPluginNotice,
+  markPluginNoticeAnswered,
   markPluginNoticesRead,
   usePendingPluginConfirms,
   usePluginNotices,
@@ -70,6 +72,7 @@ function admissionDetail(record: AdmissionRecord, t: (key: string, values?: Reco
   const vram = card.gpus.reduce((sum, gpu) => sum + (gpu.vram_total_mb ?? 0), 0);
   return [
     t(`network.enrollment.${record.role}`),
+    delegationLabel(record, t),
     card.relayed == null ? null : t(card.relayed ? "lobby.connectionRelayed" : "lobby.connectionDirect"),
     card.rtt_ms == null ? null : t("lobby.latency", { value: card.rtt_ms }),
     card.cpu_count > 0 ? t("lobby.cpuCount", { count: card.cpu_count }) : null,
@@ -158,6 +161,28 @@ function isSliceOffer(offer: NetworkOffer): offer is TransferOffer {
   return !offer.kind || offer.kind === "slice";
 }
 
+/** Whether a confirmation notice still takes an answer. */
+function noticeOpen(notice: PluginNotice): boolean {
+  if (notice.answered) return false;
+  return !notice.expiresAt || Date.parse(notice.expiresAt) > Date.now();
+}
+
+/**
+ * Answers a confirmation notice (`POST /api/ui/notifications/:id/answer`).
+ * The first answer wins: a `409` means another tab answered or it expired.
+ */
+async function answerNotice(id: string, action: string) {
+  try {
+    await api.post(`/api/ui/notifications/${encodeURIComponent(id)}/answer`, { action });
+    markPluginNoticeAnswered(id, action);
+  } catch (error) {
+    const status = (error as { status?: unknown } | null)?.status;
+    if (status === 409 || status === 404) {
+      markPluginNoticeAnswered(id, "expired");
+    }
+  }
+}
+
 function noticeIcon(notice: PluginNotice) {
   switch (notice.level) {
     case "success":
@@ -175,9 +200,17 @@ function isPendingOffer(offer: NetworkOffer): boolean {
   return !offer.status || offer.status === "pending";
 }
 
-export function Notifications() {
+export function Notifications({ variant = "popover", open: centerOpen = false, onCount }: {
+  /** `center`: drawn as a widget of the Notification Center, which says when it is open. */
+  variant?: "popover" | "center";
+  open?: boolean;
+  /** The unread count, for the button that opens the Notification Center. */
+  onCount?: (count: number) => void;
+} = {}) {
   const { t, locale } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = variant === "center" ? centerOpen : ownOpen;
+  const setOpen = (next: boolean | ((was: boolean) => boolean)) => setOwnOpen(next);
   const ref = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const toast = useToast();
@@ -275,8 +308,10 @@ export function Notifications() {
     if (!open) setFreshNotices(new Set());
   }, [open]);
 
+  useEffect(() => onCount?.(count), [count, onCount]);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || variant === "center") return;
     const onClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -287,7 +322,7 @@ export function Notifications() {
       document.removeEventListener("mousedown", onClick);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, variant]);
 
   async function answerOffer(offer: NetworkOffer, accept: boolean) {
     try {
@@ -309,36 +344,8 @@ export function Notifications() {
     }
   }
 
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-label={t("notifications.activityAria", { count })}
-        aria-expanded={open}
-        className={clsx(
-          "relative flex h-9 w-9 items-center justify-center rounded-lg border transition-colors duration-150",
-          open
-            ? "border-iris/40 bg-iris/12 text-iris"
-            : "border-line bg-raised text-muted hover:border-line-strong hover:text-fg",
-        )}
-      >
-        <Bell className="h-4 w-4" />
-        {count > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-iris px-1 font-mono text-[0.6rem] font-bold text-white">
-            {count}
-          </span>
-        )}
-      </button>
-
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed right-3 top-[3.75rem] z-50 w-[min(24rem,calc(100vw-1.5rem))] origin-top-right sm:absolute sm:right-0 sm:top-11 overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
-          >
+  const content = (
+    <>
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <span className="font-display text-sm font-semibold text-fg">
                 {t("notifications.title")}
@@ -445,6 +452,25 @@ export function Notifications() {
                   detail={notice.body || undefined}
                   footer={
                     <>
+                      {notice.actions && noticeOpen(notice) && notice.actions.map((action, index) => (
+                        <Button
+                          key={action.id}
+                          size="sm"
+                          variant={index === 0 ? "primary" : "ghost"}
+                          onClick={() => void answerNotice(notice.id, action.id)}
+                        >
+                          {action.label}
+                        </Button>
+                      ))}
+                      {notice.actions && !noticeOpen(notice) && (
+                        <span className="text-xs text-muted">
+                          {notice.answered && notice.answered !== "expired"
+                            ? t("notifications.pluginNoticeAnswered", {
+                              action: notice.actions.find((action) => action.id === notice.answered)?.label ?? notice.answered,
+                            })
+                            : t("notifications.pluginNoticeExpired")}
+                        </span>
+                      )}
                       {freshNotices.has(notice.id) && <Badge tone="iris">{t("notifications.pluginNoticeNew")}</Badge>}
                       <span className="font-mono text-[0.7rem] text-faint">
                         {t(notice.source === "network" ? "notifications.pluginNoticeNetwork" : "notifications.pluginNoticeLocal")} · {since(notice.createdAt)}
@@ -694,6 +720,48 @@ export function Notifications() {
             >
               {t(authorityOffers.length > 0 ? "notifications.viewAdministration" : "notifications.allTransfers")}
             </button>
+    </>
+  );
+
+  if (variant === "center") {
+    // Nothing to show: no card at all in the Notification Center.
+    if (!open || !hasItems) return null;
+    return (
+      <section data-testid="center-notifications" className="pom-widget overflow-hidden">
+        {content}
+      </section>
+    );
+  }
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-label={t("notifications.activityAria", { count })}
+        aria-expanded={open}
+        className={clsx(
+          "relative flex h-6 w-7 items-center justify-center rounded-md transition-colors duration-150",
+          open ? "bg-fg/15 text-fg" : "text-fg/85 hover:bg-fg/10 hover:text-fg",
+        )}
+      >
+        <Bell className="h-[15px] w-[15px]" />
+        {count > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#ff3b30] px-[3px] text-[0.55rem] font-semibold leading-none text-white">
+            {count}
+          </span>
+        )}
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed right-3 top-9 z-50 w-[min(24rem,calc(100vw-1.5rem))] origin-top-right sm:absolute sm:right-0 sm:top-8 overflow-hidden rounded-xl border border-line bg-surface shadow-lift"
+          >
+            {content}
           </motion.div>
         )}
       </AnimatePresence>

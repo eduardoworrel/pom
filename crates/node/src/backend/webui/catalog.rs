@@ -20,6 +20,9 @@ pub struct NodeInfo {
     /// A worker admitted as a validator (`Config.validator`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub validator: bool,
+    /// A worker whose operator delegated its management to the admins
+    /// (`Config.admin_delegated`).
+    pub admin_delegated: bool,
     /// Human-facing network name shown by the leave action in the main menu.
     pub network_name: String,
     /// This node is the principal of the network it is in: its own network,
@@ -290,6 +293,7 @@ pub(super) async fn node_info(
         pom_dev_mode: crate::pom_dev_mode_enabled(),
         profile,
         validator: state.network.is_validator(),
+        admin_delegated: state.network.is_admin_delegated(),
         network_name,
         own_network: state.admin_trust.document().primary.pubkey
             == state.authority_principal.pubkey,
@@ -393,6 +397,191 @@ pub(super) async fn cluster_logs(
         )
             .into_response(),
     }
+}
+
+#[derive(Deserialize)]
+pub(super) struct LogsReadQuery {
+    /// `llama.cpp`, or the `plugin_code` of a service on that machine.
+    pub(super) source: String,
+    /// The machine whose log to read; absent or this node's own id is this one.
+    pub(super) node_id: Option<String>,
+}
+
+/// Lines a plugin's log carries to the screen.
+const PLUGIN_LOG_LINES: usize = 500;
+
+/// `GET /api/ui/logs/read`: one log source of one machine, for the Logs
+/// screen's tabs. `llama.cpp` is the in-process engine (`engine_log`: the
+/// current load attempt, or what the previous process left on disk after a
+/// crash); any other source is a plugin's, read through its `rpc.logs`
+/// (`{ service }` -> `{ lines }`), else the `log` its `status` returns (the
+/// engine plugins released before `logs`).
+///
+/// Another machine's log (`node_id`) is forwarded to that node, signed; there
+/// the route takes `AnyAdmin` (`node_to_node_scope`), so only an admin reads
+/// a neighbour's logs. A plugin is asked as an admin then, since the route
+/// already proved one; on its own machine it is asked with the local profile.
+pub(super) async fn logs_read(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Query(query): Query<LogsReadQuery>,
+) -> Response {
+    let source = query.source.trim().to_string();
+    let target = query
+        .node_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && *id != state.network.node_id)
+        .map(str::to_owned);
+    if let Some(node_id) = target {
+        let profile = state.auth.read().await.profile;
+        if profile != crate::profile::NodeProfile::Admin {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "error": "only an admin reads another machine's logs." })),
+            )
+                .into_response();
+        }
+        let path = format!(
+            "/api/ui/logs/read?{}",
+            url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("source", &source)
+                .finish()
+        );
+        return crate::model_provider_backend::forward_to_node(
+            &state,
+            &node_id,
+            reqwest::Method::GET,
+            &path,
+            None,
+        )
+        .await;
+    }
+    if source == "llama.cpp" {
+        let config = state.runtime.config().await;
+        let running = config
+            .as_ref()
+            .is_some_and(|cfg| cfg.inference_service.is_none());
+        let mut lines = crate::engine_log::tail(crate::engine_log::RING_LINES);
+        let previous_run = lines.is_empty();
+        if previous_run {
+            lines = crate::engine_log::disk_tail(crate::engine_log::RING_LINES);
+        }
+        // The engine's facts, from this node's own runtime.
+        let engine = if running {
+            let status = state.runtime.status().await;
+            json!({
+                "state": serde_json::to_value(status.state).unwrap_or(serde_json::Value::Null),
+                "model": config.as_ref().map(|cfg| cfg.model_label.clone()),
+                "n_ctx": config.as_ref().map(|cfg| cfg.n_ctx),
+                "in_flight": super::local_inference_load(&state).await,
+                "runtime": "llama.cpp (in process)",
+            })
+        } else {
+            serde_json::Value::Null
+        };
+        return Json(json!({
+            "source": source,
+            "running": running,
+            "previous_run": previous_run && !lines.is_empty(),
+            "lines": lines,
+            "engine": engine,
+        }))
+        .into_response();
+    }
+    let services = crate::plugin_services::node_services(&state.plugins).await;
+    let Some(service) = services
+        .iter()
+        .find(|service| service.plugin_code == source && (service.logs || service.kind == "inference"))
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "code": "no_log_source", "error": "no running service of that plugin publishes a log on this machine." })),
+        )
+            .into_response();
+    };
+    let remote = headers.contains_key(crate::auth::CONTROL_SIGNATURE_HEADER);
+    let profile = if remote {
+        "admin".to_string()
+    } else {
+        state.auth.read().await.profile.to_string()
+    };
+    let ask = |op: &'static str| {
+        let query = json!({
+            "params": { "service": service.id, "lines": PLUGIN_LOG_LINES },
+            "profile": profile,
+            "node_id": state.network.node_id,
+        });
+        let plugins = state.plugins.clone();
+        let code = source.clone();
+        async move { plugins.query_audit(&code, op, query).await }
+    };
+    let strings = |value: Option<&serde_json::Value>| -> Option<Vec<String>> {
+        value?.as_array().map(|list| {
+            let mut lines: Vec<String> = list
+                .iter()
+                .filter_map(|line| line.as_str().map(str::to_owned))
+                .collect();
+            let skip = lines.len().saturating_sub(PLUGIN_LOG_LINES);
+            lines.drain(..skip);
+            lines
+        })
+    };
+    let mut lines = None;
+    if service.logs {
+        lines = ask("rpc.logs").await.and_then(|reply| strings(reply.get("lines")));
+    }
+    let mut running = service.status == "ready";
+    if lines.is_none() {
+        if let Some(status) = ask("rpc.status").await {
+            if let Some(state) = status.get("state").and_then(|s| s.as_str()) {
+                running = state == "ready";
+            }
+            lines = strings(status.get("log"));
+        }
+    }
+    // An inference engine's facts, from its own `engine.status` (the engine
+    // contract: state, model, n_ctx, in_flight, runtime.version).
+    let engine = if service.kind == "inference" && service.status != "stopped" {
+        match state.plugins.query_audit(&source, "engine.status", json!({})).await {
+            Some(status) => json!({
+                "state": status["state"],
+                "model": status.get("model").filter(|m| !m.is_null()).cloned().unwrap_or(serde_json::Value::Null),
+                "n_ctx": status["n_ctx"],
+                "in_flight": status["in_flight"],
+                "runtime": status["runtime"]["version"].as_str().map(str::to_owned).or_else(|| service.version.clone()),
+            }),
+            None => serde_json::Value::Null,
+        }
+    } else {
+        serde_json::Value::Null
+    };
+    Json(json!({
+        "source": source,
+        "name": service.name,
+        "running": running && service.status != "stopped",
+        "stopped": service.status == "stopped",
+        "previous_run": false,
+        "lines": lines.unwrap_or_default(),
+        "engine": engine,
+    }))
+    .into_response()
+}
+
+/// The cluster console: the last lines this admin received, kept in memory by
+/// the core. It needs no plugin; the Deployment Logs screen (`cluster_logs`)
+/// is the plugin's history.
+pub(super) async fn cluster_console(
+    _auth: ConnectionAuth,
+    State(state): State<GatewayState>,
+    Query(query): Query<ClusterLogsQuery>,
+) -> Response {
+    Json(
+        state
+            .cluster_logs
+            .recent(query.deploy_id.as_deref(), query.limit),
+    )
+    .into_response()
 }
 
 pub(super) async fn local_is_primary(state: &GatewayState) -> bool {
@@ -1690,6 +1879,51 @@ pub(super) async fn save_node_name(
     Json(json!({ "node_name": node_name, "hostname": hostname })).into_response()
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct SaveAdminDelegationRequest {
+    admin_delegated: bool,
+}
+
+/// `POST /api/ui/network/admin-delegation` - this worker's operator gives or
+/// withdraws admin delegation (`Config.admin_delegated`). Saved, applied to
+/// this node's gate at once and announced with the next gossip, so the
+/// admins' screens follow. Only a worker is ever delegated.
+pub(super) async fn save_admin_delegation(
+    _auth: ConnectionAuth,
+    State(state): State<GatewayState>,
+    Json(req): Json<SaveAdminDelegationRequest>,
+) -> Response {
+    {
+        let mut cfg = state.auth.write().await;
+        if req.admin_delegated && cfg.profile != crate::profile::NodeProfile::Worker {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "only a worker delegates its management to the admins",
+                    "reason": "not_a_worker",
+                })),
+            )
+                .into_response();
+        }
+        let previous = cfg.admin_delegated;
+        cfg.admin_delegated = req.admin_delegated;
+        if let Err(e) = cfg.save() {
+            cfg.admin_delegated = previous;
+            return bad_request(format!("could not write pom.json: {e}"));
+        }
+    }
+    state.network.set_admin_delegated(req.admin_delegated);
+    info!(
+        "admin delegation {} from the interface",
+        if req.admin_delegated {
+            "given"
+        } else {
+            "withdrawn"
+        }
+    );
+    Json(json!({ "admin_delegated": req.admin_delegated })).into_response()
+}
+
 /// The relay options of this machine and what it does with them.
 pub(super) async fn get_relay(
     _auth: ConnectionAuth,
@@ -1939,25 +2173,8 @@ pub(super) async fn save_cluster_logs(
         }
         return forward_cluster_logs_to_principal(&state, req.logs_enabled).await;
     }
-    // The admin only tells the network to collect; keeping the lines is the
-    // logs plugin's, so collection is not turned on where nobody keeps them.
-    if req.logs_enabled
-        && !state
-            .plugins
-            .status(crate::plugins::LOGS_PLUGIN_CODE)
-            .await
-            .is_some_and(|status| status.active)
-    {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "code": "logs_plugin_required",
-                "error": "activate the logs plugin on this node to turn on the cluster process logs.",
-            })),
-        )
-            .into_response();
-    }
-
+    // Collection needs no plugin: every admin keeps the live tail for the
+    // cluster console, and the logs plugin, when active, keeps the history.
     {
         let mut cfg = state.auth.write().await;
         cfg.cluster_logs_enabled = req.logs_enabled;
@@ -2380,6 +2597,70 @@ mod tests {
             .expect("refusal body");
         let body: serde_json::Value = serde_json::from_slice(&body).expect("refusal JSON");
         assert_eq!(body["code"], "logs_plugin_required");
+    }
+
+    #[tokio::test]
+    async fn the_llama_cpp_log_is_not_running_without_a_slice() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        let response = logs_read(
+            State(state),
+            HeaderMap::new(),
+            Query(LogsReadQuery { source: "llama.cpp".into(), node_id: None }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .expect("engine log body");
+        let body: serde_json::Value = serde_json::from_slice(&body).expect("engine log JSON");
+        assert_eq!(body["source"], "llama.cpp");
+        assert_eq!(body["running"], false);
+        assert!(body["lines"].as_array().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_plugin_without_a_log_source_is_not_found() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        let response = logs_read(
+            State(state),
+            HeaderMap::new(),
+            Query(LogsReadQuery { source: "qdrant".into(), node_id: None }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_reads_another_machines_log() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        state.auth.write().await.profile = crate::profile::NodeProfile::Worker;
+        let response = logs_read(
+            State(state),
+            HeaderMap::new(),
+            Query(LogsReadQuery { source: "llama.cpp".into(), node_id: Some("other".into()) }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn the_cluster_console_answers_without_the_logs_plugin() {
+        let state = crate::gateway::testkit::secondary_admin_state("secondary").await;
+        let response = cluster_console(
+            ConnectionAuth,
+            State(state),
+            Query(ClusterLogsQuery {
+                deploy_id: None,
+                limit: Some(10),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .expect("console body");
+        let body: serde_json::Value = serde_json::from_slice(&body).expect("console JSON");
+        assert!(body["entries"].as_array().is_some());
     }
 }
 

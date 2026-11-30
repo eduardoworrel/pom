@@ -15,11 +15,12 @@ import { Button, Progress } from "./ui";
  * a holder downloaded) and **Rescan** for a file placed by hand. The card
  * cannot take a range until the model is there.
  */
-export function ModelPresence({ nodeId, machine, model }: { nodeId: string; machine: string; model: WholeModelEntry }) {
+export function ModelPresence({ nodeId, machine, model, mayDownload = true }: { nodeId: string; machine: string; model: WholeModelEntry; mayDownload?: boolean }) {
   const { t } = useI18n();
   return (
     <FilePresence
       nodeId={nodeId}
+      mayDownload={mayDownload}
       machine={machine}
       source={model.source}
       missing={model.source ? t("deployStudio.lacksModel") : t("deployStudio.lacksModelPlace")}
@@ -35,7 +36,14 @@ export type FileSource = { repo_id: string; revision: string | null; filename: s
  * needs there (vision projector, MTP draft): `missing` says what is missing,
  * `source` is where a holder downloaded it from (`null`: placed by hand).
  */
-export function FilePresence({ nodeId, machine, source, missing }: { nodeId: string; machine: string; source: FileSource | null; missing: string }) {
+export function FilePresence({ nodeId, machine, source, missing, mayDownload = true }: {
+  nodeId: string;
+  machine: string;
+  source: FileSource | null;
+  missing: string;
+  /** `false` on a worker that did not delegate its management: it refuses a download started from here. */
+  mayDownload?: boolean;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -95,7 +103,7 @@ export function FilePresence({ nodeId, machine, source, missing }: { nodeId: str
         {missing}
       </p>
       <div className="mt-1.5 flex flex-wrap gap-1">
-        {source && (
+        {source && mayDownload && (
           <Button size="sm" variant="outline" loading={busy === "download"} icon={<HardDriveDownload className="h-3 w-3" />} onClick={() => void download()}>
             {t("deployStudio.downloadHere")}
           </Button>
@@ -104,6 +112,9 @@ export function FilePresence({ nodeId, machine, source, missing }: { nodeId: str
           {t("deployStudio.rescan")}
         </Button>
       </div>
+      {source && !mayDownload && (
+        <p className="mt-1 text-[10px] leading-snug text-faint" data-testid="model-presence-not-delegated">{t("deployStudio.notDelegated")}</p>
+      )}
     </div>
   );
 }

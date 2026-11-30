@@ -154,10 +154,13 @@ boundary.
   node and the route retires the record once, and a saved re-enable waits for
   the restart its gossip subscription needs; the route and `save_relay` refuse
   the pair with `relay.everyone`, which the startup refuses too), cluster process
-  logs (`GET /api/ui/cluster-logs` answered by the logs plugin, 403
+  logs (`GET /api/ui/logs/read`, one machine's llama.cpp or plugin service
+  log - another machine's forwarded signed, admins only;
+  `GET /api/ui/cluster-console`, the core's in-memory tail with no
+  plugin; `GET /api/ui/cluster-logs` answered by the logs plugin, 403
   `logs_plugin_required` without it; `POST /api/ui/network/logs`, any
-  admin - a secondary forwards it to the principal, signed - refuses turning collection on unless the logs plugin is active on that
-  node, while turning it off always works), slice retention
+  admin - a secondary forwards it to the principal, signed - turns collection
+  on or off with or without the plugin), slice retention
   and the authenticated CRUD of the conversation history (`/api/ui/chat/history`).
   `GET /api/ui/plugins` (all profiles) lists local state for independent
   plugins restored or seen by the runtime (`crate::plugins`), each with its
@@ -473,6 +476,10 @@ boundary.
   split route; the route-option edges still connect its split stages even when
   the full head sorts between them. A partial overlap stays blocked.
   `undeploy` takes a whole pipeline off the air.
+- `webui/appearance.rs` - the Pieces wallpaper on the node (`LocalOnly`
+  `/api/ui/appearance*`): the choice, the operator's Unsplash key and the
+  added images (raster only, sniffed by magic bytes, content-hash ids) under
+  `<project root>/appearance/`. Contract in `http-api.md`.
 - `webui/https.rs` - the local CA for the interface (`LocalOnly`):
   `GET /api/ui/tls/ca` (fingerprint, trust state, a past refusal, whether this
   request may install), `GET /api/ui/tls/ca.crt` (the public certificate as a
@@ -752,6 +759,17 @@ boundary.
   also held back on the plugin engine path until the stages' receipts are in);
   the caller relays the answer and records `x_pom.payment`
   (`tap_payment`). See `docs/subsystems/payments.md`.
+- `remote_management.rs` - admin delegation, admin side: `forward_layer`
+  re-sends a `/api/ui/plugins*` or `/api/ui/plugin-catalog*` call that names
+  another machine (`?node_id=`) to it, signed by this node
+  (`GatewayState::control_call`), after this node's gate let its operator
+  through; never a plugin's own interface (`forwards`) and never a call another
+  node signed. The worker decides in `webui::node_to_node_scope`
+  (`RemoteManagement`): delegated (`Config.admin_delegated`), its plugin surface
+  is `AnyAdmin` from another node; not delegated, a remote download is
+  `LocalOnly`. `webui/catalog.rs::save_admin_delegation`
+  (`POST /api/ui/network/admin-delegation`) is the worker's switch. See
+  `docs/subsystems/security-model.md` (Admin delegation).
 - `metering_verify.rs` - re-execution for the ledger (`node.reexecute`, an
   asynchronous job): cuts and loads each range of the local whole model, runs
   the head's sequence teacher-forced with each boundary's codec, and checks the
@@ -989,7 +1007,9 @@ change lands in the right place.
   the two-sided outcome are `docs/subsystems/file-transfer.md`.
 - `admin.rs` - `admin_routes()`: `GET /admin/nodes`, `POST /admin/nodes/:id/block` + `/unblock`,
   `DELETE /admin/nodes/:id`, `POST /admin/regenerate-key`, `GET+POST /admin/api-keys`,
-  `DELETE /admin/api-keys/:key`, `GET /admin/transfer-offers` (the same offers as
+  `DELETE /admin/api-keys/:key`, `POST /admin/api-keys/:key/plugin-tools {enabled}` (turns the
+  `/mcp` permission on or off for an existing active key; 404 for an unknown or revoked one;
+  `PomDb::set_api_key_plugin_tools`), `GET /admin/transfer-offers` (the same offers as
   `transfer.rs::list_offers`), `GET /admin/slots` (local `/health` view of KV snapshots plus
   `prefix_auto_cache` index stats when Phase 3 is on) and
   `POST /admin/slots/:name?action=save|restore|erase` (the deployment-wide KV snapshot via

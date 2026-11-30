@@ -22,6 +22,8 @@ export type Brand = {
   /** Lockup per theme: `logo.light` in the light theme, `logo.dark` in the dark one. */
   logo: Record<"light" | "dark", string>;
   mark: string | null;
+  /** The macOS menu bar glyph (a template image), for the top bar's menu. */
+  menubar?: string | null;
   icon: string | null;
   favicon: string | null;
   icons: Record<string, string>;

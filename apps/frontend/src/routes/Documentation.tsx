@@ -28,6 +28,7 @@
  * Address: `?tab=`, `?guide=` and `?doc=` - every page is a shareable link.
  */
 import clsx from "clsx";
+import { isWindowFrame } from "../lib/windowFrame";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, BookOpen, ChevronRight, FileText, Layers, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -590,7 +591,9 @@ export function Documentation() {
       */}
       <nav
         className={clsx(
-          "w-full shrink-0 flex-col border-r border-line bg-surface sm:flex sm:w-[16.5rem]",
+          // Translucent in a dock window, like a macOS sidebar (the frame is see-through).
+          "w-full shrink-0 flex-col border-r border-line sm:flex sm:w-[16.5rem]",
+          isWindowFrame() ? "bg-surface/75" : "bg-surface",
           mobileReaderOpen ? "hidden" : "flex",
         )}
       >
@@ -662,7 +665,6 @@ export function Documentation() {
                     <span className="w-full truncate text-[0.82rem] font-medium leading-snug">
                       {g.label}
                     </span>
-                    <span className="w-full text-[0.68rem] leading-snug text-faint">{g.summary}</span>
                   </button>
                 );
               })}
@@ -695,9 +697,6 @@ export function Documentation() {
                       >
                         <span className="w-full truncate text-[0.82rem] font-medium leading-snug">
                           {document.title}
-                        </span>
-                        <span className="w-full truncate text-[0.68rem] leading-snug text-faint">
-                          {document.code}
                         </span>
                       </button>
                     );
@@ -742,9 +741,6 @@ export function Documentation() {
                       className="flex min-w-0 flex-col items-start rounded-md px-2 py-1.5 text-left text-muted transition-colors hover:bg-line/40 hover:text-fg"
                     >
                       <span className="w-full truncate text-[0.8rem] leading-snug">{document.title}</span>
-                      <span className="w-full truncate text-[0.62rem] leading-tight text-faint">
-                        {document.code}
-                      </span>
                     </button>
                   ))}
                 </div>
@@ -775,7 +771,6 @@ export function Documentation() {
                       )}
                     >
                       <span className="w-full truncate text-[0.8rem] leading-snug">{document.title}</span>
-                      <span className="w-full truncate text-[0.62rem] leading-tight text-faint">{document.code}</span>
                     </button>
                   ))}
                 </div>
@@ -808,7 +803,7 @@ export function Documentation() {
         ref={readerRef}
         data-testid="docs-reader"
         className={clsx(
-          "min-w-0 flex-1 overflow-y-auto sm:block",
+          "min-w-0 flex-1 overflow-y-auto bg-ink sm:block",
           mobileReaderOpen ? "block" : "hidden",
         )}
       >
