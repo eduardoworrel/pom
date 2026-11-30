@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDemoUser } from "../lib/session";
 import type { ReactNode } from "react";
@@ -22,6 +23,7 @@ import { usePublicLocator, type PublicLocator } from "../lib/publicLocator";
 import { usePublicStats, usePublicStatsMany } from "../lib/publicStats";
 import { CloudMap, type MapNetwork } from "../components/CloudMap";
 import { CloudTotals } from "../components/CloudTotals";
+import { CloudList, YourNetworks, type ListNetwork } from "../components/CloudList";
 import { reloadPanel } from "../lib/windowFrame";
 import { useCluster, useInvalidate, useMemberships, useNetworkInfo, useNode } from "../lib/queries";
 import { useToast } from "../lib/toast";
@@ -159,6 +161,8 @@ export function PublicNetworks() {
   // The map over the list (POM Cloud overview); hidden or shown per browser.
   const [mapShown, setMapShown] = useState(() => localStorage.getItem(MAP_HIDDEN) !== "1");
   const [joinableOnly, setJoinableOnly] = useState(false);
+  // The network under the pointer, on the map or in the list: both mark it.
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const memberships = useMemberships();
   // "Do not show again" on the discovery-off card; the quick setup stays in the tab row.
   const [offCardDismissed, setOffCardDismissed] = useState(readOffCardDismissed);
@@ -167,6 +171,7 @@ export function PublicNetworks() {
   // The browser hands out its location only on HTTPS or localhost; POM runs on plain HTTP by default.
   const canLocate = typeof window !== "undefined" && window.isSecureContext === true && typeof navigator !== "undefined" && Boolean(navigator.geolocation);
   const narrow = useNarrowScreen();
+  // Wide screens put the list beside the map; the table is for a hidden map.
   const [withinKm, setWithinKm] = useState(0);
   const [latencyAsked, setLatencyAsked] = useState(false);
   const [selected, setSelected] = useState<Row | null>(null);
@@ -423,6 +428,36 @@ export function PublicNetworks() {
     if (!found) return undefined;
     return found.validator ? "validator" : found.role === "worker" ? "worker" : "visitor";
   };
+  const listNetworks: ListNetwork[] = rows
+    .filter((row) => row.kind !== "own")
+    .map((row) => {
+      const { network } = row;
+      const published = publishedStats[network.publisher_key];
+      return {
+        id: network.fingerprint,
+        name: network.name || network.cluster_id,
+        place: placeOf(network),
+        distanceKm: distanceKm(network.location, viewerLocation),
+        latency: latencies[network.publisher_key],
+        machines: published?.nodeCount,
+        vramMb: published?.vramTotalMb,
+        models: published?.models,
+        joinable: joinable(network),
+        incompatible: Boolean(protocolGap(network.protocol, ourProtocol)),
+        cached: row.kind === "public" && Boolean(liveFingerprints) && !liveFingerprints!.has(network.fingerprint),
+        role: roleIn(network),
+        gap: protocolGap(network.protocol, ourProtocol),
+      };
+    });
+  const latencyByName = (name: string) => {
+    const row = others.find((entry) => (entry.network.name || entry.network.cluster_id).toLowerCase() === name.toLowerCase());
+    return row ? latencies[row.network.publisher_key] : undefined;
+  };
+  const wide = mapShown && !narrow;
+  const selectById = (id: string) => {
+    const row = rows.find((entry) => entry.network.fingerprint === id);
+    if (row) setSelected(row);
+  };
   const mapNetworks: MapNetwork[] = rows
     .filter((row) => row.kind !== "own" && row.network.location)
     .map((row) => {
@@ -647,30 +682,6 @@ export function PublicNetworks() {
               </div>
             )}
           </div>
-          {mapShown && (
-            <div data-testid="cloud-overview" className="shrink-0 space-y-3 border-b border-line px-3 py-3 sm:px-5">
-              <CloudTotals
-                networks={others.map((row) => ({ name: row.network.name || row.network.cluster_id, publisherKey: row.network.publisher_key, joinable: joinable(row.network), latency: latencies[row.network.publisher_key] }))}
-                stats={publishedStats}
-                joinableOnly={joinableOnly}
-                onToggleJoinable={() => setJoinableOnly((on) => !on)}
-                t={t}
-              />
-              <div className="mx-auto max-w-4xl">
-                <CloudMap
-                  networks={mapNetworks}
-                  viewer={viewerLocation ? { ...viewerLocation, label: ownNetwork?.name || node.data?.hostname || "" } : null}
-                  selectedId={selectedRow?.network.fingerprint ?? null}
-                  onSelect={(id) => {
-                    const row = rows.find((entry) => entry.network.fingerprint === id);
-                    if (row) setSelected(row);
-                  }}
-                  onSetLocation={canLocate ? useBrowserLocation : undefined}
-                  t={t}
-                />
-              </div>
-            </div>
-          )}
           <div className="flex shrink-0 justify-end px-3 pt-1 sm:px-5">
             <button
               type="button"
@@ -681,7 +692,57 @@ export function PublicNetworks() {
               {t(mapShown ? "cloudMap.hide" : "cloudMap.show")}
             </button>
           </div>
-          {body}
+          {mapShown && (
+            <div data-testid="cloud-overview" className={clsx("space-y-3 px-3 pb-3 sm:px-5", wide ? "flex min-h-0 flex-1 flex-col" : "shrink-0 border-b border-line")}>
+              <CloudTotals
+                networks={others.map((row) => ({ name: row.network.name || row.network.cluster_id, publisherKey: row.network.publisher_key, joinable: joinable(row.network), latency: latencies[row.network.publisher_key] }))}
+                stats={publishedStats}
+                joinableOnly={joinableOnly}
+                onToggleJoinable={() => setJoinableOnly((on) => !on)}
+                t={t}
+              />
+              <div className={clsx(wide ? "flex min-h-0 flex-1 gap-3" : "mx-auto max-w-4xl")}>
+                <div className={clsx(wide && "min-w-0 flex-1")}>
+                  <CloudMap
+                    networks={mapNetworks}
+                    viewer={viewerLocation ? { ...viewerLocation, label: ownNetwork?.name || node.data?.hostname || "" } : null}
+                    selectedId={selectedRow?.network.fingerprint ?? null}
+                    highlightId={hoveredId}
+                    onHover={setHoveredId}
+                    onSelect={selectById}
+                    onSetLocation={canLocate ? useBrowserLocation : undefined}
+                    t={t}
+                  />
+                </div>
+                {wide && (
+                  <div data-testid="cloud-column" className="flex min-h-0 w-[26rem] shrink-0 flex-col gap-3">
+                    <YourNetworks
+                      ownName={ownNetwork?.name || node.data?.hostname || ""}
+                      memberships={memberships.data?.remote ?? []}
+                      latencyOf={latencyByName}
+                      t={t}
+                    />
+                    {rows.length === 0 && body}
+                    {rows.length > 0 && (
+                      <CloudList
+                        networks={listNetworks}
+                        highlightId={hoveredId}
+                        selectedId={selectedRow?.network.fingerprint ?? null}
+                        onHover={setHoveredId}
+                        onSelect={selectById}
+                        onJoin={(id) => {
+                          const row = rows.find((entry) => entry.network.fingerprint === id);
+                          if (row) openLobby(row.network, joinable(row.network));
+                        }}
+                        t={t}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {!wide && body}
           {known && total > 0 && (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-raised/40 px-4 py-2 text-[0.7rem] text-muted sm:px-5" data-testid="public-networks-pagination">
               <span className="flex items-center gap-2">

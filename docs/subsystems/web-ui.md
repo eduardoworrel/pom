@@ -224,6 +224,10 @@ Over its list sit a totals strip and a world map of the public networks
 bundled (`lib/worldOutline.ts`, Natural Earth 1:110m, public domain), so it
 draws with no tiles; dots are sized by machines, coloured by the latency the
 node measured, and this machine is a "You" pin linked to its memberships.
+The map zooms (wheel, +/-) and pans, and merges close networks into a
+numbered cluster. On a wide screen the list stands beside it - your networks
+first, then compact rows of the others, sortable - and a row and its dot mark
+each other; hiding the map brings back the full table.
 Joining, the joined networks and leaving them live on that screen too. My Machine lists
 the joined networks (`components/MembershipsPanel.tsx`, plan task 6.5): disk
 limit for the worker and validator memberships, delegation for the one

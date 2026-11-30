@@ -3938,3 +3938,21 @@ cloudTotals.filterOn,filter on - press to clear,filtro ligado - pressione para l
 cloudTotals.filterOff,press to show only these,pressione para mostrar só estas
 cloudTotals.nearest,Nearest,Mais próxima
 cloudTotals.measureHint,measure latency to see,meça a latência para ver
+cloudMap.cluster,{count} networks here - zoom in,{count} redes aqui - aproxime
+cloudMap.zoomIn,Zoom in,Aproximar
+cloudMap.zoomOut,Zoom out,Afastar
+cloudMap.fit,Whole world,Mundo inteiro
+cloudList.yours,Your networks,Suas redes
+cloudList.own,own,própria
+cloudList.ownServing,Serving here,Servindo aqui
+cloudList.ownIdle,Not serving - this machine works for {name},Sem servir - esta máquina trabalha para {name}
+cloudList.chat,Chat,Chat
+cloudList.public,Public networks,Redes públicas
+cloudList.publicCount,"{count, plural, one {# network} other {# networks}}","{count, plural, one {# rede} other {# redes}}"
+cloudList.sortMachines,Most machines,Mais máquinas
+cloudList.sortVram,Most VRAM,Mais VRAM
+cloudList.cached,seen earlier,vista antes
+cloudList.updateToJoin,Update to join,Atualize para entrar
+cloudList.olderRelease,Older release,Versão anterior
+cloudList.join,Join,Entrar
+cloudList.lobby,Lobby,Lobby

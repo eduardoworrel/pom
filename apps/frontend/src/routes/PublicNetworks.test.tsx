@@ -173,6 +173,9 @@ function serve(local?: (typeof networks)[number]) {
 }
 
 beforeEach(() => {
+  // The table's tests run with the map hidden, which keeps the table on a
+  // wide screen; the map's tests turn it back on.
+  localStorage.setItem("pom.networks.map-hidden", "1");
   vi.stubGlobal("fetch", publicHealth);
   mocks.stored = [];
   mocks.knownRequests = [];
@@ -205,7 +208,8 @@ function openFilters() {
 }
 
 describe("PublicNetworks", () => {
-  it("draws the networks on the map over the list, and the map can be hidden", async () => {
+  it("draws the networks on the map beside the list, and the map can be hidden", async () => {
+    localStorage.setItem("pom.networks.map-hidden", "0");
     render(
       <LocaleProvider initialLocale="en">
         <PublicNetworks />
@@ -216,8 +220,18 @@ describe("PublicNetworks", () => {
     expect(screen.getByTestId("cloud-map")).toBeTruthy();
     // Every listed network with coordinates is a dot.
     expect(screen.getByTestId("cloud-dot-fingerprint-curitiba")).toBeTruthy();
+    // Wide screen: the compact list stands beside the map, and a row and its
+    // dot mark each other.
+    const row = screen.getByTestId("cloud-row-fingerprint-curitiba");
+    fireEvent.mouseEnter(row);
+    expect(screen.getByTestId("cloud-dot-fingerprint-curitiba").getAttribute("data-highlighted")).toBe("true");
+    fireEvent.mouseLeave(row);
+    fireEvent.mouseEnter(screen.getByTestId("cloud-dot-fingerprint-curitiba"));
+    expect(screen.getByTestId("cloud-row-fingerprint-curitiba").getAttribute("data-highlighted")).toBe("true");
     fireEvent.click(screen.getByTestId("cloud-map-toggle"));
     expect(screen.queryByTestId("cloud-map")).toBeNull();
+    // With the map hidden the full table is back.
+    expect(screen.getAllByRole("columnheader").length).toBeGreaterThan(3);
     fireEvent.click(screen.getByTestId("cloud-map-toggle"));
     expect(screen.getByTestId("cloud-map")).toBeTruthy();
   });

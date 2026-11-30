@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CloudMap, dotRadius, latencyColor, type MapNetwork } from "./CloudMap";
+import { clampView, CloudMap, clusterPoints, dotRadius, latencyColor, zoomView, type MapNetwork } from "./CloudMap";
+import { sortNetworks, type ListNetwork } from "./CloudList";
 import { cloudTotals } from "./CloudTotals";
 import { project } from "../lib/worldOutline";
 
@@ -16,7 +17,7 @@ describe("CloudMap", () => {
   afterEach(cleanup);
 
   it("places a dot per network, coloured by its latency", () => {
-    render(<CloudMap networks={[network("fast", { latency: 30 }), network("far", { latency: 420 })]} viewer={null} onSelect={() => undefined} t={t} />);
+    render(<CloudMap networks={[network("fast", { latency: 30 }), network("far", { latency: 420, latitude: -30, longitude: 140 })]} viewer={null} onSelect={() => undefined} t={t} />);
     expect(screen.getByTestId("cloud-dot-fast").getAttribute("data-latency")).toBe("30");
     expect(screen.getByTestId("cloud-dot-far").getAttribute("data-latency")).toBe("420");
     expect(latencyColor(30)).toContain("lime");
@@ -27,7 +28,7 @@ describe("CloudMap", () => {
   it("pins this machine and links it to the networks it is in", () => {
     render(
       <CloudMap
-        networks={[network("work", { role: "worker" }), network("visit", { role: "visitor" }), network("other")]}
+        networks={[network("work", { role: "worker" }), network("visit", { role: "visitor", latitude: 50, longitude: 8 }), network("other", { latitude: 35, longitude: 139 })]}
         viewer={{ latitude: -23.5, longitude: -46.6, label: "Studio" }}
         onSelect={() => undefined}
         t={t}
@@ -59,6 +60,39 @@ describe("CloudMap", () => {
   });
 });
 
+describe("map zoom and clusters", () => {
+  afterEach(cleanup);
+
+  it("merges close networks into a numbered dot that zooms in when clicked", () => {
+    render(
+      <CloudMap
+        networks={[network("a", { latitude: 40, longitude: -3 }), network("b", { latitude: 40.5, longitude: -3.5 }), network("c", { latitude: -33, longitude: 151 })]}
+        viewer={null}
+        onSelect={() => undefined}
+        t={t}
+      />,
+    );
+    expect(screen.getByTestId("cloud-cluster-2")).toBeTruthy();
+    expect(screen.getByTestId("cloud-dot-c")).toBeTruthy();
+    const svg = screen.getByRole("img");
+    expect(svg.getAttribute("data-zoom")).toBe("1.00");
+    fireEvent.click(screen.getByTestId("cloud-cluster-2"));
+    expect(Number(svg.getAttribute("data-zoom"))).toBeGreaterThan(1);
+    fireEvent.click(screen.getByTestId("cloud-zoom-fit"));
+    expect(svg.getAttribute("data-zoom")).toBe("1.00");
+    fireEvent.click(screen.getByTestId("cloud-zoom-in"));
+    expect(svg.getAttribute("data-zoom")).toBe("1.50");
+  });
+
+  it("keeps the view inside the world", () => {
+    expect(clampView({ x: -50, y: -50, w: 1000, h: 1000 })).toEqual({ x: 0, y: 0, w: 360, h: 148 });
+    const zoomed = zoomView({ x: 0, y: 0, w: 360, h: 148 }, 2, { x: 180, y: 74 });
+    expect(zoomed.w).toBe(180);
+    expect(zoomed.x).toBe(90);
+    expect(clusterPoints([{ id: "a", x: 0, y: 0 }, { id: "b", x: 1, y: 1 }, { id: "c", x: 50, y: 50 }], 6).map((g) => g.ids)).toEqual([["a", "b"], ["c"]]);
+  });
+});
+
 describe("cloudTotals", () => {
   it("adds what the networks published and finds the nearest measured one", () => {
     const totals = cloudTotals(
@@ -74,5 +108,15 @@ describe("cloudTotals", () => {
     );
     expect(totals).toMatchObject({ networks: 3, publishing: 2, machines: 8, vramMb: 48 * 1024, models: 2, joinable: 2 });
     expect(totals.nearest).toEqual({ name: "B", latency: 40 });
+  });
+});
+
+describe("sortNetworks", () => {
+  const item = (id: string, extra: Partial<ListNetwork>): ListNetwork => ({ id, name: id, place: "", distanceKm: null, latency: undefined, joinable: true, incompatible: false, cached: false, ...extra });
+  it("orders by the chosen value and puts what lacks it last", () => {
+    const list = [item("b", { latency: 200, machines: 3 }), item("a", { latency: 40 }), item("c", { machines: 30 })];
+    expect(sortNetworks(list, "latency").map((n) => n.id)).toEqual(["a", "b", "c"]);
+    expect(sortNetworks(list, "machines").map((n) => n.id)).toEqual(["c", "b", "a"]);
+    expect(sortNetworks(list, "name").map((n) => n.id)).toEqual(["a", "b", "c"]);
   });
 });

@@ -449,7 +449,14 @@ while the node does not answer.
   `usePublicStatsMany`, coloured by measured latency, ringed when joinable,
   dashed when on another protocol, a halo for a city-level location; the
   "You" pin from the browser's or the own network's location, with a line to
-  each membership, matched by name). The outline is `lib/worldOutline.ts`
+  each membership, matched by name; wheel and +/- zoom, drag pans, close
+  networks merge into a numbered cluster that zooms in on click). On a wide
+  screen with the map shown, `components/CloudList.tsx` stands beside it in
+  place of the table: `YourNetworks` (own network, memberships, the serving
+  one marked, Chat links) and `CloudList` (compact rows sortable by latency,
+  distance, machines, VRAM or name on the loaded page); a row and its dot mark
+  each other (`hoveredId`). Hiding the map brings the table back; a phone keeps
+  the cards under the map. The outline is `lib/worldOutline.ts`
   (Natural Earth 1:110m land, public domain, bundled). Tests in
   `components/CloudMap.test.tsx` and `PublicNetworks.test.tsx`.
 - Network protocol: `PublicNetworks.tsx` `protocolGap` greys a network on
