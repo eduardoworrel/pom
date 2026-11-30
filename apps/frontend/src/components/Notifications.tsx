@@ -34,7 +34,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { bytes, duration, rate, since } from "../lib/format";
-import { useAdminAccess, useJobs, useOffers, useTransfers } from "../lib/queries";
+import { dismissEndedMembership, useAdminAccess, useJobs, useMemberships, useOffers, useTransfers } from "../lib/queries";
 import {
   dismissDefaultPasswordNotice,
   markDefaultPasswordNoticeRead,
@@ -231,6 +231,18 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
   // An answer to something this machine asked. A standing approval (it was
   // admitted before) answers nothing and is shown in the lobby instead.
   const answeredRequests = (admissionRequests.data ?? []).filter((request) => request.status !== "pending" && !request.standing);
+  // Networks that ended this machine's membership: banned, or a visitor's
+  // approval expired after a day unseen. Kept until dismissed.
+  const memberships = useMemberships();
+  const endedMemberships = memberships.data?.ended ?? [];
+  async function dismissEnded(networkId: string) {
+    try {
+      await dismissEndedMembership(networkId);
+      await memberships.refetch();
+    } catch (e) {
+      toast.fromError(t("notifications.endedDismissFailed"), e);
+    }
+  }
   const [joinKey, setJoinKey] = useState<string | null>(null);
   async function joinApproved(key: string) {
     setJoinKey(key);
@@ -275,11 +287,11 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
   const passwordNoticeUnread = passwordNotice && passwordNoticeState === "unread";
   const [passwordNoticeFresh, setPasswordNoticeFresh] = useState(false);
   const count = running.length + unreadFinished.length + moving.length + waiting.length + pluginConfirms.length + unreadNotices
-    + pendingAdmissions.length + answeredRequests.length
+    + pendingAdmissions.length + answeredRequests.length + endedMemberships.length
     + (passwordNoticeUnread ? 1 : 0);
   const hasItems = passwordNotice
     || running.length + finished.length + moving.length + waiting.length + pluginConfirms.length + pluginNotices.length
-      + pendingAdmissions.length + answeredRequests.length > 0;
+      + pendingAdmissions.length + answeredRequests.length + endedMemberships.length > 0;
 
   useEffect(() => {
     if (!open) {
@@ -409,6 +421,28 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
                         {/* The decision is taken inside the candidate's thread, after talking. */}
                         <Button size="sm" variant="primary" onClick={() => { setOpen(false); navigate(`/network-chat?lobby=${encodeURIComponent(record.node_id)}`); }}>
                           {t("notifications.admissionTalk")}
+                        </Button>
+                      </>
+                    }
+                  />
+                </div>
+              ))}
+
+              {endedMemberships.map((ended) => (
+                <div key={ended.network_id} data-testid={`membership-ended-${ended.network_id}`}>
+                  <Row
+                    icon={<UserPlus className="h-3.5 w-3.5 text-rose" />}
+                    title={t(ended.reason === "expired" ? "notifications.membershipExpired" : "notifications.membershipBanned", { name: ended.name })}
+                    detail={t(ended.reason === "expired" ? "notifications.membershipExpiredDetail" : "notifications.membershipBannedDetail")}
+                    footer={
+                      <>
+                        {ended.reason === "expired" && (
+                          <Button size="sm" variant="primary" onClick={() => { setOpen(false); navigate("/networks"); }}>
+                            {t("notifications.membershipAskAgain")}
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => void dismissEnded(ended.network_id)}>
+                          {t("notifications.dismiss")}
                         </Button>
                       </>
                     }

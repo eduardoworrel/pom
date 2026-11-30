@@ -536,6 +536,10 @@ Per-file list:
   token: pulsing dots and a message that rotates (`lib/chatWaiting.ts`), with
   the "starting our engines" set while the deployment wakes from idle. It is
   not drawn while the model is thinking, which has its own line.
+- `Notifications.tsx` lists the memberships a network ended
+  (`MembershipsView.ended`: banned, or a visitor's approval expired after a
+  day unseen), with "Ask again" (to `/networks`) for an expiry and Dismiss
+  (`dismissEndedMembership`).
 - `ConnectionStatus.tsx` counts visitors apart (`connection-visitors`, from
   the node's `visitors`): they are not machines of the network.
 - `ConnectionStatus.tsx` - `ConnectionBadge`, on every member (worker or

@@ -614,6 +614,8 @@ pub(super) async fn join_network(
         membership.inference_port =
             Some(updated.memberships.next_inference_port(updated.inference_port_or_default()));
     }
+    // Joining again clears the notice of how it ended before.
+    updated.memberships.ended.retain(|entry| entry.network_id != target_id);
     if let Err(refusal) = updated.memberships.insert(&own_id, membership.clone()) {
         return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
     }

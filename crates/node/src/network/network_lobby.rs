@@ -372,6 +372,10 @@ pub struct AdmissionRecord {
     /// change it, and its announce (`admin/delegated-v1`) is the live state.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin_delegated: bool,
+    /// When an approved visitor was last seen live (Unix seconds); the
+    /// principal expires one unseen for `membership::VISITOR_EXPIRY_SECS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<i64>,
 }
 
 /// Admission records kept at once; the oldest decided ones go first. The
@@ -446,6 +450,7 @@ pub fn apply_admission_request(
         account: None,
         validator: false,
         admin_delegated: false,
+        last_seen_at: None,
         node_id: node_id.to_string(),
         card,
         role,

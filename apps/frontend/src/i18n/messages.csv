@@ -3979,3 +3979,10 @@ topbar.visitorCount,"{count, plural, one {# visitor} other {# visitors}}","{coun
 network.visitorsCount,"{count, plural, one {# visitor} other {# visitors}}","{count, plural, one {# visitante} other {# visitantes}}"
 network.visitorsDetail,"Machines that use this network's models through an admin. They serve nothing and are not part of the cluster, so no count, total or map of the network includes them.","Máquinas que usam os modelos desta rede por meio de um admin. Elas não servem nada e não fazem parte do cluster, então nenhuma contagem, total ou mapa da rede as inclui."
 network.metricsVisitors,"+ {count, plural, one {# visitor} other {# visitors}}, apart","+ {count, plural, one {# visitante} other {# visitantes}}, à parte"
+notifications.membershipExpired,Your access to {name} expired,Seu acesso a {name} expirou
+notifications.membershipExpiredDetail,This machine went a day without using the network. An admin must approve it again.,Esta máquina ficou um dia sem usar a rede. Um admin precisa aprová-la de novo.
+notifications.membershipBanned,Removed from {name},Removida de {name}
+notifications.membershipBannedDetail,The network's admins removed this machine.,Os admins da rede removeram esta máquina.
+notifications.membershipAskAgain,Ask again,Pedir de novo
+notifications.dismiss,Dismiss,Dispensar
+notifications.endedDismissFailed,Could not dismiss the notice,Não foi possível dispensar o aviso

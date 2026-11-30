@@ -85,6 +85,7 @@ pub(super) fn routes() -> Router<GatewayState> {
             axum::routing::put(update_membership).delete(delete_membership),
         )
         .route("/api/ui/memberships/:id/unload", post(unload_membership))
+        .route("/api/ui/memberships/ended/:id", axum::routing::delete(dismiss_ended))
         .route("/api/ui/network/join", post(join_network))
         .route(
             "/api/ui/network/admissions",

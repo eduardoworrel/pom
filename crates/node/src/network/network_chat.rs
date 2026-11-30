@@ -668,6 +668,27 @@ impl NetworkChat {
         }
     }
 
+    /// Notes `now` as the last time each approved visitor in `seen` was live
+    /// (`membership::VISITOR_EXPIRY_SECS`). Saved only when something moved
+    /// by a minute or more, so a tick writes nothing while nothing changed.
+    pub fn note_visitors_seen(&self, seen: &std::collections::HashSet<String>, now: i64) {
+        let mut records = self.admissions.lock().expect("admissions lock");
+        let mut changed = false;
+        for record in records.iter_mut() {
+            if record.status == crate::network_lobby::AdmissionStatus::Approved
+                && record.role == crate::config::EnrollmentRole::Visitor
+                && seen.contains(&record.node_id)
+                && record.last_seen_at.is_none_or(|at| now - at >= 60)
+            {
+                record.last_seen_at = Some(now);
+                changed = true;
+            }
+        }
+        if changed {
+            self.store_admissions(&records);
+        }
+    }
+
     pub fn admissions(&self) -> Vec<crate::network_lobby::AdmissionRecord> {
         self.admissions.lock().expect("admissions lock").clone()
     }
@@ -813,6 +834,7 @@ impl NetworkChat {
             account: None,
             validator: false,
             admin_delegated: false,
+            last_seen_at: None,
             node_id: node_id.to_string(),
             card: crate::network_lobby::LobbyCard {
                 hostname: hostname.to_string(),
@@ -873,6 +895,10 @@ impl NetworkChat {
             Some(status) => {
                 records[index].status = status;
                 records[index].decided_at = Some(chrono::Utc::now().to_rfc3339());
+                // An approval starts the visitor's inactivity clock anew.
+                if status == crate::network_lobby::AdmissionStatus::Approved {
+                    records[index].last_seen_at = Some(chrono::Utc::now().timestamp());
+                }
                 // Approved or declined, the conversation was about a request
                 // that no longer waits: the thread goes for every admin.
                 if status != crate::network_lobby::AdmissionStatus::Pending {

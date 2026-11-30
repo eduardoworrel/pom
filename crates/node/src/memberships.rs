@@ -206,7 +206,25 @@ pub struct RemoteMembership {
 pub struct Memberships {
     #[serde(default)]
     pub remote: Vec<RemoteMembership>,
+    /// Memberships a network ended (banned, or a visitor's approval expired),
+    /// kept until the operator dismisses the notice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended: Vec<EndedMembership>,
 }
+
+/// A membership the network ended, for the operator's notice.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EndedMembership {
+    pub network_id: NetworkId,
+    pub name: String,
+    /// `banned` or `expired` (a visitor unseen for a day).
+    pub reason: String,
+    /// When this node learned it (Unix seconds).
+    pub at: i64,
+}
+
+/// Notices of ended memberships kept at once; the oldest go first.
+pub const ENDED_KEPT: usize = 20;
 
 /// Why a join is refused before any request leaves the node.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,8 +295,16 @@ impl std::fmt::Display for JoinRefusal {
 }
 
 impl Memberships {
+    /// Records that a network ended this machine's membership.
+    pub fn note_ended(&mut self, ended: EndedMembership) {
+        self.ended.retain(|entry| entry.network_id != ended.network_id);
+        self.ended.push(ended);
+        let excess = self.ended.len().saturating_sub(ENDED_KEPT);
+        self.ended.drain(..excess);
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.remote.is_empty()
+        self.remote.is_empty() && self.ended.is_empty()
     }
 
     pub fn get(&self, id: &NetworkId) -> Option<&RemoteMembership> {

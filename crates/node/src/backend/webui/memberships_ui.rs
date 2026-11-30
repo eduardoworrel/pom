@@ -102,6 +102,8 @@ pub(super) async fn list_memberships(
             "peers": own_peers,
         },
         "remote": remote,
+        // Networks that ended a membership (banned, expired), until dismissed.
+        "ended": config.memberships.ended,
         "worker_network_id": config.memberships.worker().map(|m| m.network_id.as_str().to_string()),
     }))
     .into_response()
@@ -184,6 +186,28 @@ async fn apply_to_contexts(own: &crate::config::Config) {
         config.admin_delegated = membership.delegated;
         config.serving_quotas = membership.quotas;
     }
+}
+
+/// `DELETE /api/ui/memberships/ended/{id}` - dismisses the notice of a
+/// membership that network ended.
+pub(super) async fn dismiss_ended(
+    _auth: ConnectionAuth,
+    State(state): State<GatewayState>,
+    Path(id): Path<String>,
+) -> Response {
+    let id = crate::memberships::NetworkId::new(id.trim());
+    let mut config = state.auth.write().await;
+    let mut updated = config.clone();
+    let before = updated.memberships.ended.len();
+    updated.memberships.ended.retain(|entry| entry.network_id != id);
+    if updated.memberships.ended.len() == before {
+        return (StatusCode::NOT_FOUND, Json(json!({ "reason": "no_notice" }))).into_response();
+    }
+    if let Err(error) = updated.save() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+    }
+    *config = updated;
+    Json(json!({ "dismissed": id.as_str() })).into_response()
 }
 
 /// `DELETE /api/ui/memberships/{id}` - leaves that membership, as

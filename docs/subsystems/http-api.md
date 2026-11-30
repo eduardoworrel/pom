@@ -922,6 +922,19 @@ worker membership gets a runtime and an inference port.
 `POST /api/ui/memberships/{id}/unload` (LocalOnly) stops serving it; the
 membership stays.
 
+**Visitor expiry.** An approved visitor unseen for a day
+(`membership::VISITOR_EXPIRY_SECS`, 24 h; workers and validators exempt)
+is revoked by the principal (`webui::membership::spawn_visitor_expiry`,
+every 5 min): a revocation like a ban, signed with `reason: "expired"`
+(a ban carries no `reason` and signs as before). The admission record keeps
+`last_seen_at`, refreshed while the visitor is live and reset by an
+approval; only a new approval by an admin lets it back. The visitor's node
+learns the revocation like a ban, ends that membership and keeps a notice
+in `pom.json` `memberships.ended` (`{network_id, name, reason, at}`),
+listed by `GET /api/ui/memberships` as `ended` and dismissed with
+`DELETE /api/ui/memberships/ended/{id}` (404 `no_notice`); joining that
+network again clears it. The bell shows it, with "Ask again" for an expiry.
+
 **Visitors apart.** Visitors are not part of the cluster. `/api/ui/cluster`
 leaves them out of `peers` (and so out of the map, the coverage and the
 routes) and lists them in `visitors: [{node_id, short_id, hostname,

@@ -3820,6 +3820,7 @@ mod network_pick_tests {
     fn setup() -> (Memberships, Vec<RemoteModels>) {
         let memberships = Memberships {
             remote: vec![member("bbbbbbbbbbbbbbbbbbbb", "B"), member("cccccccccccccccccccc", "C")],
+            ended: Vec::new(),
         };
         let remotes = vec![
             RemoteModels {

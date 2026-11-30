@@ -520,6 +520,13 @@ boundary.
   for a membership without a runtime (visitor, validator);
   `metering_verify::does_not_fit` voids a
   re-execution that would not fit beside the serving slice.
+- Visitor expiry: `webui/membership.rs::spawn_visitor_expiry` (principal,
+  every 5 min) notes live visitors (`NetworkChat::note_visitors_seen`,
+  `AdmissionRecord.last_seen_at`) and revokes those unseen for
+  `membership::VISITOR_EXPIRY_SECS` (`expired_visitors`, `expire_visitor`:
+  `membership::revoke_for` with `REASON_EXPIRED`). The visitor's revocation
+  keeper records `Memberships::note_ended`; `memberships_ui.rs::dismiss_ended`
+  clears the notice. See `http-api.md`, "Visitor expiry".
 - Visitors apart: `webui/cluster.rs::cluster` partitions them out of `peers`
   into `visitors` (by `Network::peer_is_visitor`, the vouched role);
   `webui/membership.rs::connection_status` counts them in `visitors`, not

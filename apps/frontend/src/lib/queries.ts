@@ -961,6 +961,21 @@ export interface MembershipsView {
   remote: RemoteMembershipView[];
   /** The network this machine works for, if any; then the own one serves no model. */
   worker_network_id: string | null;
+  /** Memberships a network ended (banned, or a visitor's approval expired), until dismissed. */
+  ended?: EndedMembership[];
+}
+
+export interface EndedMembership {
+  network_id: string;
+  name: string;
+  reason: "banned" | "expired";
+  /** When this node learned it, unix seconds. */
+  at: number;
+}
+
+/** Dismisses the notice of a membership a network ended. */
+export function dismissEndedMembership(networkId: string) {
+  return api.del(`/api/ui/memberships/ended/${encodeURIComponent(networkId)}`);
 }
 
 /** The own network and the memberships; the operator's own view only. */
