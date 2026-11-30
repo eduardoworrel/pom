@@ -1068,10 +1068,7 @@ mod tests {
             super::http::TEST_MEMBER_STATES
                 .with(|states| states.borrow_mut().insert(member.network_id.clone(), state));
         }
-        let app = super::http::build_app(own.clone()).layer(middleware::from_fn_with_state(
-            own.clone(),
-            super::http::membership_dispatch,
-        ));
+        let app = super::http::with_membership_dispatch(own.clone(), super::http::build_app(own.clone()));
         let user = crate::user_session::UserIdentity {
             user_id: "e2e".into(),
             label: "Ana".into(),
@@ -1116,6 +1113,15 @@ mod tests {
         assert_eq!(read, (StatusCode::OK, "POM-NETWORK".to_string()));
         let cluster = call("GET", "/api/ui/cluster", true, None).await.unwrap();
         assert_eq!(cluster.status(), StatusCode::OK);
+        // A route with a path parameter, matched once by the member router
+        // (it used to fail with "Expected 1 but got 2").
+        let page = call("GET", "/admin-ui/pieces", true, None).await.unwrap();
+        let bytes = axum::body::to_bytes(page.into_body(), usize::MAX).await.unwrap();
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains("Wrong number of path arguments"),
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
         let write = call("POST", "/api/ui/network/settings", true, None).await.unwrap();
         assert!(
             matches!(write.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),

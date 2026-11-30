@@ -295,6 +295,18 @@ pub(crate) async fn membership_dispatch(
     }
 }
 
+/// A call naming a remote membership runs through that membership's own
+/// router (plan task 5.0), whose state is that network's. The dispatch wraps
+/// the router from outside: as a `Router::layer` it ran after routing, so the
+/// member router matched the path a second time and every handler with a
+/// `Path` extractor failed with "Expected 1 but got 2" (the demo's
+/// `/admin-ui/*path` pages, for one).
+pub(crate) fn with_membership_dispatch(state: GatewayState, app: Router) -> Router {
+    Router::new()
+        .fallback_service(app)
+        .layer(middleware::from_fn_with_state(state, membership_dispatch))
+}
+
 pub(crate) async fn start_gateway_with_ready(
     state: GatewayState,
     port: u16,
@@ -308,10 +320,7 @@ pub(crate) async fn start_gateway_with_ready(
     crate::user_session::announce_operator_path();
     let _ = crate::user_session::demo_mode();
     crate::gpu_arbiter::install(state.clone());
-    let app = build_app(state.clone())
-        // A call naming a remote membership runs through that membership's
-        // own router (plan task 5.0), whose state is that network's.
-        .layer(middleware::from_fn_with_state(state.clone(), membership_dispatch));
+    let app = with_membership_dispatch(state.clone(), build_app(state.clone()));
 
     // A visitor's delegated request runs through this same router.
     crate::delegation::install_router(app.clone());
