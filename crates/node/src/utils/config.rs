@@ -151,7 +151,10 @@ impl Default for NetworkAccessPolicy {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum EnrollmentRole {
+    // `node`/`infer`: the names before the 2026-10-17 rename.
+    #[serde(alias = "node")]
     Worker,
+    #[serde(alias = "infer")]
     Visitor,
 }
 
@@ -2037,6 +2040,15 @@ mod tests {
         let error = validate_network_settings(&settings)
             .expect_err("a public network without a location must not be saved");
         assert!(error.to_string().contains("city"));
+    }
+
+    #[test]
+    fn roles_saved_before_the_rename_still_read() {
+        let roles: Vec<EnrollmentRole> = serde_json::from_str(r#"["node","infer"]"#).unwrap();
+        assert_eq!(roles, vec![EnrollmentRole::Worker, EnrollmentRole::Visitor]);
+        let profile: crate::profile::NodeProfile = serde_json::from_str(r#""node""#).unwrap();
+        assert_eq!(profile, crate::profile::NodeProfile::Worker);
+        assert_eq!(serde_json::to_string(&EnrollmentRole::Worker).unwrap(), r#""worker""#);
     }
 
     #[test]

@@ -993,10 +993,21 @@ async fn async_main(
     // An earlier release kept the own network in standby while the node was
     // a member elsewhere; this release keeps both live (spec 2026-11-28).
     if let Some(config) = existing_config.as_mut() {
-        if crate::webui::standby::migrate_into_memberships(config)? {
-            config.save()?;
-            crate::webui::standby::discard();
-            info!("the own network is back from standby; the other network is now a membership");
+        // A standby file it cannot read is left in place with a warning: it is
+        // a leftover of an earlier release, never a reason not to start.
+        let mut migrated = config.clone();
+        match crate::webui::standby::migrate_into_memberships(&mut migrated) {
+            Ok(true) => {
+                *config = migrated;
+                config.save()?;
+                crate::webui::standby::discard();
+                info!("the own network is back from standby; the other network is now a membership");
+            }
+            Ok(false) => {}
+            Err(err) => warn!(
+                "ignoring the standby file of an earlier release ({}): {err:#}",
+                crate::webui::standby::standby_path().display()
+            ),
         }
         // A machine serves one network: a development state with several
         // worker memberships keeps the first (single-network workers spec).

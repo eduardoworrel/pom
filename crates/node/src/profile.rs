@@ -13,7 +13,11 @@ use std::fmt;
 #[serde(rename_all = "lowercase")]
 pub enum NodeProfile {
     Admin,
+    // `node`/`infer`: the names before the 2026-10-17 rename, still found in
+    // files saved by builds from before it (the standby file).
+    #[serde(alias = "node")]
     Worker,
+    #[serde(alias = "infer")]
     Visitor,
 }
 

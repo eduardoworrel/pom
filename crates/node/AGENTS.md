@@ -377,7 +377,11 @@ quotas), the join rules (`check_join`: never the own network, one membership
 per network), the delegation limit and the labels that disambiguate
 colliding names. `Config.memberships` persists them; each one's trust chain
 lives under `<root>/networks/<id>/`. At startup `webui::standby::migrate_into_memberships`
-moves a node saved by an earlier release (own network in standby) onto them.
+moves a node saved by an earlier release (own network in standby) onto them;
+it runs on a copy of the config, and a standby file it cannot read is left in
+place with a warning instead of stopping the start. `NodeProfile` and
+`EnrollmentRole` still read the names before the 2026-10-17 rename (`node`,
+`infer`) and write only `worker`/`visitor`.
 Work in progress on `feat/multi-network-membership`: nothing runs a remote
 membership yet (plan phases 2-3).
 
