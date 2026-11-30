@@ -1383,7 +1383,16 @@ pub(crate) async fn require_admin_for_surface(
         crate::webui::RouteScope::AnyAdmin => local_authority.is_some(),
         _ => true,
     };
-    let profile_access = (crate::webui::profile_can_access(profile, scope) && authority_access)
+    // A demonstration visitor routed to the worker membership's router keeps
+    // the demonstration's own surface (`http::DemoVisitorSurface`); the
+    // session gate (`user_may_call`) still refuses every write.
+    let demo_surface = request
+        .extensions()
+        .get::<super::http::DemoVisitorSurface>()
+        .map(|surface| surface.0);
+    let profile_access = demo_surface
+        .is_some_and(|own| !internal_node_request && crate::webui::profile_can_access(own, scope))
+        || (crate::webui::profile_can_access(profile, scope) && authority_access)
         || (!internal_node_request
             && crate::user_session::demo_previews_deploy(profile, &method, &path));
     if !profile_access && !internal_node_request {

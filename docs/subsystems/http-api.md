@@ -915,7 +915,8 @@ exists, `POST /api/ui/apply` on the own network is refused with
 slice journal is not restored at start. `POST /api/ui/network/join` takes
 `unload_own: bool`; a worker join is refused with `409 already_a_worker` (one
 exists), `own_network_has_members` (the own network has a live peer or a
-vouched member) or `own_network_serving` (the own runtime serves and
+member whose vouch still holds on its chain - a ledger entry of another
+network, or one nobody renews, counts for nothing) or `own_network_serving` (the own runtime serves and
 `unload_own` is not set); with it, the own runtime stops before the
 membership starts. Visitor and validator joins have no limit; only the
 worker membership gets a runtime and an inference port.

@@ -1052,6 +1052,8 @@ mod tests {
             cfg.admin_exposure = crate::config::AdminExposure::Network;
             cfg.admin_access_token = Some(crate::auth::hash_admin_password("person-secret").unwrap());
             cfg.connection_key = "own-connection-key".into();
+            // A demonstration node is the principal of its own network.
+            cfg.profile = crate::profile::NodeProfile::Admin;
         }
         let member_state = |id: &str, name: &str| {
             let mut member = demo_membership(id, crate::memberships::RemoteRole::Worker);
@@ -1113,6 +1115,23 @@ mod tests {
         assert_eq!(read, (StatusCode::OK, "POM-NETWORK".to_string()));
         let cluster = call("GET", "/api/ui/cluster", true, None).await.unwrap();
         assert_eq!(cluster.status(), StatusCode::OK);
+        // The demonstration keeps its own surface: the screens follow this
+        // node's profile, not the worker role it holds in the served network.
+        let own_profile = own.auth.read().await.profile.to_string();
+        assert_ne!(own_profile, "worker");
+        let json_of = |response: Response| async move {
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+        };
+        let node = call("GET", "/api/ui/node", true, None).await.unwrap();
+        assert_eq!(node.status(), StatusCode::OK);
+        let node = json_of(node).await;
+        assert_eq!(node["profile"], own_profile.as_str());
+        assert_eq!(node["network_name"], "POM-NETWORK");
+        let cluster = json_of(call("GET", "/api/ui/cluster", true, None).await.unwrap()).await;
+        assert_eq!(cluster["node"]["profile"], own_profile.as_str());
+        let deployments = call("GET", "/api/ui/deployments", true, None).await.unwrap();
+        assert_eq!(deployments.status(), StatusCode::OK);
         // A route with a path parameter, matched once by the member router
         // (it used to fail with "Expected 1 but got 2").
         let page = call("GET", "/admin-ui/pieces", true, None).await.unwrap();

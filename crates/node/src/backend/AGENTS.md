@@ -752,7 +752,11 @@ boundary.
   `after_gate`. A demonstration with a worker membership serves that network:
   its principal authorizes it (`demo_authorization`,
   `webui::network::spawn_demo_membership_authorizer`) and a person's browser
-  calls go to its router (`gateway::http::demo_visitor_network_when`); see
+  calls go to its router (`gateway::http::demo_visitor_network_when`), marked
+  `gateway::http::DemoVisitorSurface`: the profile gate and the `profile` that
+  `/api/ui/node` and `/api/ui/cluster` report follow this node's own profile,
+  so the screens stay the demonstration's (writes still stop at
+  `user_may_call`); see
   `security-model.md`. `user_keys.rs` serves a person's own `/api/ui/my-keys`. See
   `security-model.md`.
 - `quota.rs` - token budgets before the pipeline: `admit` asks the local logs

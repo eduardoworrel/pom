@@ -260,8 +260,11 @@ pub(crate) async fn membership_dispatch(
         };
         if let Some(id) = named {
             request.extensions_mut().insert(crate::registry::CallNetwork(id));
+            let own_profile = state.auth.read().await.profile;
+            request.extensions_mut().insert(DemoVisitorSurface(own_profile));
         }
     }
+    let demo_surface = request.extensions().get::<DemoVisitorSurface>().copied();
     let Some(named) = request.extensions().get::<crate::registry::CallNetwork>().cloned() else {
         return next.run(request).await;
     };
@@ -289,10 +292,56 @@ pub(crate) async fn membership_dispatch(
     // Nothing logged while serving another network reaches the own
     // network's admins (`cluster_logs::MEMBERSHIP_SPAN`, plan task 5.5).
     let span = tracing::info_span!("membership");
-    match app.oneshot(request).instrument(span).await {
+    let path = request.uri().path().to_owned();
+    let response = match app.oneshot(request).instrument(span).await {
         Ok(response) => response,
         Err(never) => match never {},
+    };
+    match demo_surface {
+        Some(surface) => demo_surface_profile(response, &path, surface.0).await,
+        None => response,
     }
+}
+
+/// A demonstration visitor's call routed to the worker membership's router
+/// (`demo_visitor_session_network`) keeps the demonstration's surface: the
+/// screens follow this node's own profile, as before multi-network
+/// membership, not the role the node holds in the served network. It only
+/// widens which reads the session reaches; `user_session::after_gate` still
+/// keeps a person to `user_may_call`, so writes stay refused.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DemoVisitorSurface(pub crate::profile::NodeProfile);
+
+/// `/api/ui/node` (and the node inside `/api/ui/cluster`) answered by the
+/// member router reports the membership's role; the interface gates its
+/// screens on it, so the demonstration's own profile is reported instead.
+async fn demo_surface_profile(
+    response: Response,
+    path: &str,
+    profile: crate::profile::NodeProfile,
+) -> Response {
+    if !matches!(path, "/api/ui/node" | "/api/ui/cluster") || !response.status().is_success() {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024 * 1024).await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "response too large").into_response();
+    };
+    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    };
+    let profile = serde_json::Value::String(profile.to_string());
+    let node = if path == "/api/ui/node" { Some(&mut value) } else { value.get_mut("node") };
+    if let Some(object) = node.and_then(|node| node.as_object_mut()) {
+        if object.contains_key("profile") {
+            object.insert("profile".into(), profile);
+        }
+    }
+    let Ok(bytes) = serde_json::to_vec(&value) else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "response not encoded").into_response();
+    };
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    Response::from_parts(parts, axum::body::Body::from(bytes))
 }
 
 /// A call naming a remote membership runs through that membership's own

@@ -432,9 +432,13 @@ pub(crate) fn spawn_admission_poller(state: GatewayState) {
 }
 
 /// Whether the own network has members besides this machine: a live peer,
-/// or a member its admins vouched for.
+/// or a member its admins vouched for whose vouch still holds (records kept
+/// from another network, or nobody renews, are no member).
 async fn own_network_has_members(state: &GatewayState) -> bool {
-    state.network.peer_count().await > 0 || !state.admin_trust.vouches().is_empty()
+    state.network.peer_count().await > 0
+        || state
+            .admin_trust
+            .has_vouched_members(chrono::Utc::now().timestamp())
 }
 
 /// `POST /api/ui/network/join` - join the network under `key`, whose admin
