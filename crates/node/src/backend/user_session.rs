@@ -125,6 +125,20 @@ pub fn demo_mode_active_env() -> bool {
     })
 }
 
+/// What decides a demonstration's authorization, or `None` to keep waiting
+/// for an answer. A demonstration belongs to the network it serves: the
+/// node's worker membership (`served`, that network's last known
+/// `demo_mode_active`) when it has one, else its own network, where only the
+/// principal answers from its environment. `DEMO_MODE_ACTIVE` on the node
+/// itself (`env`) always allows it.
+pub fn demo_authorization(env: bool, served: Option<bool>, own_principal: bool) -> Option<bool> {
+    match served {
+        Some(allowed) => Some(env || allowed),
+        None if own_principal => Some(env),
+        None => env.then_some(true),
+    }
+}
+
 /// A demonstration is running: this node asked for one (`DEMO_MODE`) and the
 /// network's principal allows it (`DEMO_MODE_ACTIVE`).
 pub fn demo_mode() -> bool {
@@ -1880,6 +1894,39 @@ mod tests {
         assert!(throttled(ip, now).is_some());
         note_success(ip);
         assert!(throttled(ip, now).is_none());
+    }
+
+    /// A demonstration belongs to the network it serves: that network's
+    /// principal decides it, the own network's principal does not override
+    /// it, and `DEMO_MODE_ACTIVE` on the node itself still allows it.
+    #[test]
+    fn demo_authorization_follows_the_served_network() {
+        // Worker membership: its principal's answer, whatever the own says.
+        assert_eq!(demo_authorization(false, Some(true), true), Some(true));
+        assert_eq!(demo_authorization(false, Some(false), true), Some(false));
+        assert_eq!(demo_authorization(true, Some(false), false), Some(true));
+        // No membership: the own principal answers from its environment.
+        assert_eq!(demo_authorization(false, None, true), Some(false));
+        assert_eq!(demo_authorization(true, None, true), Some(true));
+        // A plain member waits for its principal, unless overridden.
+        assert_eq!(demo_authorization(false, None, false), None);
+        assert_eq!(demo_authorization(true, None, false), Some(true));
+    }
+
+    /// A demo visitor's writes stay refused whichever network it reads.
+    #[test]
+    fn demo_visitor_writes_stay_refused() {
+        for (method, path) in [
+            (Method::POST, "/api/ui/network/settings"),
+            (Method::POST, "/api/ui/deploy"),
+            (Method::POST, "/api/ui/model-provider/downloads"),
+            (Method::DELETE, "/api/ui/memberships/abcd"),
+            (Method::POST, "/api/ui/network/leave"),
+            (Method::POST, "/api/ui/plugins/activate"),
+            (Method::POST, "/admin/regenerate-key"),
+        ] {
+            assert!(!user_may_call(&method, path, true), "{method} {path}");
+        }
     }
 
     #[test]

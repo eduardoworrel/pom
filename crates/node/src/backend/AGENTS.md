@@ -749,7 +749,11 @@ boundary.
   (`user_quota`) and workspace folder (`user_workspace`). `demo_slots.rs` is the
   demo seats and queue (`DEMO_MAX_SESSIONS`, `DEMO_SESSION_TIME`) and the guest
   cool-down of `DEMO_NO_AUTH` (`note_expired`, `cooldown_left`), consulted by
-  `after_gate`. `user_keys.rs` serves a person's own `/api/ui/my-keys`. See
+  `after_gate`. A demonstration with a worker membership serves that network:
+  its principal authorizes it (`demo_authorization`,
+  `webui::network::spawn_demo_membership_authorizer`) and a person's browser
+  calls go to its router (`gateway::http::demo_visitor_network_when`); see
+  `security-model.md`. `user_keys.rs` serves a person's own `/api/ui/my-keys`. See
   `security-model.md`.
 - `quota.rs` - token budgets before the pipeline: `admit` asks the local logs
   plugin, then each live admin (`peer.quota.check` over the signed peer call),

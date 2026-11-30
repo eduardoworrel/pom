@@ -1901,6 +1901,7 @@ fn spawn_gateway_companions(gw_state: &GatewayState, database: &Arc<db::PomDb>, 
     crate::instances::start_all(database);
     crate::windows_firewall::spawn_startup_check(database.clone(), bind_port);
     crate::webui::spawn_network_settings_ratchet(gw_state.clone());
+    crate::webui::network::spawn_demo_membership_authorizer(gw_state.clone());
     crate::metering::spawn_refresher(gw_state.clone());
     #[cfg(unix)]
     if let Some(socket) =

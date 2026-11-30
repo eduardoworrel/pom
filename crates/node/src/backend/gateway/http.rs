@@ -172,6 +172,43 @@ pub(crate) fn forget_membership_app(id: &crate::memberships::NetworkId) {
         .remove(id);
 }
 
+/// The network a demonstration visitor's browser call reads: a person's
+/// session (`SessionPrincipal::User`) on a demonstration node that works for
+/// another network (its worker membership) sees that network, as on a
+/// single-network member of it, never this node's own. The operator's own
+/// session and every node-to-node call keep their routing.
+#[cfg(test)]
+pub(crate) async fn demo_visitor_network_when(
+    demo_requested: bool,
+    state: &GatewayState,
+    request: &axum::extract::Request,
+) -> Option<crate::memberships::NetworkId> {
+    let session = demo_session_of(demo_requested, request)?;
+    demo_visitor_session_network(state, session).await
+}
+
+/// The session cookie of a browser call on a demonstration node; owned, so
+/// no reference to the request (not `Sync`) is held across an await.
+fn demo_session_of(demo_requested: bool, request: &axum::extract::Request) -> Option<String> {
+    if !demo_requested || request.extensions().get::<crate::serve::TransportPeer>().is_some() {
+        return None;
+    }
+    let secure = request
+        .extensions()
+        .get::<crate::serve::TransportSecurity>()
+        .is_some_and(|transport| transport.0);
+    crate::auth::session_id_from_cookie(request.headers(), secure).map(str::to_owned)
+}
+
+async fn demo_visitor_session_network(
+    state: &GatewayState,
+    session: String,
+) -> Option<crate::memberships::NetworkId> {
+    let id = state.auth.read().await.memberships.worker()?.network_id.clone();
+    let principal = state.admin_sessions.lock().await.principal(&session, "")?;
+    matches!(principal, crate::user_session::SessionPrincipal::User(_)).then_some(id)
+}
+
 /// Sends a call that names a remote membership (the network header,
 /// `registry::CallNetwork`) to that membership's router. A call naming a
 /// network this node is not in is left to the own router, whose checks
@@ -193,6 +230,16 @@ async fn membership_dispatch(
             if let Some(id) = registry.network_of_caller(&caller).await {
                 request.extensions_mut().insert(crate::registry::CallNetwork(id));
             }
+        }
+    }
+    if request.extensions().get::<crate::registry::CallNetwork>().is_none() {
+        let session = demo_session_of(crate::user_session::demo_requested(), &request);
+        let named = match session {
+            Some(session) => demo_visitor_session_network(&state, session).await,
+            None => None,
+        };
+        if let Some(id) = named {
+            request.extensions_mut().insert(crate::registry::CallNetwork(id));
         }
     }
     let Some(named) = request.extensions().get::<crate::registry::CallNetwork>().cloned() else {

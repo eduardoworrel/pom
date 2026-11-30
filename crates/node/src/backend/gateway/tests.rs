@@ -963,6 +963,100 @@ mod tests {
         }
     }
 
+    fn demo_membership(id: &str, role: crate::memberships::RemoteRole) -> crate::memberships::RemoteMembership {
+        crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new(id),
+            display_name: "POM-NETWORK".into(),
+            role,
+            connection_key: "member-key".into(),
+            network: crate::config::NetworkSettings {
+                public_name: "POM-NETWORK".into(),
+                ..Default::default()
+            },
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+            inference_port: None,
+            validator: false,
+        }
+    }
+
+    /// On a demonstration node that works for another network, a person's
+    /// browser call reads that network (its worker membership), never the
+    /// node's own; the operator and node-to-node calls keep their routing.
+    #[tokio::test]
+    async fn a_demo_visitor_reads_the_worker_membership() {
+        let state = testkit::state_with("demo-node", vec![]).await;
+        let user = crate::user_session::UserIdentity {
+            user_id: "u1".into(),
+            label: "Ana".into(),
+            email: None,
+            provider: "google".into(),
+            plugin: "logs".into(),
+        };
+        let user_session = state.admin_sessions.lock().await.issue_user(user);
+        let operator_session = state.admin_sessions.lock().await.issue("operator-token");
+        let cookie = crate::auth::admin_session_cookie_name(&axum::http::HeaderMap::new(), false);
+        let request = |session: &str| {
+            Request::builder()
+                .uri("/api/ui/cluster")
+                .header("cookie", format!("{cookie}={session}"))
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let ask = |requested: bool, request: Request<axum::body::Body>| {
+            let state = state.clone();
+            async move { demo_visitor_network_when(requested, &state, &request).await }
+        };
+        // No worker membership: the own network.
+        assert_eq!(ask(true, request(&user_session)).await, None);
+        state.auth.write().await.memberships.remote.push(demo_membership(
+            "visited",
+            crate::memberships::RemoteRole::Visitor,
+        ));
+        assert_eq!(ask(true, request(&user_session)).await, None);
+        state.auth.write().await.memberships.remote.push(demo_membership(
+            "worked",
+            crate::memberships::RemoteRole::Worker,
+        ));
+        let worked = Some(crate::memberships::NetworkId::new("worked"));
+        assert_eq!(ask(true, request(&user_session)).await, worked);
+        // Not a demonstration, the operator, a peer, no session: unchanged.
+        assert_eq!(ask(false, request(&user_session)).await, None);
+        assert_eq!(ask(true, request(&operator_session)).await, None);
+        let mut from_peer = request(&user_session);
+        from_peer.extensions_mut().insert(crate::serve::TransportPeer {
+            node_id: "peer".into(),
+            pubkey: "peer-pk".into(),
+        });
+        assert_eq!(ask(true, from_peer).await, None);
+        assert_eq!(ask(true, request("unknown")).await, None);
+    }
+
+    /// A membership's context answers its own network's details, not the
+    /// own network's kept in the shared database.
+    #[tokio::test]
+    async fn a_membership_context_answers_its_network_info() {
+        let state = testkit::state_with("demo-node", vec![]).await;
+        let mut own = state.auth.read().await.network.clone();
+        own.public_name = "Own network".into();
+        state.database.save_network_settings(&own).unwrap();
+        let member = demo_membership("worked", crate::memberships::RemoteRole::Worker);
+        let config = crate::registry::membership_config(&state.auth.read().await.clone(), &member);
+        let mut member_state = state.clone();
+        member_state.auth = std::sync::Arc::new(tokio::sync::RwLock::new(config));
+        let app = Router::new()
+            .route("/info", axum::routing::get(crate::webui::network_info_for_test))
+            .with_state(member_state);
+        let response = app
+            .oneshot(Request::builder().uri("/info").body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(testkit::body_of(response).await["network"]["public_name"], "POM-NETWORK");
+    }
+
     /// The local operator lists the memberships, changes one and cannot
     /// leave the own network through them (plan task 6.1).
     #[tokio::test]

@@ -408,6 +408,21 @@ plugin never sees a cookie. Design:
   demonstration keeps fetching the principal's settings instead of stopping
   after the first sync, so a withdrawal reaches it. An older principal sends no
   field, which reads as false.
+- **A demonstration belongs to the network it serves.** On a node with a
+  worker membership (`Memberships::worker`, e.g. a demo node that keeps its
+  own network and works for another one), that network decides and shows the
+  demo: `user_session::demo_authorization` takes the authorization from that
+  network's principal (`webui::network::spawn_demo_membership_authorizer`
+  asks its `/api/cluster/network-settings` every 30 s and keeps the answer
+  in the membership's `network.demo_mode_active`, so a restart starts from
+  it); the own network, where the node is the principal, never overrides it.
+  `DEMO_MODE_ACTIVE=true` on the node itself still allows it. A person's
+  browser call (`SessionPrincipal::User`, no transport peer) is routed by
+  `gateway::http::membership_dispatch` (`demo_visitor_network_when`) to that
+  membership's router, so every screen reads the served network's cluster,
+  settings and Chat with the same allowlist and redaction; the operator's
+  own session and node-to-node calls keep their routing. Without a worker
+  membership nothing changes.
 - **Demo mode** (`DEMO_MODE=1`) removes own API keys and redacts from what a
   user session reads every address-shaped field and value and every node id
   (replaced by a stable per-process alias), on the dashboard reads, the
