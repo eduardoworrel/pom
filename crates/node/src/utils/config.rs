@@ -151,7 +151,11 @@ impl Default for NetworkAccessPolicy {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum EnrollmentRole {
+    /// `node` is how configs written before the rename spelled it.
+    #[serde(alias = "node")]
     Worker,
+    /// `infer` is how configs written before the rename spelled it.
+    #[serde(alias = "infer")]
     Visitor,
 }
 
@@ -1484,6 +1488,16 @@ fn migrate_admin_access_token(value: Option<String>) -> Result<(Option<String>, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn enrollment_roles_saved_under_the_old_names_still_load() {
+        let roles: Vec<EnrollmentRole> = serde_json::from_str(r#"["node", "infer"]"#).unwrap();
+        assert_eq!(roles, vec![EnrollmentRole::Worker, EnrollmentRole::Visitor]);
+        assert_eq!(
+            serde_json::to_string(&roles).unwrap(),
+            r#"["worker","visitor"]"#
+        );
+    }
+
     #[test]
     fn a_membership_contexts_config_never_overwrites_the_machines_own() {
         let dir = tempfile::tempdir().unwrap();
