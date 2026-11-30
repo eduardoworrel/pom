@@ -13,6 +13,7 @@
  * happened: whoever received saw the bar move and then nothing, whoever sent
  * got no notice at all that the other end had accepted or refused.
  */
+import { reloadPanel } from "../lib/windowFrame";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -235,7 +236,7 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
     setJoinKey(key);
     try {
       await admissionsApi.join(key);
-      window.setTimeout(() => window.location.assign("/admin-ui/"), 1500);
+      window.setTimeout(() => reloadPanel(), 1500);
     } catch (e) {
       toast.fromError(t("lobby.joinFailed"), e);
       setJoinKey(null);

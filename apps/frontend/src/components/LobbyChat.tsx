@@ -1,3 +1,4 @@
+import { reloadPanel } from "../lib/windowFrame";
 import { ArrowLeft, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -213,7 +214,7 @@ export function LobbyChat({ network, endpoint, onClose, layout = "modal", backLa
     setJoining(true);
     try {
       await admissionsApi.join(key, unloadOwn);
-      window.setTimeout(() => window.location.assign("/admin-ui/"), 1500);
+      window.setTimeout(() => reloadPanel(), 1500);
     } catch (error) {
       const reason = (error as { body?: { reason?: string } }).body?.reason;
       setJoining(false);

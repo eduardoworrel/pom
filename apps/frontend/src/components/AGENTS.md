@@ -829,6 +829,10 @@ Per-file list:
   silently point at another range.
 ## Joining, guards and destructive actions
 
+- After a join or a leave, `LobbyChat`, `Notifications` and
+  `LeaveNetworkButton` reload with `lib/windowFrame.ts` `reloadPanel`, which
+  reloads the whole panel even when called from a dock window: reloading the
+  window's iframe drew the full shell (the Pieces desktop) inside the window.
 - `LeaveNetworkButton.tsx` - The visitor's "Leave network", an icon beside
   the theme switch at the foot of the Sidebar. Same confirmation and act as
   the Networks screen (`POST /api/ui/network/leave`): the node goes back to
