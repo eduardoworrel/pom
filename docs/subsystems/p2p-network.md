@@ -1797,7 +1797,10 @@ tagged with its network and goes to that network's principal; a relayed
 message whose sender no own-network peer names as principal goes to the
 membership whose principal sent it (`discovery::accept_membership_relay`),
 and is never relayed on. A ban signed by a membership's admin, learned by
-`spawn_remote_revocation_keeper`, ends that membership only. Earlier releases
+`spawn_remote_revocation_keeper`, ends that membership only, and only when
+it is newer than the membership (`joined_at`): a machine banned once and
+approved again joins with every revocation of that network arriving at once,
+the old ban among them, which that approval already lifted. Earlier releases
 put the own network in a standby file (`.<slug>-primary-network.json`) while
 the node was a member elsewhere; `standby::migrate_into_memberships` reads one
 at start, turns the network the node was in into a membership and restores

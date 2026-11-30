@@ -199,7 +199,9 @@ dedicated or member, with iroh's hole punching), are in
   `Network::admission_parts` hands out a context's config and chain:
   `webui::spawn_remote_revocation_keeper` trades each membership's
   revocations with that network's admins and ends the membership a ban names
-  (`lifecycle::end_membership`). Each membership also gets a Chat of its own
+  (`lifecycle::end_membership`) - only a ban newer than the membership's
+  `joined_at`: an older one is what the approval that let it join again
+  already undid. Each membership also gets a Chat of its own
   (`network_chat.rs`, "Remote memberships": `start_membership_chat` /
   `stop_membership_chat`, store `networks/<id>/chat.db`); `discovery.rs`
   sends its actions to that network's principal and files that principal's
