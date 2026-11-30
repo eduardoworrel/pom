@@ -1035,6 +1035,130 @@ mod tests {
         assert_eq!(ask(true, request("unknown")).await, None);
     }
 
+    /// End to end through the real router: on a demonstration node with a
+    /// worker membership a person's session reads that network, a write
+    /// stays refused, a call naming another network keeps it, and the
+    /// operator stays on the own network.
+    #[tokio::test]
+    async fn a_demo_visitor_is_served_by_the_worker_membership_router() {
+        crate::user_session::TEST_DEMO.with(|demo| demo.set(true));
+        let own = testkit::state_with("demo-e2e", vec![]).await;
+        let mut own_settings = own.auth.read().await.network.clone();
+        own_settings.public_name = "Own network".into();
+        own.auth.write().await.network = own_settings.clone();
+        own.database.save_network_settings(&own_settings).unwrap();
+        {
+            let mut cfg = own.auth.write().await;
+            cfg.admin_exposure = crate::config::AdminExposure::Network;
+            cfg.admin_access_token = Some(crate::auth::hash_admin_password("person-secret").unwrap());
+            cfg.connection_key = "own-connection-key".into();
+        }
+        let member_state = |id: &str, name: &str| {
+            let mut member = demo_membership(id, crate::memberships::RemoteRole::Worker);
+            member.network.public_name = name.into();
+            member
+        };
+        let worked = member_state("e2e-worked", "POM-NETWORK");
+        let other = member_state("e2e-other", "OTHER");
+        own.auth.write().await.memberships.remote.push(worked.clone());
+        for member in [&worked, &other] {
+            let config = crate::registry::membership_config(&own.auth.read().await.clone(), member);
+            let mut state = own.clone();
+            state.auth = std::sync::Arc::new(tokio::sync::RwLock::new(config));
+            super::http::TEST_MEMBER_STATES
+                .with(|states| states.borrow_mut().insert(member.network_id.clone(), state));
+        }
+        let app = super::http::build_app(own.clone()).layer(middleware::from_fn_with_state(
+            own.clone(),
+            super::http::membership_dispatch,
+        ));
+        let user = crate::user_session::UserIdentity {
+            user_id: "e2e".into(),
+            label: "Ana".into(),
+            email: None,
+            provider: "google".into(),
+            plugin: "logs".into(),
+        };
+        let session = own.admin_sessions.lock().await.issue_user(user);
+        let cookie = crate::auth::admin_session_cookie_name(&axum::http::HeaderMap::new(), false);
+        let call = |method: &str, path: &str, as_user: bool, named: Option<&str>| {
+            let mut request = Request::builder().method(method).uri(path);
+            request = if as_user {
+                request.header("cookie", format!("{cookie}={session}"))
+            } else {
+                request
+                    .header(crate::auth::ADMIN_ACCESS_TOKEN_HEADER, "person-secret")
+                    .header("authorization", "Bearer own-connection-key")
+            };
+            if method == "POST" {
+                request = request.header("content-type", "application/json");
+            }
+            let body = if method == "POST" { "{}" } else { "" };
+            let mut request = request.body(axum::body::Body::from(body)).unwrap();
+            let addr = if as_user { "203.0.113.7:5000" } else { "127.0.0.1:5000" };
+            request.extensions_mut().insert(crate::serve::PeerAddr(addr.parse().unwrap()));
+            if let Some(named) = named {
+                request.extensions_mut().insert(crate::registry::CallNetwork(
+                    crate::memberships::NetworkId::new(named),
+                ));
+            }
+            app.clone().oneshot(request)
+        };
+        let name = |response: Response| async move {
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}));
+            let name = body["network"]["public_name"].as_str().map(str::to_string);
+            (status, name.unwrap_or_else(|| body.to_string()))
+        };
+        let read = name(call("GET", "/api/ui/network/info", true, None).await.unwrap()).await;
+        assert_eq!(read, (StatusCode::OK, "POM-NETWORK".to_string()));
+        let cluster = call("GET", "/api/ui/cluster", true, None).await.unwrap();
+        assert_eq!(cluster.status(), StatusCode::OK);
+        let write = call("POST", "/api/ui/network/settings", true, None).await.unwrap();
+        assert!(
+            matches!(write.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+            "{}",
+            write.status()
+        );
+        let named = name(call("GET", "/api/ui/network/info", true, Some("e2e-other")).await.unwrap()).await;
+        assert_eq!(named, (StatusCode::OK, "OTHER".to_string()));
+        let operator = name(call("GET", "/api/ui/network/info", false, None).await.unwrap()).await;
+        assert_eq!(operator, (StatusCode::OK, "Own network".to_string()));
+        crate::user_session::TEST_DEMO.with(|demo| demo.set(false));
+    }
+
+    /// Leaving the worker network resets the demonstration to the own
+    /// network's rule, and an unreachable principal stops it after
+    /// `DEMO_FAIL_CLOSED_AFTER` ticks unless the node's own variable is set.
+    #[test]
+    fn the_demo_authorizer_resets_on_leave_and_fails_closed() {
+        use crate::webui::network::{DemoAuthorizer, DemoTick, DEMO_FAIL_CLOSED_AFTER};
+        let mut a = DemoAuthorizer::default();
+        assert_eq!(a.tick(DemoTick::NoWorker, false, true), None);
+        assert_eq!(a.tick(DemoTick::Answer(true), false, true), Some(true));
+        // Left the worker network: own principal without the variable.
+        assert_eq!(a.tick(DemoTick::NoWorker, false, true), Some(false));
+        assert_eq!(a.tick(DemoTick::NoWorker, false, true), None);
+        let mut a = DemoAuthorizer::default();
+        a.tick(DemoTick::Answer(true), false, false);
+        assert_eq!(a.tick(DemoTick::NoWorker, true, true), Some(true));
+        // Unreachable principal.
+        let mut a = DemoAuthorizer::default();
+        a.tick(DemoTick::Answer(true), false, true);
+        for _ in 1..DEMO_FAIL_CLOSED_AFTER {
+            assert_eq!(a.tick(DemoTick::Unreachable, false, true), None);
+        }
+        assert_eq!(a.tick(DemoTick::Unreachable, false, true), Some(false));
+        // An answer resets the count; the node's own variable keeps it open.
+        assert_eq!(a.tick(DemoTick::Answer(true), false, true), Some(true));
+        let mut a = DemoAuthorizer::default();
+        for _ in 0..DEMO_FAIL_CLOSED_AFTER * 2 {
+            assert_eq!(a.tick(DemoTick::Unreachable, true, true), None);
+        }
+    }
+
     /// A membership's context answers its own network's details, not the
     /// own network's kept in the shared database.
     #[tokio::test]

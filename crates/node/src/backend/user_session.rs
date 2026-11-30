@@ -78,10 +78,21 @@ fn truthy(value: &str) -> bool {
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test on this thread runs as an authorized demonstration. Tokio's
+    /// test runtime is single-threaded, so it stays with that test.
+    pub(crate) static TEST_DEMO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// `DEMO_MODE=1` (or the brand's `POM_DEMO_MODE`), read once per process:
 /// this node asks to run as a demonstration. It runs as one only while the
 /// network's principal allows it (`demo_mode`).
 pub fn demo_requested() -> bool {
+    #[cfg(test)]
+    if TEST_DEMO.with(|demo| demo.get()) {
+        return true;
+    }
     static DEMO: OnceLock<bool> = OnceLock::new();
     *DEMO.get_or_init(|| {
         let on = std::env::var("DEMO_MODE")
@@ -142,6 +153,10 @@ pub fn demo_authorization(env: bool, served: Option<bool>, own_principal: bool) 
 /// A demonstration is running: this node asked for one (`DEMO_MODE`) and the
 /// network's principal allows it (`DEMO_MODE_ACTIVE`).
 pub fn demo_mode() -> bool {
+    #[cfg(test)]
+    if TEST_DEMO.with(|demo| demo.get()) {
+        return true;
+    }
     demo_requested() && DEMO_AUTHORIZED.load(Ordering::Acquire)
 }
 

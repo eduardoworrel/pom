@@ -209,11 +209,27 @@ async fn demo_visitor_session_network(
     matches!(principal, crate::user_session::SessionPrincipal::User(_)).then_some(id)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Membership states a test serves without the process-wide registry.
+    pub(crate) static TEST_MEMBER_STATES: std::cell::RefCell<
+        std::collections::HashMap<crate::memberships::NetworkId, GatewayState>,
+    > = Default::default();
+}
+
+fn member_state_for(state: &GatewayState, id: &crate::memberships::NetworkId) -> Option<GatewayState> {
+    #[cfg(test)]
+    if let Some(member) = TEST_MEMBER_STATES.with(|states| states.borrow().get(id).cloned()) {
+        return Some(member);
+    }
+    state.for_membership(id)
+}
+
 /// Sends a call that names a remote membership (the network header,
 /// `registry::CallNetwork`) to that membership's router. A call naming a
 /// network this node is not in is left to the own router, whose checks
 /// refuse it (`auth::caller_is_member_in`).
-async fn membership_dispatch(
+pub(crate) async fn membership_dispatch(
     State(state): State<GatewayState>,
     request: axum::extract::Request,
     next: middleware::Next,
@@ -233,6 +249,10 @@ async fn membership_dispatch(
         }
     }
     if request.extensions().get::<crate::registry::CallNetwork>().is_none() {
+        // `demo_requested`, not `demo_mode`: a demonstration waiting for its
+        // principal must refuse the person on the member router too, and the
+        // member router's `after_gate` does that (503 `demo_not_authorized`),
+        // so routing early opens nothing; only a `User` session is routed.
         let session = demo_session_of(crate::user_session::demo_requested(), &request);
         let named = match session {
             Some(session) => demo_visitor_session_network(&state, session).await,
@@ -252,7 +272,7 @@ async fn membership_dispatch(
         .cloned();
     let app = match cached {
         Some(app) => app,
-        None => match state.for_membership(&named.0) {
+        None => match member_state_for(&state, &named.0) {
             Some(member_state) => {
                 let app = build_app(member_state);
                 membership_apps()

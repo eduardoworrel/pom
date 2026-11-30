@@ -416,7 +416,12 @@ plugin never sees a cookie. Design:
   asks its `/api/cluster/network-settings` every 30 s and keeps the answer
   in the membership's `network.demo_mode_active`, so a restart starts from
   it); the own network, where the node is the principal, never overrides it.
-  `DEMO_MODE_ACTIVE=true` on the node itself still allows it. A person's
+  `DEMO_MODE_ACTIVE=true` on the node itself still allows it. Leaving the
+  worker network hands the decision back to the own network's rule (the
+  principal's own variable, false on a plain member), and after
+  `DEMO_FAIL_CLOSED_AFTER` (10) consecutive ticks without an answer from that
+  principal (5 min) the demonstration stops unless `DEMO_MODE_ACTIVE` is set
+  on the node (`webui::network::DemoAuthorizer`). A person's
   browser call (`SessionPrincipal::User`, no transport peer) is routed by
   `gateway::http::membership_dispatch` (`demo_visitor_network_when`) to that
   membership's router, so every screen reads the served network's cluster,

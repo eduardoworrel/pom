@@ -1236,6 +1236,14 @@ travelling in `GenerationInput` and the prefill metadata, with the head applying
 kill-switch before rendering the template) is `docs/subsystems/web-ui.md` and
 `docs/subsystems/inference.md`.
 
+## Open items
+
+- A remote membership's `NetworkSettings` are the snapshot taken at
+  admission (`registry::membership_config`) and are never re-synced from that
+  network's principal; only a demonstration's `demo_mode_active` is polled
+  (`webui::network::spawn_demo_membership_authorizer`). The own
+  `apply_network_settings` cannot serve a membership: it saves the config.
+
 ## Defects noted
 
 - `webui::leave_tests::leaving_for_a_peer_is_forwarded_to_that_peer` (`webui/tests/early.rs`)

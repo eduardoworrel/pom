@@ -794,50 +794,112 @@ pub(crate) fn spawn_network_settings_ratchet(state: GatewayState) {
 /// whether it may run.
 const DEMO_AUTHORIZATION_EVERY: Duration = Duration::from_secs(30);
 
+/// Consecutive ticks without an answer from that principal (10 x 30 s = 5
+/// min) after which the demonstration stops, unless `DEMO_MODE_ACTIVE` is set
+/// on the node itself: a principal that withdrew it and then went silent
+/// must not leave it running.
+pub(crate) const DEMO_FAIL_CLOSED_AFTER: u32 = 10;
+
+/// What one tick of the authorizer saw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DemoTick {
+    /// The node has no worker membership.
+    NoWorker,
+    /// The worker network's principal answered `demo_mode_active`.
+    Answer(bool),
+    /// The principal was not in sight or did not answer.
+    Unreachable,
+}
+
+/// The authorizer's memory between ticks.
+#[derive(Debug, Default)]
+pub(crate) struct DemoAuthorizer {
+    failures: u32,
+    had_worker: bool,
+}
+
+impl DemoAuthorizer {
+    /// The authorization to set after a tick, or `None` to leave it.
+    pub(crate) fn tick(&mut self, seen: DemoTick, env: bool, own_principal: bool) -> Option<bool> {
+        match seen {
+            DemoTick::NoWorker => {
+                self.failures = 0;
+                // Leaving the worker network: the own network decides again,
+                // and a plain member there waits for its principal (false).
+                std::mem::take(&mut self.had_worker).then(|| {
+                    crate::user_session::demo_authorization(env, None, own_principal).unwrap_or(false)
+                })
+            }
+            DemoTick::Answer(allowed) => {
+                self.had_worker = true;
+                self.failures = 0;
+                crate::user_session::demo_authorization(env, Some(allowed), own_principal)
+            }
+            DemoTick::Unreachable => {
+                self.had_worker = true;
+                self.failures = self.failures.saturating_add(1);
+                (self.failures >= DEMO_FAIL_CLOSED_AFTER && !env).then_some(false)
+            }
+        }
+    }
+}
+
 /// A demonstration node that works for another network (its worker
 /// membership) asks that network's principal whether it may run, the way a
 /// single-network member hears it in the network settings: the answer's
 /// `demo_mode_active` (the principal's `DEMO_MODE_ACTIVE`) starts or stops
-/// it, and is kept in the membership so a restart starts from it.
+/// it, and is kept in the membership so a restart starts from it. See
+/// `DemoAuthorizer::tick` for leaving the network and an unreachable
+/// principal.
 pub(crate) fn spawn_demo_membership_authorizer(state: GatewayState) {
     if !crate::user_session::demo_requested() {
         return;
     }
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(DEMO_AUTHORIZATION_EVERY);
+        let mut authorizer = DemoAuthorizer::default();
         loop {
             tick.tick().await;
-            let Some(id) = state
-                .auth
-                .read()
-                .await
-                .memberships
-                .worker()
-                .map(|m| m.network_id.clone())
-            else {
+            let (profile, worker) = {
+                let config = state.auth.read().await;
+                (config.profile, config.memberships.worker().map(|m| m.network_id.clone()))
+            };
+            let seen = match &worker {
+                None => DemoTick::NoWorker,
+                Some(id) => match state.for_membership(id) {
+                    Some(member) => match demo_allowed_by_principal(&member).await {
+                        Some(allowed) => DemoTick::Answer(allowed),
+                        None => DemoTick::Unreachable,
+                    },
+                    None => DemoTick::Unreachable,
+                },
+            };
+            let own_principal = state
+                .admin_trust
+                .effective_authority(&state.authority_principal, profile)
+                == Some(crate::admin_trust::EffectiveAuthority::Principal);
+            if let Some(allowed) =
+                authorizer.tick(seen, crate::user_session::demo_mode_active_env(), own_principal)
+            {
+                crate::user_session::set_demo_authorized(allowed);
+            }
+            let (DemoTick::Answer(allowed), Some(id)) = (seen, worker) else {
                 continue;
             };
-            let Some(member) = state.for_membership(&id) else {
-                continue;
-            };
-            let Some(allowed) = demo_allowed_by_principal(&member).await else {
-                continue;
-            };
-            crate::user_session::set_demo_authorized(
-                crate::user_session::demo_authorization(
-                    crate::user_session::demo_mode_active_env(),
-                    Some(allowed),
-                    false,
-                )
-                .unwrap_or(false),
-            );
-            let mut config = state.auth.write().await;
-            if let Some(membership) = config.memberships.get_mut(&id) {
-                if membership.network.demo_mode_active != allowed {
-                    membership.network.demo_mode_active = allowed;
-                    if let Err(error) = config.save() {
-                        warn!("demo mode: could not keep the network's answer: {error:#}");
+            // Saved outside the config lock: a disk write never holds it.
+            let to_save = {
+                let mut config = state.auth.write().await;
+                match config.memberships.get_mut(&id) {
+                    Some(membership) if membership.network.demo_mode_active != allowed => {
+                        membership.network.demo_mode_active = allowed;
+                        Some(config.clone())
                     }
+                    _ => None,
+                }
+            };
+            if let Some(config) = to_save {
+                if let Err(error) = config.save() {
+                    warn!("demo mode: could not keep the network's answer: {error:#}");
                 }
             }
         }
