@@ -512,8 +512,9 @@ Per-file list:
   (`lib/session.ts` `DEMO_USER_ROUTES`) Networks with no add, share, join,
   leave or remove action and a quick setup whose last step cannot save
   (`NetworkQuickSetup` `readOnly`), the network Chat with text only (no file,
-  no typing signal), and Deploy with the History button hidden and Deploy
-  disabled (`demo.cannotDeploy`).
+  no typing signal), Deploy with Deploy disabled (`demo.cannotDeploy`), History
+  read-only (latest deployment only), and Settings > Appearance (wallpaper
+  switched for this browser only, no upload or delete).
 - `Topbar.tsx` - Sticky header: `NodeChip` (the network this machine is in,
   from `NodeInfo.network_name` and linking to `/config/network`; then
   `ConnectionBadge` on a member; then hostname,

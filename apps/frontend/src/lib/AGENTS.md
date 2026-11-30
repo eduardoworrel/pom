@@ -101,6 +101,7 @@ relative path (`api.ts`) and the browser never learns a peer's address.
 - `deployMemory.ts` - last deploy per model remembered in `localStorage` for the Deploy screen, including the operational name and strategy when available. Keys are namespaced by kind (`whole:<name>` for a whole model), because a shard set and a model routinely share a name.
 - `inferenceServices.ts` - `inferenceServicesOf` groups the `inference` services that plugins publish in `node.plugin_services` (Strata, for example) by plugin code, with the GGUF architectures the engine runs, the settings it publishes and the machines that can take a model; `serviceRunsModel` is the architecture filter the Deploy screen applies to whole models.
 - `wholeModels.ts` - `wholeModelsOf` names each un-sliced model of the cluster catalog once, collecting its holders and `source`, the Hugging Face repository and file any holder downloaded it from (matched by path in the peer's `hf_sources`), with the other parts of a split file. `tensorParallelModelsOf` groups `ShardSet.tp_parts` by source group and TP width, preserving rank holders for the Deploy screen. The menu the Deploy screen needs before it has a plan; a model whose GGUF header gave no layer count stays in the list on purpose, so the node can say what is wrong with the file.
+- `wholeModels.ts` `networkCatalogOf` - the cluster catalog as one `CatalogResponse` (one row per file name, failed peers skipped), the Models screen's source for a demonstration visitor.
 - `format.ts` - number/time formatting in the active locale plus node-state
   labels, including the `idle` state distinct from `serving` and `noAir`.
 - `thermal.ts` - pure temperature-band and highest-known-reading helpers used by
@@ -809,5 +810,9 @@ The mechanism lives in `docs/subsystems/plugins-ui.md`; these are the files that
   blobs with the panel's credentials), the Unsplash search with the operator's key and the
   attribution. Pages of the panel learn of a change through a `storage` event on
   `<slug>.wallpaper.rev`.
+  A demonstration visitor's `appearanceApi.save({wallpaper})` never posts:
+  it keeps the choice in this browser (`wallpaper.demo-choice`) and
+  `useAppearance` lays it over the node's state while the node still has it
+  (`withDemoChoice`; `node` keeps the node's choice).
 - `activeApp.ts` - the dock app last opened as a whole page (full screen mode), so Settings and a
   plugin with several pages keep their side list (`components/pieces/SettingsWindow.tsx`).

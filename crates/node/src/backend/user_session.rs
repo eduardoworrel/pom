@@ -1282,6 +1282,9 @@ async fn redact_response(response: Response, path: &str, demo: bool) -> Response
             map.insert("lobbyGuests".into(), Value::Array(Vec::new()));
         }
     }
+    if demo && path == "/api/ui/deployments" {
+        keep_latest_deployment(&mut value);
+    }
     if path == "/api/ui/plugins/ui" {
         keep_user_plugins(&mut value, demo);
         // Manifests name no machine, and their screenshots are https URLs.
@@ -1293,6 +1296,33 @@ async fn redact_response(response: Response, path: &str, demo: bool) -> Response
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.remove(header::ETAG);
     Response::from_parts(parts, Body::from(bytes))
+}
+
+/// A demonstration visit's Deploy > History: only the deployment on screen
+/// (the one serving, else the last activated) with its active version, never
+/// the earlier deployments or versions.
+fn keep_latest_deployment(value: &mut Value) {
+    let Some(lines) = value.get_mut("deployments").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let rank = |line: &Value| {
+        (
+            line["serving"].as_bool().unwrap_or(false),
+            line["deployment"]["activated_at"].as_str().unwrap_or("").to_string(),
+        )
+    };
+    let Some(latest) = lines.iter().max_by_key(|line| rank(line)).cloned() else {
+        return;
+    };
+    let mut latest = latest;
+    let active = latest["deployment"]["active_version"].clone();
+    if let Some(versions) = latest["deployment"]
+        .get_mut("versions")
+        .and_then(Value::as_array_mut)
+    {
+        versions.retain(|version| version["version"] == active);
+    }
+    *lines = vec![latest];
 }
 
 /// `GET /api/ui/me`. On a demonstration node a person's answer carries their
@@ -1709,6 +1739,37 @@ mod tests {
             "/api/ui/plugins/base/rpc/x",
             false
         ));
+    }
+
+    #[test]
+    fn a_demo_visit_reads_only_the_latest_deployment_and_its_active_version() {
+        let line = |id: &str, at: &str, serving: bool| {
+            serde_json::json!({
+                "serving": serving,
+                "deployment": {
+                    "deploy_id": id,
+                    "activated_at": at,
+                    "active_version": 2,
+                    "versions": [{"version": 1}, {"version": 2}],
+                },
+            })
+        };
+        let mut value = serde_json::json!({ "deployments": [
+            line("old", "2026-11-01T00:00:00Z", false),
+            line("live", "2026-10-01T00:00:00Z", true),
+            line("newer", "2026-11-20T00:00:00Z", false),
+        ]});
+        keep_latest_deployment(&mut value);
+        let lines = value["deployments"].as_array().unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["deployment"]["deploy_id"], "live");
+        assert_eq!(lines[0]["deployment"]["versions"], serde_json::json!([{"version": 2}]));
+        let mut none = serde_json::json!({ "deployments": [
+            line("a", "2026-11-01T00:00:00Z", false),
+            line("b", "2026-11-20T00:00:00Z", false),
+        ]});
+        keep_latest_deployment(&mut none);
+        assert_eq!(none["deployments"][0]["deployment"]["deploy_id"], "b");
     }
 
     #[test]

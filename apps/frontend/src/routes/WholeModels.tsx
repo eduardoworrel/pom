@@ -28,10 +28,11 @@ import {
 } from "../lib/types";
 import { useI18n } from "../i18n/provider";
 import { isDemoUser } from "../lib/session";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Confirm, Modal } from "../components/Confirm";
 import { SidecarLinkEditor } from "../components/SidecarLinkEditor";
 import { useClusterCatalog } from "../lib/queries";
+import { networkCatalogOf } from "../lib/wholeModels";
 
 const SOURCE_TONE: Record<string, "sky" | "amber" | "neutral"> = {
   lmstudio: "sky",
@@ -461,7 +462,13 @@ export function ScannedRoots({
 
 export function WholeModels() {
   const { t } = useI18n();
-  const catalog = useLocalCatalog();
+  // A demonstration visitor sees the network's files, not the demo node's
+  // own (usually empty) disk.
+  const demo = isDemoUser();
+  const local = useLocalCatalog(!demo);
+  const network = useClusterCatalog(demo);
+  const networkData = useMemo(() => (network.data ? networkCatalogOf(network.data.peers) : undefined), [network.data]);
+  const catalog = demo ? { ...network, data: networkData } : local;
   const deletion = useModelFileDeletion(() => void catalog.refetch());
 
   // Slices have `shard_range` filled in and stay out of the list of whole

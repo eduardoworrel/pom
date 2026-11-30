@@ -111,4 +111,8 @@ export const DEMO_USER_ROUTES = [
   "/public-networks",
   "/network-chat",
   "/deploy",
+  // Deploy > History, read-only: no redeploy, default or undeploy.
+  "/deployments",
+  // Settings > Appearance, read-only: nothing saved or uploaded.
+  "/config/appearance",
 ] as const;

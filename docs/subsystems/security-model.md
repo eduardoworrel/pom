@@ -394,6 +394,11 @@ plugin never sees a cookie. Design:
   /api/ui/appearance/images/<id>`, so the desktop draws the operator's
   wallpaper. Saving the appearance, uploading or deleting an image, and
   opening, closing or changing a plugin's lifecycle stay refused (404).
+  A visitor's wallpaper switch is kept in their browser only. Their
+  `GET /api/ui/deployments` is cut to the deployment on screen (serving, else
+  last activated) with only its active version
+  (`user_session::keep_latest_deployment`); redeploy, activate and undeploy
+  stay refused.
 - **Own API keys** (`/api/ui/my-keys`) are stored with `api_keys.user_id`;
   refused in demo mode.
 - **Operator path.** While any provider is offered the password header opens

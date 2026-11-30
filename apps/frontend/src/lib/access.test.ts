@@ -131,7 +131,7 @@ describe("signed-in person (user session)", () => {
     try {
       expect(canAccessRoute("/", "admin")).toBe(true);
       expect(canAccessRoute("/chat", "worker")).toBe(true);
-      expect(canAccessRoute("/deployments", "admin")).toBe(false);
+      expect(canAccessRoute("/deployments/logs", "admin")).toBe(false);
       expect(canAccessRoute("/config/keys/api", "admin")).toBe(false);
       expect(canAccessRoute("/config/my-keys", "admin")).toBe(false);
       session.setSessionInfo({ kind: "user", demo_mode: false, can_mint_keys: true });
@@ -145,10 +145,10 @@ describe("signed-in person (user session)", () => {
     const session = await import("./session");
     session.setSessionInfo({ kind: "user", demo_mode: true, can_mint_keys: false });
     try {
-      for (const path of ["/pieces", "/plugins", "/models", "/models/slice", "/shards", "/config/network", "/public-networks", "/network-chat", "/deploy"]) {
+      for (const path of ["/pieces", "/deployments", "/config/appearance", "/plugins", "/models", "/models/slice", "/shards", "/config/network", "/public-networks", "/network-chat", "/deploy"]) {
         expect(canAccessRoute(path, "admin")).toBe(true);
       }
-      for (const path of ["/models/remote", "/transfers", "/deployments", "/deployments/logs", "/config/network/participants"]) {
+      for (const path of ["/models/remote", "/transfers", "/deployments/logs", "/config/network/participants"]) {
         expect(canAccessRoute(path, "admin")).toBe(false);
       }
       expect(homeRoute("admin")).toBe("/pieces");

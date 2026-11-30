@@ -621,6 +621,11 @@ other Chat test files mock `McpClient.connect` to fail at once.
   kept on the node through `/api/ui/appearance` (`lib/wallpaper.ts`), so every
   browser sees the same desktop; and which POM screens the dock shows
   (`lib/dockPrefs.ts`, this browser). Test: `Appearance.test.tsx`.
+  A demonstration visitor (`DEMO_USER_ROUTES`) switches among the wallpapers
+  the node already has (the animations, the node's Unsplash photo, its
+  uploaded images) for this browser only (`lib/wallpaper.ts`); Add images is
+  disabled with `demo.readOnly`, delete and the Unsplash key section are not
+  drawn.
 - `About.tsx` - an information screen at `/config/about`, the last leaf of
   Settings. It shows the repository's MIT `LICENSE` and the Open Source
   Initiative page, the risk/LGPD notice and links to the site (`pieceofmind.cloud`), contact
@@ -837,6 +842,10 @@ other Chat test files mock `McpClient.connect` to fail at once.
   panel shows `job.outputs` (`"<host>: <motivo>"`) below the message.
   Test: `Deployments.test.tsx` (expansion, the active badge, `{version}` in the API).
 ## Logs, keys and the audit
+  A demonstration visitor opens it read-only: the node answers only the
+  deployment on screen with its active version (`user_session::keep_latest_deployment`),
+  and redeploy, make default and undeploy are not drawn; the `DeployTabs` row
+  shows for the visit too.
 - `LogsConsole.tsx` - the Logs screen's Cluster console tab (`/logs/console`,
   admin), filterable by `deploy_id`: the logs plugin's history
   (`useClusterLogs`) when it is active, the core's live tail
@@ -994,6 +1003,9 @@ other Chat test files mock `McpClient.connect` to fail at once.
   posts the offer to `/api/transfer/send`. While a transfer runs or an offer
   waits (`useTransfers`, `useOffers`), a fifth "Transfers" tab appears and
   renders `Transfers embedded` (no header); it disappears when nothing moves.
+  A demonstration visitor gets the network's files instead of the demo
+  node's own disk: `useClusterCatalog` joined by `lib/wholeModels.ts`
+  `networkCatalogOf`, one row per name.
 - Searching Hugging Face, the downloads and the token are not here: they are
   the Search Models screen of the Hugging Face plugin (`pom-plugin-hugging-face`,
   route `/huggingface/models`), which calls the node's
