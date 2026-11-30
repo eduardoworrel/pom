@@ -3956,3 +3956,21 @@ cloudList.updateToJoin,Update to join,Atualize para entrar
 cloudList.olderRelease,Older release,Versão anterior
 cloudList.join,Join,Entrar
 cloudList.lobby,Lobby,Lobby
+cloudModels.tab,Models,Modelos
+cloudModels.empty,No network has published its models yet.,Nenhuma rede publicou seus modelos ainda.
+cloudModels.label,Models served,Modelos servidos
+cloudModels.title,Where can I run a model?,Onde posso rodar um modelo?
+cloudModels.search,Find a model,Buscar um modelo
+cloudModels.model,Model,Modelo
+cloudModels.networks,Networks,Redes
+cloudModels.machines,Machines,Máquinas
+cloudModels.best,Best latency,Melhor latência
+cloudModels.reachableVia,ready through {name},disponível via {name}
+cloudModels.joinToUse,join a network to use it,entre numa rede para usar
+cloudModels.use,Use in Chat,Usar no Chat
+cloudModels.join,Join {name},Entrar em {name}
+cloudModels.servedBy,"{count, plural, one {Served by # network} other {Served by # networks}}","{count, plural, one {Servido por # rede} other {Servido por # redes}}"
+cloudModels.yourNetwork,your network,sua rede
+cloudModels.open,open to visitors,aberta a visitantes
+cloudModels.byRequest,admission by request,admissão por pedido
+cloudModels.hint,Use in Chat goes through a network you are already in; otherwise it opens the best network's lobby to ask to join.,Usar no Chat passa por uma rede em que você já está; senão abre o lobby da melhor rede para pedir para entrar.

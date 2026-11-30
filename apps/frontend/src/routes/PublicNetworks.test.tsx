@@ -1084,11 +1084,11 @@ describe("PublicNetworks", () => {
     const strip = await screen.findByRole("tablist", { name: "Lobbies abertos" });
     expect(within(strip).getByRole("tab", { name: "Rede Lisboa" }).getAttribute("aria-selected")).toBe("true");
     expect(second).toBeTruthy();
-    expect(within(strip).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Redes", "Rede Curitiba", "Rede Lisboa"]);
+    expect(within(strip).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Redes", "Modelos", "Rede Curitiba", "Rede Lisboa"]);
 
     fireEvent.click(within(strip).getByRole("button", { name: "Fechar o lobby de Rede Lisboa" }));
     expect(screen.queryByRole("region", { name: "Lobby de Rede Lisboa" })).toBeNull();
-    expect(within(strip).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Redes", "Rede Curitiba"]);
+    expect(within(strip).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Redes", "Modelos", "Rede Curitiba"]);
   });
 });
 

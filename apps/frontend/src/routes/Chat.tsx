@@ -1823,6 +1823,28 @@ function ChatScreen() {
     if (updated.messages.length > 0) upsert(updated);
   }
 
+  // `/chat?model=` (POM Cloud's "Use in Chat"): picks that model once it is
+  // servable, then leaves the address. A remote pick may name the network
+  // only by its label (`model@label`), so an exact id wins, else the first
+  // servable id of that network.
+  const [askedModel, setAskedModel] = useState(() => new URLSearchParams(window.location.search).get("model"));
+  useEffect(() => {
+    if (!askedModel || available.length === 0) return;
+    const at = askedModel.lastIndexOf("@");
+    const label = at > 0 ? askedModel.slice(at + 1) : null;
+    const pick = available.includes(askedModel)
+      ? askedModel
+      : label
+        ? available.find((id) => remote.get(id)?.network === label)
+        : undefined;
+    if (pick) chooseModel(pick);
+    setAskedModel(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("model");
+    window.history.replaceState(window.history.state, "", url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedModel, available]);
+
   function rename(next: string) {
     const updated: ChatSession = { ...session, title: next, titled: true };
     setSession(updated);

@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDemoUser } from "../lib/session";
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Gauge, Globe2, House, LoaderCircle, LocateFixed, Lock, LogIn, LogOut, Maximize2, MessageCircle, MessagesSquare, Plus, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, WandSparkles, Laptop, Waypoints, X } from "lucide-react";
+import { Boxes, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Gauge, Globe2, House, LoaderCircle, LocateFixed, Lock, LogIn, LogOut, Maximize2, MessageCircle, MessagesSquare, Plus, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, WandSparkles, Laptop, Waypoints, X } from "lucide-react";
 import { ConnectionBadge } from "../components/ConnectionStatus";
 import { Confirm, Modal } from "../components/Confirm";
 import { LobbyChat } from "../components/LobbyChat";
@@ -24,6 +24,7 @@ import { usePublicStats, usePublicStatsMany } from "../lib/publicStats";
 import { CloudMap, type MapNetwork } from "../components/CloudMap";
 import { CloudTotals } from "../components/CloudTotals";
 import { CloudList, YourNetworks, type ListNetwork } from "../components/CloudList";
+import { CloudModels } from "../components/CloudModels";
 import { reloadPanel } from "../lib/windowFrame";
 import { useCluster, useInvalidate, useMemberships, useNetworkInfo, useNode } from "../lib/queries";
 import { useToast } from "../lib/toast";
@@ -182,12 +183,16 @@ export function PublicNetworks() {
   const [searchParams, setSearchParams] = useSearchParams();
   const chatOpen = useNetworkChatOpen();
   const unread = useChatUnread();
-  const [activeLobby, setActiveTab] = useState<string | null>(() => (searchParams.get("tab") === "chat" ? CHAT_TAB : null));
+  const [activeLobby, setActiveTab] = useState<string | null>(() => {
+    const tab = searchParams.get("tab");
+    return tab === "chat" ? CHAT_TAB : tab === "models" ? MODELS_TAB : null;
+  });
   // `?tab=chat` (the dock, the old `/network-chat`) keeps the address in step with the tab.
   const setActiveLobby = (value: string | null) => {
     setActiveTab(value);
     const next = new URLSearchParams(searchParams);
     if (value === CHAT_TAB) next.set("tab", "chat");
+    else if (value === MODELS_TAB) next.set("tab", "models");
     else {
       next.delete("tab");
       next.delete("lobby");
@@ -418,7 +423,7 @@ export function PublicNetworks() {
   const publishedStats = usePublicStatsMany(
     "/api/ui/network-chat/lobby/info",
     others.filter((row) => row.network.public_stats).map((row) => row.network.publisher_key),
-    mapShown,
+    mapShown || activeLobby === MODELS_TAB,
     reachabilityRefreshKey,
   );
   // This machine's role in a listed network, matched by name: the directory
@@ -603,6 +608,7 @@ export function PublicNetworks() {
           onChange={(value) => setActiveLobby(value === NETWORKS_TAB ? null : value)}
           items={[
             { value: NETWORKS_TAB, label: t("publicNetworks.title"), icon: <Globe2 /> },
+            { value: MODELS_TAB, label: t("cloudModels.tab"), icon: <Boxes /> },
             ...(chatOpen
               ? [{
                   value: CHAT_TAB,
@@ -617,6 +623,20 @@ export function PublicNetworks() {
             }),
           ]}
         />
+      )}
+      {activeLobby === MODELS_TAB && (
+        <div className="flex min-h-0 flex-1 overflow-hidden border-y border-line bg-surface/35" data-testid="networks-models-tab">
+          <CloudModels
+            networks={listNetworks}
+            own={metrics.models.length > 0 ? { name: ownNetwork?.name || node.data?.hostname || "", models: metrics.models } : null}
+            labelOf={(name) => memberships.data?.remote.find((m) => m.name.toLowerCase() === name.toLowerCase())?.label ?? null}
+            onLobby={(id) => {
+              const row = rows.find((entry) => entry.network.fingerprint === id);
+              if (row) openLobby(row.network, joinable(row.network));
+            }}
+            t={t}
+          />
+        </div>
       )}
       {chatOpen && activeLobby === CHAT_TAB && (
         <div className="min-h-0 flex-1" data-testid="networks-chat-tab">
@@ -834,6 +854,8 @@ function writeOffCardDismissed() {
 const NETWORKS_TAB = "__networks__";
 /** The network Chat's tab, which used to be its own screen (`/network-chat`). */
 const CHAT_TAB = "__chat__";
+/** The Models view (POM Cloud): networks grouped by the model they serve. */
+const MODELS_TAB = "__models__";
 
 /** The red count of unread Chat and lobby messages, on the tab. */
 function UnreadCount({ count }: { count: number }) {
