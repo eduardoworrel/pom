@@ -88,6 +88,11 @@ the Python code. Authoritative: read the files; this is a map.
   `usr/share/doc/pom/`). The optional fifth argument names the file;
   the default `pom-<v>-x86_64` is the CUDA + Vulkan package of
   `release-linux.yml`.
+- `release-plugins.sh` - starts the release workflow of each named plugin
+  (`pom-plugin-<name>`) one patch version past its newest release, every
+  platform on; `--prerelease`, `--dry-run`. Called by
+  `.github/workflows/release-plugins.yml` (needs `PLUGINS_RELEASE_TOKEN`). See
+  `docs/subsystems/build-and-run.md`, "Releasing plugins from here".
 - `test-release-ksia.sh` - dry-run of each variant (including the
   `pom-plugin-host` copy) and a check that the Linux runner's workflow uses no
   GitHub storage.
