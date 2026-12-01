@@ -821,6 +821,25 @@ run creates the release, and the others attach their files. The two macOS
 workflows produce the same asset and are alternatives, so run only one of them
 for a given version.
 
+### Releasing plugins from here
+
+`.github/workflows/release-plugins.yml` (manual) has one checkbox per plugin
+(logs, harness, hermes, imagestudio, jev, strata, avalon, deepseek-harness,
+ghostly, hugging-face, code-server, qdrant, vllm), plus `prerelease` and
+`dry_run`. `scripts/release-plugins.sh` starts each ticked plugin's own release
+workflow (`publish-release.yml`, else `release.yml`) one patch version past the
+newest release that plugin published (`v1.0.12` -> `v1.0.13`; `v0.0.1` when it
+has none), with every platform the workflow declares turned on and the version
+in the form it asks (`version_<os>`, or `version`, bare when its description
+says "without the v"). The plugin's workflow builds and publishes the GitHub
+release and its license server entry with its own secrets
+(`POM_RELEASE_TOKEN`); this run only starts it. Starting a workflow in another
+repository needs the secret `PLUGINS_RELEASE_TOKEN` here: a GitHub token with
+Actions (write) and Contents (read) on the plugin repositories, since this
+run's `GITHUB_TOKEN` reaches only this repository. A `workflow_dispatch`
+workflow is listed in the Actions tab only once it is on the default branch.
+Locally: `GH_TOKEN=... scripts/release-plugins.sh [--prerelease] [--dry-run] <plugin>...`.
+
 ### The llama.cpp fork is the step that cannot be missing
 
 The engine lives in the public repository `pom-plugin-llama.cpp`
