@@ -25,6 +25,8 @@ const stream = vi.hoisted(() => ({
   bodies: [] as Array<Record<string, unknown>>,
   /** Rounds that answer with a tool call instead of text. */
   toolCalls: [] as Array<{ name: string; arguments: string }>,
+  /** Notices answered from the Chat. */
+  answers: [] as Array<{ path: string; body: unknown }>,
 }));
 
 const fake = vi.hoisted(() => ({
@@ -93,6 +95,16 @@ vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return {
     ...actual,
+    api: {
+      ...actual.api,
+      post: async (path: string, body?: unknown) => {
+        if (path.startsWith("/api/ui/notifications/")) {
+          stream.answers.push({ path, body });
+          return {};
+        }
+        return actual.api.post(path, body);
+      },
+    },
     streamSse: async function* (_path: string, body: unknown) {
       stream.bodies.push(body as Record<string, unknown>);
       const call = stream.toolCalls.shift();
@@ -298,6 +310,42 @@ describe("Chat with plugin tools", () => {
     expect(screen.queryByTestId("tool-runs")).toBeNull();
     fireEvent.click(chip);
     expect(await screen.findByTestId("tool-runs")).toBeTruthy();
+  });
+
+  it("an agent's question is answered with buttons in the conversation", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    fake.results["harness.send_message"] = JSON.stringify({ id: "pi-3" });
+    stream.toolCalls.push({ name: "harness__send_message", arguments: "{}" });
+    await sendText("abre");
+    await screen.findByText("pronto");
+    act(() => fake.eventListener!({
+      plugin: "harness",
+      type: "agent.needs_input",
+      payload: { agent: "pi-3", name: "pi-3", summary: "Inspecionar?", notice: { id: "n7", actions: [{ id: "opt_1", label: "Sim" }, { id: "opt_2", label: "Não" }], body: "Inspecionar os arquivos?" } },
+    }));
+    const question = await screen.findByTestId("chat-notice-question");
+    expect(question.textContent).toContain("Inspecionar os arquivos?");
+    fireEvent.click(screen.getByRole("button", { name: "Sim" }));
+    await waitFor(() => expect(stream.answers).toEqual([{ path: "/api/ui/notifications/n7/answer", body: { action: "opt_1" } }]));
+    expect(await screen.findByText("Respondido: Sim")).toBeTruthy();
+    delete fake.results["harness.send_message"];
+  });
+
+  it("calm mode leaves only the conversation", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    stream.toolCalls.push({ name: "harness__send_message", arguments: "{}" });
+    await sendText("manda");
+    await screen.findByText("pronto");
+    expect(screen.getByTestId("chat-tool-calls")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("chat-calm-toggle"));
+    expect(screen.queryByTestId("chat-tool-calls")).toBeNull();
+    expect(screen.getByText("pronto")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("chat-calm-toggle"));
+    expect(screen.getByTestId("chat-tool-calls")).toBeTruthy();
   });
 
   it("an event of an agent this conversation started goes back to the model, which answers", async () => {

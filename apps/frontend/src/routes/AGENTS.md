@@ -537,7 +537,7 @@ plus the open plugins' ones; `pom.plugin_tools` and `pom.call`, the way in for c
 `openAiTools`). A plugin call runs through MCP (a `destructiveHint` tool asks
 first in a `Confirm`), the results go back as `tool` messages and the model
 writes again on the same reply (`chatStore` tool rounds, at most 8); the reply
-keeps them in `toolRuns`. Above each answer `AnswerActivity` draws up to three closed chips - thinking, tool calls (a count, red when one failed) and events - each only when it has something, and one opens its panel below the row. In a mixed round each
+keeps them in `toolRuns`. A Calm mode button in the title bar (`useCalmMode`, per browser) hides the chips, the event groups and the telemetry, leaving the conversation and the agents' questions. An event whose payload carries `notice: {id, actions, body}` (the node adds it to a confirmation's event, e.g. an agent's `ask_user`) is drawn under the answer by `components/ChatNoticeQuestion.tsx`, whose buttons answer that same notice (`POST /api/ui/notifications/:id/answer`; 409/404 reads as answered elsewhere or expired). Above each answer `AnswerActivity` draws up to three closed chips - thinking, tool calls (a count, red when one failed) and events - each only when it has something, and one opens its panel below the row. In a mixed round each
 call goes to its own runner (image or MCP); two tools that map to the same
 OpenAI name keep the first and warn in the console. Earlier turns' tool calls
 and results are not replayed: only the reply text is sent in later turns. A

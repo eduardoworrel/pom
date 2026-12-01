@@ -58,7 +58,9 @@
 //!   data `{plugin, type, payload}`) and answers `202`. With `notify` (the
 //!   body of `notify` above) the operator is also notified, so the plugin
 //!   decides per event whether a person hears of it; the answer then carries
-//!   `{notice_id}`. Payload at most 64 KiB.
+//!   `{notice_id}`. A notify with `actions` also adds `notice: {id, actions,
+//!   body}` to an object payload, so an MCP client can answer the same
+//!   confirmation. Payload at most 64 KiB.
 //! - `POST /api/plugin-host/tools/call`: `{name, arguments}` calls another
 //!   plugin's MCP tool (`<code>.<tool>`) with this plugin as `caller_plugin`
 //!   and answers `{content, is_error}`. Calling its own tools is `409`.
@@ -809,6 +811,21 @@ pub(crate) async fn notify(
     }
 }
 
+/// An object payload with `notice: {id, actions, body}` added when the
+/// event's notice is a confirmation (it has `actions`); any other payload as is.
+fn with_notice(mut payload: Value, id: &str, notify: &Value) -> Value {
+    if let (Some(actions), Value::Object(fields)) = (
+        notify.get("actions").filter(|actions| actions.is_array()),
+        &mut payload,
+    ) {
+        fields.insert(
+            "notice".into(),
+            json!({ "id": id, "actions": actions, "body": notify.get("body") }),
+        );
+    }
+    payload
+}
+
 /// `POST /api/plugin-host/event`.
 pub(crate) async fn event(
     State(state): State<GatewayState>,
@@ -841,6 +858,13 @@ pub(crate) async fn event(
             Ok(id) => Some(id),
             Err(response) => return response,
         },
+    };
+    // A confirmation (a notice with buttons) travels with the event, so an MCP
+    // client such as the Chat can offer the same buttons and answer the
+    // notice (`POST /api/ui/notifications/:id/answer`) where the person is.
+    let payload = match notice_id.as_ref() {
+        Some(id) => with_notice(payload, id, &body["notify"]),
+        None => payload,
     };
     state.mcp.publish(&code, kind, payload);
     let answer = match notice_id {
@@ -1807,4 +1831,18 @@ mod tests {
         // Bytes the node signs for itself never qualify.
         assert!(!signable_statement("{\"node_id\":\"abc\"}", did));
     }
+
+    #[test]
+    fn a_confirmation_travels_with_its_event() {
+        let notify = json!({"title": "pi asks", "body": "Sim ou nao?", "actions": [{"id": "opt_1", "label": "Sim"}]});
+        let payload = with_notice(json!({"agent": "pi-2"}), "n1", &notify);
+        assert_eq!(payload["agent"], "pi-2");
+        assert_eq!(payload["notice"]["id"], "n1");
+        assert_eq!(payload["notice"]["actions"][0]["label"], "Sim");
+        assert_eq!(payload["notice"]["body"], "Sim ou nao?");
+        let plain = with_notice(json!({"agent": "pi-2"}), "n2", &json!({"title": "done"}));
+        assert!(plain.get("notice").is_none());
+        assert_eq!(with_notice(json!("text"), "n3", &notify), json!("text"));
+    }
+
 }

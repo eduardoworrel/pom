@@ -187,6 +187,7 @@ Per-file list:
   cards and the agent's sessions and model option. Tests in
   `chat/AgentChat.test.tsx`.
 
+- `ChatNoticeQuestion.tsx` - a plugin's question in the Chat (`noticeOf` reads `payload.notice`): the question and one button per action, answering the bell's notice from the conversation.
 - `Markdown.tsx` - a memoized assistant-answer renderer: `ReactMarkdown` with
   `remark-gfm` + `rehype-highlight` (auto-detect language), inline vs fenced
   code split, every fenced block gets a copy button (answers here are mostly

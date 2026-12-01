@@ -4001,3 +4001,9 @@ notifications.dismiss,Dismiss,Dispensar
 notifications.endedDismissFailed,Could not dismiss the notice,Não foi possível dispensar o aviso
 chatPlugins.toolCalls,"{count, plural, one {# tool call} other {# tool calls}}","{count, plural, one {# chamada de ferramenta} other {# chamadas de ferramentas}}"
 chatPlugins.events,"{count, plural, one {# event} other {# events}}","{count, plural, one {# evento} other {# eventos}}"
+chat.calm,Calm mode,Modo calmo
+chat.calmOn,"Show only the conversation: hide thinking, tool calls, events and telemetry","Mostrar só a conversa: ocultar pensamento, chamadas de ferramentas, eventos e telemetria"
+chat.calmOff,"Show thinking, tool calls, events and telemetry again","Mostrar de novo pensamento, chamadas de ferramentas, eventos e telemetria"
+chatPlugins.asks,{name} asks,{name} pergunta
+chatPlugins.answered,Answered: {option},Respondido: {option}
+chatPlugins.answerClosed,This question no longer takes an answer (answered elsewhere or expired).,Esta pergunta não aceita mais resposta (respondida em outro lugar ou expirou).

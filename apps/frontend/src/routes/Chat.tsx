@@ -25,6 +25,7 @@ import {
   MessageCircle,
   Mic,
   MicOff,
+  Leaf,
   Paperclip,
   Puzzle,
   Wrench,
@@ -38,6 +39,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { PluginEventCard } from "../components/PluginEventCard";
 import { eventBelongsTo, eventTurnText } from "../lib/chatEvents";
+import { ChatNoticeQuestion, noticeOf } from "../components/ChatNoticeQuestion";
+import { storageKey } from "../lib/brand";
 import { PluginChips, PluginMentionList, mentionQuery, withoutMention } from "../components/PluginMention";
 import { Confirm } from "../components/Confirm";
 import { useChatMcp } from "../lib/chatMcp";
@@ -286,10 +289,45 @@ function AnswerActivity({ message, live }: { message: ChatMessage; live: boolean
   );
 }
 
+/** The questions among these events (an agent's ask_user), answered with buttons in the conversation. */
+function NoticeQuestions({ events }: { events: PluginEvent[] }) {
+  return (
+    <>
+      {events.map((event, index) => {
+        const notice = noticeOf(event);
+        return notice ? <ChatNoticeQuestion key={notice.id ?? index} event={event} notice={notice} /> : null;
+      })}
+    </>
+  );
+}
+
+const CALM_KEY = storageKey("chat.calm");
+
+/** Calm mode: only the conversation - no thinking, tools, events or telemetry. Kept per browser. */
+function useCalmMode(): [boolean, (next: boolean) => void] {
+  const [calm, setCalm] = useState(() => {
+    try {
+      return window.localStorage.getItem(CALM_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const change = (next: boolean) => {
+    setCalm(next);
+    try {
+      window.localStorage.setItem(CALM_KEY, next ? "1" : "0");
+    } catch {
+      /* the choice lasts for this page only */
+    }
+  };
+  return [calm, change];
+}
+
 /** Plugin events that answer nothing: one closed Events chip in the conversation. */
-function EventsGroup({ events }: { events: PluginEvent[] }) {
+function EventsGroup({ events, calm }: { events: PluginEvent[]; calm?: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  if (calm) return events.some((event) => noticeOf(event)) ? <div><NoticeQuestions events={events} /></div> : null;
   return (
     <div data-testid="chat-events-group">
       <ActivityChip active={open} onClick={() => setOpen((value) => !value)} testId="chat-events">
@@ -301,6 +339,7 @@ function EventsGroup({ events }: { events: PluginEvent[] }) {
           {events.map((event, index) => <PluginEventCard key={index} event={event} />)}
         </div>
       )}
+      <NoticeQuestions events={events} />
     </div>
   );
 }
@@ -414,6 +453,7 @@ export function Bubble({
   message,
   streaming,
   onAsk,
+  calm = false,
   analysisDisabled = false,
   telemetryPlugin = null,
   telemetryEnvironment,
@@ -435,10 +475,12 @@ export function Bubble({
   telemetryTimings?: GenerationTimings;
   /** The final stream source can arrive with the trace before the transcript patch. */
   telemetrySource?: string;
+  /** Calm mode: the conversation only. */
+  calm?: boolean;
 }) {
   const { t } = useI18n();
   const { profile } = useProfile();
-  const showTelemetry = profile !== "visitor";
+  const showTelemetry = profile !== "visitor" && !calm;
   const trace = message.trace ?? telemetryTrace;
   const timings = message.timings ?? telemetryTimings;
   const source = message.source ?? telemetrySource;
@@ -485,8 +527,9 @@ export function Bubble({
         </div>
       ) : (
         <div className="min-w-0 flex-1">
-          <AnswerActivity message={message} live={streaming} />
+          {!calm && <AnswerActivity message={message} live={streaming} />}
           {message.content && <Markdown>{message.content}</Markdown>}
+          {message.pluginEvents && <NoticeQuestions events={message.pluginEvents} />}
           {message.imageProgress && (
             <div className="py-2" data-testid="chat-image-progress">
               <MissingPiece
@@ -1029,6 +1072,7 @@ function ChatScreen() {
   // Plugin tools through MCP: the conversation's `@` picks, events as cards.
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const [calm, setCalm] = useCalmMode();
   const pendingEvents = useRef<PluginEvent[]>([]);
   const sendRef = useRef<((options: { events: PluginEvent[] }) => Promise<void>) | null>(null);
   const [eventTick, setEventTick] = useState(0);
@@ -2326,6 +2370,20 @@ function ChatScreen() {
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={calm}
+              onClick={() => setCalm(!calm)}
+              title={t(calm ? "chat.calmOff" : "chat.calmOn")}
+              data-testid="chat-calm-toggle"
+              className={clsx(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris",
+                calm ? "border-iris/40 bg-iris/[0.1] text-iris" : "border-line text-muted hover:text-fg",
+              )}
+            >
+              <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{t("chat.calm")}</span>
+            </button>
             {!historyLivesInMainMenu && showHistory && (
               <Button
                 size="sm"
@@ -2391,7 +2449,7 @@ function ChatScreen() {
                       if (all[index - 1]?.pluginEvent) return null;
                       const run: PluginEvent[] = [];
                       for (let next = index; next < all.length && all[next].pluginEvent; next += 1) run.push(all[next].pluginEvent!);
-                      return <EventsGroup key={m.id} events={run} />;
+                      return <EventsGroup key={m.id} events={run} calm={calm} />;
                     }
                     const telemetry = telemetryCapture?.messageId === m.id
                       ? { ...telemetrySnapshots[m.id], ...telemetryCapture, environment: telemetryEnvironment }
@@ -2402,6 +2460,7 @@ function ChatScreen() {
                         message={m}
                         streaming={streaming && m.id === session.messages[session.messages.length - 1]?.id}
                         onAsk={askAboutTelemetry}
+                        calm={calm}
                         analysisDisabled={streaming || !model}
                         telemetryPlugin={showTelemetry ? telemetryPlugin : null}
                         telemetryTrace={telemetry?.trace}
