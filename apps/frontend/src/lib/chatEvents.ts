@@ -12,7 +12,7 @@ import type { ChatMessage } from "./chatStore";
 import type { PluginEvent } from "./mcpClient";
 
 /** Fields that describe an event instead of naming what it is about. */
-const PROSE = new Set(["summary", "message", "text", "description", "detail", "status", "reason", "title", "closed_by", "level", "kind"]);
+const PROSE = new Set(["summary", "message", "text", "description", "detail", "status", "reason", "title", "closed_by", "level", "kind", "output"]);
 
 /** The identifiers an event names: its short top-level strings and numbers. */
 export function eventIdentifiers(event: PluginEvent): string[] {
@@ -65,6 +65,7 @@ export function eventTurnText(events: PluginEvent[]): string {
     "The tools you ran in this conversation published these events:",
     ...lines,
     "`closed_by` says who ended an agent: \"person\" (they closed it on purpose), \"agent\" (it exited by itself) or \"tool\" (stop_agent). Without it, the person may have caused the event. Do not restart, retry or redo anything because of an event.",
+    "An `output` field is the end of the agent's screen when its turn finished: report what it found from it.",
     "Tell the person briefly, in their language, what happened. If an event asks a question or needs a decision, ask them and wait for their answer.",
   ].join("\n");
 }
