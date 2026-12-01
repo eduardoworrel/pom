@@ -1757,6 +1757,10 @@ function ChatScreen() {
         reply: { id: newId(), role: "assistant", content: "", pluginEvents: events, at: new Date().toISOString() },
         titleText: text,
         sentAttachments: [],
+        // No tools on an event turn: the person may have caused the event
+        // (closed an agent's tab), and a model that could act would redo the
+        // task on its own. It only tells the person; acting waits for them.
+        withoutTools: true,
       });
     }
     const text = options?.visibleText ?? draft.trim();
@@ -1818,7 +1822,7 @@ function ChatScreen() {
   }
 
   /** Streams one turn: the user message (typed, or the Chat's own event turn) and the reply placeholder. */
-  async function startTurn({ user, reply, titleText, sentAttachments }: { user: ChatMessage; reply: ChatMessage; titleText: string; sentAttachments: ChatAttachment[] }) {
+  async function startTurn({ user, reply, titleText, sentAttachments, withoutTools = false }: { user: ChatMessage; reply: ChatMessage; titleText: string; sentAttachments: ChatAttachment[]; withoutTools?: boolean }) {
     // Snapshot the turns before this one: the request carries the conversation,
     // and the placeholder reply must not travel with it.
     const history = [...session.messages, user];
@@ -1851,7 +1855,7 @@ function ChatScreen() {
     const holder = { byName: mcpSet.byName };
     const toolRuns: ChatToolRun[] = [];
     const imageTools: unknown[] = offerImageTool && imageWorkflow ? [generateImageTool, ...workflowTools(imageWorkflows)] : [];
-    const allTools = [...imageTools, ...mcpSet.tools];
+    const allTools = withoutTools ? [] : [...imageTools, ...mcpSet.tools];
     autoFollow.current = true;
     window.requestAnimationFrame(grow);
 

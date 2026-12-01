@@ -551,7 +551,7 @@ stream to end. When one names something a tool of this conversation started
 (`lib/chatEvents.ts` `eventBelongsTo`: a top-level id of the payload appears in
 a run's arguments or result of that plugin, e.g. the agent `pi-2` that
 `harness.start_agent` returned), the batch goes back to the model as a hidden
-user turn (`eventTurn`, text from `eventTurnText`, not drawn) and the reply
+user turn (`eventTurn`, text from `eventTurnText`, not drawn) sent with no tools - the person may have caused the event (closed an agent), so the model only reports it and acting waits for the person - and the reply
 carries them in `pluginEvents`; at most `MAX_EVENT_TURNS` (4) such turns in a
 row before the Chat waits for the person. Events of nothing this conversation
 started only join the last answer's Events chip (an `event` row with

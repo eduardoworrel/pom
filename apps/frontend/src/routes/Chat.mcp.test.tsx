@@ -317,6 +317,8 @@ describe("Chat with plugin tools", () => {
     const last = (stream.bodies[2].messages as Array<{ role: string; content: string }>).at(-1)!;
     expect(last.role).toBe("user");
     expect(last.content).toContain("agent.needs_input");
+    // The model cannot act on an event by itself: no tools on that turn.
+    expect(stream.bodies[2].tools).toBeUndefined();
     await waitFor(() => expect(screen.getAllByText("pronto")).toHaveLength(2));
     expect(screen.getByTestId("chat-events").textContent).toContain("2 eventos");
     delete fake.results["harness.send_message"];
