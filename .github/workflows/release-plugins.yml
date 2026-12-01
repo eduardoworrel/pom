@@ -16,43 +16,84 @@ on:
         description: Only show the versions, start nothing
         type: boolean
         default: false
-      logs:
-        type: boolean
-        default: false
-      harness:
-        type: boolean
-        default: false
-      hermes:
-        type: boolean
-        default: false
-      imagestudio:
-        type: boolean
-        default: false
-      jev:
-        type: boolean
-        default: false
-      strata:
-        type: boolean
-        default: false
       avalon:
+        description: pom-plugin-avalon
         type: boolean
         default: false
-      deepseek_harness:
-        type: boolean
-        default: false
-      ghostly:
-        type: boolean
-        default: false
-      hugging_face:
+      base:
+        description: pom-plugin-base
         type: boolean
         default: false
       code_server:
+        description: pom-plugin-code-server
+        type: boolean
+        default: false
+      deepseek_harness:
+        description: pom-plugin-deepseek-harness
+        type: boolean
+        default: false
+      ghostly:
+        description: pom-plugin-ghostly
+        type: boolean
+        default: false
+      goose:
+        description: pom-plugin-goose
+        type: boolean
+        default: false
+      harness:
+        description: pom-plugin-harness
+        type: boolean
+        default: false
+      hermes:
+        description: pom-plugin-hermes
+        type: boolean
+        default: false
+      hugging_face:
+        description: pom-plugin-hugging-face
+        type: boolean
+        default: false
+      imagestudio:
+        description: pom-plugin-imagestudio
+        type: boolean
+        default: false
+      jev:
+        description: pom-plugin-jev
+        type: boolean
+        default: false
+      llama_cpp:
+        description: pom-plugin-llama.cpp
+        type: boolean
+        default: false
+      logs:
+        description: pom-plugin-logs
+        type: boolean
+        default: false
+      metering:
+        description: pom-plugin-metering
+        type: boolean
+        default: false
+      openmausbot:
+        description: pom-plugin-openmausbot
         type: boolean
         default: false
       qdrant:
+        description: pom-plugin-qdrant
+        type: boolean
+        default: false
+      splash:
+        description: pom-plugin-splash
+        type: boolean
+        default: false
+      strata:
+        description: pom-plugin-strata
         type: boolean
         default: false
       vllm:
+        description: pom-plugin-vllm
+        type: boolean
+        default: false
+      whisper_cpp:
+        description: pom-plugin-whisper.cpp
         type: boolean
         default: false
 
@@ -73,11 +114,12 @@ jobs:
         run: |
           [[ -n "$GH_TOKEN" ]] || { echo "::error::the secret PLUGINS_RELEASE_TOKEN is not set"; exit 1; }
           plugins=()
-          for plugin in logs harness hermes imagestudio jev strata avalon deepseek-harness ghostly hugging-face code-server qdrant vllm; do
-            [[ "$(jq -r --arg k "${plugin//-/_}" '.[$k]' <<<"$INPUTS")" == "true" ]] && plugins+=("$plugin")
+          for plugin in avalon base code-server deepseek-harness ghostly goose harness hermes hugging-face imagestudio jev llama.cpp logs metering openmausbot qdrant splash strata vllm whisper.cpp; do
+            # An `if`, not `&&`: under `bash -e` a last unticked plugin would end the step.
+            if [[ "$(jq -r --arg k "$(tr '.-' '__' <<<"$plugin")" '.[$k]' <<<"$INPUTS")" == "true" ]]; then plugins+=("$plugin"); fi
           done
           [[ ${#plugins[@]} -gt 0 ]] || { echo "::error::no plugin ticked"; exit 1; }
           flags=()
-          [[ "$(jq -r .prerelease <<<"$INPUTS")" == "true" ]] && flags+=(--prerelease)
-          [[ "$(jq -r .dry_run <<<"$INPUTS")" == "true" ]] && flags+=(--dry-run)
+          if [[ "$(jq -r .prerelease <<<"$INPUTS")" == "true" ]]; then flags+=(--prerelease); fi
+          if [[ "$(jq -r .dry_run <<<"$INPUTS")" == "true" ]]; then flags+=(--dry-run); fi
           scripts/release-plugins.sh "${flags[@]}" "${plugins[@]}"

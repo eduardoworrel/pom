@@ -823,8 +823,8 @@ for a given version.
 ### Releasing plugins from here
 
 `.github/workflows/release-plugins.yml` (manual) has one checkbox per plugin
-(logs, harness, hermes, imagestudio, jev, strata, avalon, deepseek-harness,
-ghostly, hugging-face, code-server, qdrant, vllm), plus `prerelease` and
+(every `pom-plugin-*` repository with a release workflow; an input
+name turns `.` and `-` into `_`, `llama.cpp` -> `llama_cpp`), plus `prerelease` and
 `dry_run`. `scripts/release-plugins.sh` starts each ticked plugin's own release
 workflow (`publish-release.yml`, else `release.yml`) one patch version past the
 newest release that plugin published (`v1.0.12` -> `v1.0.13`; `v0.0.1` when it
