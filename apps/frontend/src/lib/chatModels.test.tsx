@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../i18n/provider";
@@ -40,7 +41,9 @@ describe("Chat model picker", () => {
   it("keeps the base model visible and hides deployment-specific variants", () => {
     render(
       <LocaleProvider initialLocale="pt-BR">
-        <Chat />
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <Chat />
+        </MemoryRouter>
       </LocaleProvider>,
     );
 
@@ -50,15 +53,22 @@ describe("Chat model picker", () => {
 
   it("picks the model the address names (POM Cloud's Use in Chat) and clears it", () => {
     servable.extra = [{ id: "kimi@Lab", x_pom: { network: "Lab", network_id: "lab1", status: "available" } }];
-    window.history.replaceState(null, "", "/chat?model=kimi%40Lab");
+    function Where() {
+      const location = useLocation();
+      return <p data-testid="where">{location.pathname + location.search}</p>;
+    }
     render(
       <LocaleProvider initialLocale="pt-BR">
-        <Chat />
+        <MemoryRouter initialEntries={["/chat?model=kimi%40Lab"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <Chat />
+          <Where />
+        </MemoryRouter>
       </LocaleProvider>,
     );
     const select = screen.getByRole("option", { name: "Lab - kimi" }).closest("select") as HTMLSelectElement;
     expect(select.value).toBe("kimi@Lab");
-    expect(window.location.search).toBe("");
+    // The router's address, the one an inline window has, loses the query.
+    expect(screen.getByTestId("where").textContent).toBe("/chat");
     servable.extra = [];
   });
 });

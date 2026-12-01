@@ -244,7 +244,7 @@ Per-file list:
   dock opens the app in a macOS-like window over the screen: `WindowsProvider`
   in `App.tsx`, `WindowLayer` beside the dock; title bar to drag, any edge or corner to
   resize, POM's own controls (`PieceControls`: three puzzle pieces apart, outlined like the Pieces animation, in traffic-light colours, glyph on hover, on a 28px title bar): red closes, yellow minimizes, green turns full screen mode on with the window's route as the page (`enterFullscreen`); in that mode `TopbarWindowControls.tsx` draws the pieces beside the PoM menu, where green goes back to the windowed mode it left with the screen in its window (`exitFullscreen`), red closes and yellow minimizes to the dock; a double click on the title still zooms the window, front on click, one window per app and
-  several at once. POM's main screens (`INLINE_ROUTES`: Cloud, Dashboard,
+  several at once. POM's main screens (`INLINE_ROUTES`: Cloud, Dashboard, Chat,
   Models, Deploy, Deployments, Logs, Statistics) are drawn inline by
   `App.tsx` `InlineWindowScreen`, under a `MemoryRouter` of their own so a
   link moves only that window; their breakpoints follow the window because
@@ -252,7 +252,7 @@ Per-file list:
   (`postcss-container-screens.js`) and the window's box is a size container,
   and the JavaScript width checks read it through `lib/inlineWindow.tsx`
   (`useWidthBelow`, `useWindowFrame`). Every other screen - plugins,
-  Settings, Chat, Documentation - and every window in a browser without
+  Settings, Documentation - and every window in a browser without
   container queries (macOS 12 WebKit) is an iframe of this panel at the route
   with `?pom-window=1` (`lib/windowFrame.ts`), where `App.tsx` draws the
   screen alone past the same gate. A click inside an iframe reaches the page only as a `blur`,

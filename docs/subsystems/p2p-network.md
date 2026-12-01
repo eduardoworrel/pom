@@ -173,6 +173,11 @@ reached this node's neighbors on the shared topic, which the other network's
 nodes are often not: they never admitted the membership, so they refused its
 signed calls as an unknown principal (`invalid control signature` on a chat
 forwarded to that network) and the membership showed 0 machines.
+The admission probe (`/handshake`, over HTTPS or the tunnel) names the network
+asking with the network header, so a peer that is a member of it as a remote
+membership answers from that membership's router, with that network's key;
+named nothing, the call went to the peer's own network whenever that one also
+knew the caller, and the answer proved the wrong key.
 
 - On a private network, a non-empty `connection_key` selects the proof through
   `/handshake`. The key never leaves the node: it sends its identity and a

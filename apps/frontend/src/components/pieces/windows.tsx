@@ -289,9 +289,9 @@ export function useWindows(): WindowsValue | null {
  * The screens a window draws inline, in this page, instead of in an iframe:
  * POM's main screens, whose breakpoints follow the window through container
  * queries (`lib/inlineWindow.tsx`). Everything else - a plugin's screens,
- * Settings, the Chat, Documentation - stays in an iframe for now.
+ * Settings, Documentation - stays in an iframe for now.
  */
-export const INLINE_ROUTES = ["/public-networks", "/", "/models", "/deploy", "/deployments", "/logs", "/statistics"];
+export const INLINE_ROUTES = ["/public-networks", "/", "/chat", "/models", "/deploy", "/deployments", "/logs", "/statistics"];
 
 /** Whether this browser has container queries (the WebKit of macOS 12 does not). */
 function containerQueries(): boolean {

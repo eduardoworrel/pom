@@ -4601,8 +4601,18 @@ impl Network {
                     },
                 )
         };
+        // The network asking, by its id: a peer that is a member of this
+        // network as a remote membership answers from that membership (its
+        // key), not from its own network, which a call naming nothing
+        // reaches whenever its own network also knows this node. A peer whose
+        // own network this is ignores the header (`membership_dispatch`).
+        let network_id = self
+            .admission
+            .as_ref()
+            .map(|admission| crate::memberships::NetworkId::of_document(&admission.trust.document()));
+        let network_headers = crate::registry::headers_for(network_id.as_ref());
         for url in self.admission_urls(peer) {
-            let Ok(response) = client.post(&url).json(&body).send().await else {
+            let Ok(response) = client.post(&url).headers(network_headers.clone()).json(&body).send().await else {
                 continue;
             };
             let status = response.status().as_u16();
@@ -4631,10 +4641,14 @@ impl Network {
             "POST",
             "/handshake",
             encoded,
-            vec![(
+            std::iter::once((
                 reqwest::header::CONTENT_TYPE.to_string(),
                 "application/json".to_string(),
-            )],
+            ))
+            .chain(network_headers.iter().filter_map(|(name, value)| {
+                value.to_str().ok().map(|value| (name.to_string(), value.to_string()))
+            }))
+            .collect(),
             ADMISSION_TUNNEL_TIMEOUT,
         )
         .await;

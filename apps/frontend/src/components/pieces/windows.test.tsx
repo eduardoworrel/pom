@@ -241,7 +241,7 @@ describe("inline windows", () => {
     expect(drawsInline("/deploy")).toBe(true);
     expect(drawsInline("/logs/console")).toBe(true);
     expect(drawsInline("/config/about")).toBe(false);
-    expect(drawsInline("/chat")).toBe(false);
+    expect(drawsInline("/chat")).toBe(true);
     expect(drawsInline("/hermes/screen")).toBe(false);
   });
 

@@ -46,7 +46,7 @@ import { chatAgentKey } from "../lib/types";
 import { ChatSessionList } from "../components/ChatSessionList";
 import { ChatHero } from "../components/ChatHero";
 import { MissingPiece } from "../components/MissingPiece";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { canAccessRoute } from "../lib/access";
 import { modelSearchRoute } from "../lib/modelSearch";
 import { ChatWaitingLine } from "../components/ChatWaitingLine";
@@ -925,6 +925,9 @@ function ModelPicker({
 }
 
 function ChatScreen() {
+  // The router's address, not the browser's: inline in a dock window the screen has a router of its own.
+  const location = useLocation();
+  const navigate = useNavigate();
   const { t, locale } = useI18n();
   const { profile } = useProfile();
   const showTelemetry = profile !== "visitor";
@@ -1827,7 +1830,12 @@ function ChatScreen() {
   // servable, then leaves the address. A remote pick may name the network
   // only by its label (`model@label`), so an exact id wins, else the first
   // servable id of that network.
-  const [askedModel, setAskedModel] = useState(() => new URLSearchParams(window.location.search).get("model"));
+  const [askedModel, setAskedModel] = useState(() => new URLSearchParams(location.search).get("model"));
+  // A window already open on the Chat moves to `?model=` (`useOpenScreen`): pick it up.
+  useEffect(() => {
+    const asked = new URLSearchParams(location.search).get("model");
+    if (asked) setAskedModel(asked);
+  }, [location.search]);
   useEffect(() => {
     if (!askedModel || available.length === 0) return;
     const at = askedModel.lastIndexOf("@");
@@ -1839,9 +1847,12 @@ function ChatScreen() {
         : undefined;
     if (pick) chooseModel(pick);
     setAskedModel(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("model");
-    window.history.replaceState(window.history.state, "", url);
+    const params = new URLSearchParams(location.search);
+    if (params.has("model")) {
+      params.delete("model");
+      const search = params.toString();
+      navigate({ pathname: location.pathname, search: search ? `?${search}` : "" }, { replace: true });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askedModel, available]);
 

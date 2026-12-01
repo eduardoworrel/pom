@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** The Chat as an MCP client: `@` mentions, plugin tools in the request, confirmation, event cards. */
+import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "./Chat";
@@ -168,9 +169,9 @@ function mountChat() {
       <ProfileProvider initialProfile="admin">
         <ThemeProvider>
           <ToastProvider>
-            <ChatSessionProvider>
+            <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><ChatSessionProvider>
               <Chat />
-            </ChatSessionProvider>
+            </ChatSessionProvider></MemoryRouter>
           </ToastProvider>
         </ThemeProvider>
       </ProfileProvider>
