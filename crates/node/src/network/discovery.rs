@@ -904,15 +904,23 @@ impl Discovery {
                     // unknown principal ("invalid control signature") and the
                     // network showed it as connecting with 0 machines.
                     if let Some(remote) = membership_of_announce(&network, &data).await {
-                        for (peer_id, addrs) in membership_announce_targets(&remote, endpoint.id(), &policy.dialed).await {
+                        let targets = membership_announce_targets(&remote, endpoint.id(), &policy.dialed).await;
+                        debug!(
+                            "membership announce for {}: {} target(s)",
+                            remote.cluster_id().unwrap_or_default(),
+                            targets.len()
+                        );
+                        for (peer_id, addrs) in targets {
                             if ctx.p2p.backing_off(&peer_id) && !ctx.p2p.is_connected(&peer_id) {
+                                debug!("membership announce to {}: backing off", peer_id.fmt_short());
                                 continue;
                             }
                             let transport = ctx.p2p.clone();
                             let sealed = sealed.clone();
                             tokio::spawn(async move {
-                                if let Err(error) = transport.call(AnnounceCodec, peer_id, &addrs, sealed).await {
-                                    debug!("membership announce to {}: {error}", peer_id.fmt_short());
+                                match transport.call(AnnounceCodec, peer_id, &addrs, sealed).await {
+                                    Ok(_) => debug!("membership announce to {}: delivered", peer_id.fmt_short()),
+                                    Err(error) => debug!("membership announce to {}: {error}", peer_id.fmt_short()),
                                 }
                             });
                         }
