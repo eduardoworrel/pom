@@ -3999,3 +3999,5 @@ notifications.membershipBannedDetail,The network's admins removed this machine.,
 notifications.membershipAskAgain,Ask again,Pedir de novo
 notifications.dismiss,Dismiss,Dispensar
 notifications.endedDismissFailed,Could not dismiss the notice,Não foi possível dispensar o aviso
+chatPlugins.toolCalls,"{count, plural, one {# tool call} other {# tool calls}}","{count, plural, one {# chamada de ferramenta} other {# chamadas de ferramentas}}"
+chatPlugins.events,"{count, plural, one {# event} other {# events}}","{count, plural, one {# evento} other {# eventos}}"

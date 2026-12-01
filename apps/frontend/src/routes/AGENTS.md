@@ -537,7 +537,7 @@ plus the open plugins' ones) next to the image tools, renamed for OpenAI
 `openAiTools`). A plugin call runs through MCP (a `destructiveHint` tool asks
 first in a `Confirm`), the results go back as `tool` messages and the model
 writes again on the same reply (`chatStore` tool rounds, at most 8); the reply
-keeps them in `toolRuns`, drawn folded under the answer. In a mixed round each
+keeps them in `toolRuns`. Above each answer `AnswerActivity` draws up to three closed chips - thinking, tool calls (a count, red when one failed) and events - each only when it has something, and one opens its panel below the row. In a mixed round each
 call goes to its own runner (image or MCP); two tools that map to the same
 OpenAI name keep the first and warn in the console. Earlier turns' tool calls
 and results are not replayed: only the reply text is sent in later turns. A
@@ -546,9 +546,17 @@ the 8-round cap and the confirmation before a destructive tool. When the model
 opens or closes a plugin itself (`pom.open_plugin`/`pom.close_plugin`), the
 round's `sessionPatch` updates `openPlugins` (chips, event cards and a reload
 agree with the server) and `useChatMcp`'s `markOpened`/`markClosed` keep the
-synced set in step. Events (`notifications/message`) of an open plugin become
-`event` rows with `pluginEvent`, drawn by `components/PluginEventCard.tsx`;
-they are appended after a running stream ends. Tests: `Chat.mcp.test.tsx`; the
+synced set in step. Events (`notifications/message`) of an open plugin wait for a running
+stream to end. When one names something a tool of this conversation started
+(`lib/chatEvents.ts` `eventBelongsTo`: a top-level id of the payload appears in
+a run's arguments or result of that plugin, e.g. the agent `pi-2` that
+`harness.start_agent` returned), the batch goes back to the model as a hidden
+user turn (`eventTurn`, text from `eventTurnText`, not drawn) and the reply
+carries them in `pluginEvents`; at most `MAX_EVENT_TURNS` (4) such turns in a
+row before the Chat waits for the person. Events of nothing this conversation
+started only join the last answer's Events chip (an `event` row with
+`pluginEvent` when there is no answer yet), drawn by
+`components/PluginEventCard.tsx`. Tests: `Chat.mcp.test.tsx`; the
 other Chat test files mock `McpClient.connect` to fail at once.
 
 ## Information screens

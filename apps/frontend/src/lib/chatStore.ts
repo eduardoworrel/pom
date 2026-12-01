@@ -83,6 +83,10 @@ export interface ChatMessage {
   imageProgress?: { step: number; of: number };
   /** Plugin tools (MCP) the model called while writing this answer. */
   toolRuns?: ChatToolRun[];
+  /** A user turn the Chat wrote to hand plugin events to the model: not drawn, only sent. */
+  eventTurn?: boolean;
+  /** Plugin events shown in the answer's Events block: the ones it answered, or that arrived after it. */
+  pluginEvents?: import("./mcpClient").PluginEvent[];
   /** On an `event` row: a plugin event (MCP `notifications/message`), drawn as a card. */
   pluginEvent?: import("./mcpClient").PluginEvent;
   /** How many tokens the model spent thinking, counted from the stream. */

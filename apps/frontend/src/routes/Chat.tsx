@@ -26,6 +26,8 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  Puzzle,
+  Wrench,
   Pencil,
   Plus,
   Square,
@@ -35,6 +37,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { PluginEventCard } from "../components/PluginEventCard";
+import { eventBelongsTo, eventTurnText } from "../lib/chatEvents";
 import { PluginChips, PluginMentionList, mentionQuery, withoutMention } from "../components/PluginMention";
 import { Confirm } from "../components/Confirm";
 import { useChatMcp } from "../lib/chatMcp";
@@ -201,10 +204,117 @@ function EventMark({ message }: { message: ChatMessage }) {
 }
 
 /** The plugin tools the model called for this answer, each foldable to its arguments and result. */
+/** Event turns the Chat may send in a row before it waits for the person again. */
+const MAX_EVENT_TURNS = 4;
+
+/** How many of the conversation's last user turns were the Chat's own event turns. */
+function eventTurnsInARow(messages: ChatMessage[]): number {
+  let count = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "user") continue;
+    if (!message.eventTurn) break;
+    count += 1;
+  }
+  return count;
+}
+
+type ActivityKey = "thinking" | "tools" | "events";
+
+/**
+ * What happened behind an answer, closed above it: the model's thinking, the
+ * tools it called and the plugin events it answered, one chip each, drawn only
+ * when there is something in it. A chip opens its panel below the row.
+ */
+function AnswerActivity({ message, live }: { message: ChatMessage; live: boolean }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState<ActivityKey | null>(null);
+  const runs = message.toolRuns ?? [];
+  const events = message.pluginEvents ?? [];
+  const thinking = Boolean(message.reasoning);
+  if (!thinking && runs.length === 0 && events.length === 0) return null;
+  const toggle = (key: ActivityKey) => setOpen((current) => (current === key ? null : key));
+  const thinkingLive = live && !message.content && runs.length === 0;
+  const failed = runs.some((run) => run.isError);
+  return (
+    <div className="mb-3" data-testid="answer-activity">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {thinking && (
+          <ActivityChip active={open === "thinking"} onClick={() => toggle("thinking")} testId="chat-thinking" live={thinkingLive}>
+            <span>{t(thinkingLive ? "chat.thinkingLive" : "chat.thinkingDone")}</span>
+            {(message.reasoningTokens ?? 0) > 0 && (
+              <span className="font-mono text-[0.68rem] opacity-80" data-testid="chat-thinking-tokens">{t("chat.thinkingTokens", { count: message.reasoningTokens ?? 0 })}</span>
+            )}
+          </ActivityChip>
+        )}
+        {runs.length > 0 && (
+          <ActivityChip active={open === "tools"} onClick={() => toggle("tools")} testId="chat-tool-calls" live={live && !message.content} warn={failed}>
+            <Wrench className="h-3 w-3" aria-hidden="true" />
+            <span>{t("chatPlugins.toolCalls", { count: runs.length })}</span>
+          </ActivityChip>
+        )}
+        {events.length > 0 && (
+          <ActivityChip active={open === "events"} onClick={() => toggle("events")} testId="chat-events">
+            <Puzzle className="h-3 w-3" aria-hidden="true" />
+            <span>{t("chatPlugins.events", { count: events.length })}</span>
+          </ActivityChip>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key={open}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="mt-2 rounded-xl border border-iris/20 bg-iris/[0.04] px-3 py-2.5 text-sm text-muted">
+              {open === "thinking" && <Markdown>{message.reasoning ?? ""}</Markdown>}
+              {open === "tools" && <ToolRuns runs={runs} />}
+              {open === "events" && (
+                <div className="flex flex-col gap-1.5">
+                  {events.map((event, index) => <PluginEventCard key={index} event={event} />)}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function ActivityChip({ active, onClick, testId, live, warn, children }: { active: boolean; onClick: () => void; testId: string; live?: boolean; warn?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={active}
+      onClick={onClick}
+      data-testid={testId}
+      className={clsx(
+        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris",
+        warn ? "border-rose/30 bg-rose/[0.05] text-rose hover:bg-rose/[0.1]" : "border-iris/25 bg-iris/[0.05] text-iris hover:bg-iris/[0.1]",
+      )}
+    >
+      {live && (
+        <span className="flex gap-0.5" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="h-1 w-1 rounded-full bg-current" style={{ animation: "pulse-soft 1.2s ease-in-out infinite", animationDelay: `${i * 0.16}s` }} />
+          ))}
+        </span>
+      )}
+      {children}
+      <ChevronDown className={clsx("h-3 w-3 transition-transform", active && "rotate-180")} aria-hidden="true" />
+    </button>
+  );
+}
+
 function ToolRuns({ runs }: { runs: ChatToolRun[] }) {
   const { t } = useI18n();
   return (
-    <div className="mt-2 flex flex-col gap-1" data-testid="tool-runs">
+    <div className="flex flex-col gap-1" data-testid="tool-runs">
       {runs.map((run, index) => (
         <details key={index} className={clsx("rounded-md border px-2 py-1 text-[0.7rem]", run.isError ? "border-rose/30 text-rose" : "border-line text-muted")}>
           <summary className="cursor-pointer font-mono">{t("chatPlugins.toolRun", { tool: run.name })}</summary>
@@ -314,6 +424,8 @@ export function Bubble({
   const timings = message.timings ?? telemetryTimings;
   const source = message.source ?? telemetrySource;
   if (message.role === "event") return message.pluginEvent ? <PluginEventCard event={message.pluginEvent} /> : <EventMark message={message} />;
+  // The Chat's own turn that handed plugin events to the model: the answer shows them.
+  if (message.eventTurn) return null;
   const isUser = message.role === "user";
   return (
     <motion.div
@@ -354,14 +466,7 @@ export function Bubble({
         </div>
       ) : (
         <div className="min-w-0 flex-1">
-          {message.reasoning && (
-            <ThinkingBlock
-              reasoning={message.reasoning}
-              tokens={message.reasoningTokens}
-              // Still thinking: no answer text has arrived yet.
-              live={streaming && !message.content}
-            />
-          )}
+          <AnswerActivity message={message} live={streaming} />
           {message.content && <Markdown>{message.content}</Markdown>}
           {message.imageProgress && (
             <div className="py-2" data-testid="chat-image-progress">
@@ -373,7 +478,6 @@ export function Bubble({
               />
             </div>
           )}
-          {message.toolRuns && message.toolRuns.length > 0 && <ToolRuns runs={message.toolRuns} />}
           {message.images && message.images.length > 0 && <ChatImageGrid images={message.images} />}
           {message.imagePrompt && (
             <details className="mt-1.5 text-[0.72rem] text-muted" data-testid="chat-image-prompt">
@@ -536,51 +640,6 @@ export function promptPlaceholderKey(sessionId: string): string {
   let hash = 0;
   for (const char of sessionId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return `chat.prompt.${(hash % PROMPT_PLACEHOLDERS) + 1}`;
-}
-
-/**
- * A model's thinking, closed: one line saying it thought and for how many
- * tokens. The text opens only when the reader asks for it, while it is still
- * being written as well.
- */
-function ThinkingBlock({ reasoning, tokens, live }: { reasoning: string; tokens?: number; live: boolean }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const count = tokens ?? 0;
-  return (
-    <div className="mb-3" data-testid="chat-thinking">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-2 rounded-full border border-iris/25 bg-iris/[0.05] px-3 py-1 text-xs font-medium text-iris transition-colors hover:bg-iris/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris"
-      >
-        {live && (
-          <span className="flex gap-0.5" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
-              <span key={i} className="h-1 w-1 rounded-full bg-iris" style={{ animation: "pulse-soft 1.2s ease-in-out infinite", animationDelay: `${i * 0.16}s` }} />
-            ))}
-          </span>
-        )}
-        <span>{t(live ? "chat.thinkingLive" : "chat.thinkingDone")}</span>
-        {count > 0 && <span className="font-mono text-[0.68rem] text-iris/80" data-testid="chat-thinking-tokens">{t("chat.thinkingTokens", { count })}</span>}
-        <ChevronDown className={clsx("h-3 w-3 transition-transform", open && "rotate-180")} aria-hidden="true" />
-      </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="overflow-hidden"
-          >
-            <div className="mt-2 rounded-xl border border-iris/20 bg-iris/[0.04] px-3 py-2.5 text-sm text-muted"><Markdown>{reasoning}</Markdown></div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
 }
 
 /**
@@ -952,6 +1011,7 @@ function ChatScreen() {
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const pendingEvents = useRef<PluginEvent[]>([]);
+  const sendRef = useRef<((options: { events: PluginEvent[] }) => Promise<void>) | null>(null);
   const [eventTick, setEventTick] = useState(0);
   const onPluginEvent = useCallback((event: PluginEvent) => {
     if (!(sessionRef.current.openPlugins ?? []).includes(event.plugin)) return;
@@ -1110,13 +1170,22 @@ function ChatScreen() {
     if (streamingSessionId || pendingEvents.current.length === 0) return;
     const events = pendingEvents.current.splice(0);
     const current = sessionRef.current;
-    const updated: ChatSession = {
-      ...current,
-      messages: [
-        ...current.messages,
-        ...events.map((event) => ({ id: newId(), role: "event" as const, content: `${event.plugin} ${event.type}`, pluginEvent: event, at: new Date().toISOString() })),
-      ],
-    };
+    // Events of what this conversation started go back to the model, which
+    // answers the person; a chain of them stops after a few unanswered turns.
+    const ours = events.some((event) => eventBelongsTo(event, current.messages));
+    if (ours && eventTurnsInARow(current.messages) < MAX_EVENT_TURNS && sendRef.current) {
+      void sendRef.current({ events });
+      return;
+    }
+    // The rest only join the last answer's Events block.
+    const lastAnswer = current.messages.map((message) => message.role).lastIndexOf("assistant");
+    const messages = lastAnswer >= 0
+      ? current.messages.map((message, index) => index === lastAnswer ? { ...message, pluginEvents: [...(message.pluginEvents ?? []), ...events] } : message)
+      : [
+          ...current.messages,
+          ...events.map((event) => ({ id: newId(), role: "event" as const, content: `${event.plugin} ${event.type}`, pluginEvent: event, at: new Date().toISOString() })),
+        ];
+    const updated: ChatSession = { ...current, messages };
     setSession(updated);
     upsert(updated);
   }, [eventTick, streamingSessionId, setSession, upsert]);
@@ -1659,7 +1728,18 @@ function ChatScreen() {
     }
   }
 
-  async function send(options?: { visibleText?: string; requestContent?: string }) {
+  async function send(options?: { visibleText?: string; requestContent?: string; events?: PluginEvent[] }) {
+    const events = options?.events;
+    if (events) {
+      if (streaming || !model) return;
+      const text = eventTurnText(events);
+      return startTurn({
+        user: { id: newId(), role: "user", content: "", requestContent: text, eventTurn: true, at: new Date().toISOString() },
+        reply: { id: newId(), role: "assistant", content: "", pluginEvents: events, at: new Date().toISOString() },
+        titleText: text,
+        sentAttachments: [],
+      });
+    }
     const text = options?.visibleText ?? draft.trim();
     if (imageMode === "always" && imageWorkflow && !options) {
       if (!text || imageBusy) return;
@@ -1713,7 +1793,13 @@ function ChatScreen() {
       content: "",
       at: new Date().toISOString(),
     };
+    setDraft("");
+    setAttachments([]);
+    await startTurn({ user, reply, titleText, sentAttachments: attachments });
+  }
 
+  /** Streams one turn: the user message (typed, or the Chat's own event turn) and the reply placeholder. */
+  async function startTurn({ user, reply, titleText, sentAttachments }: { user: ChatMessage; reply: ChatMessage; titleText: string; sentAttachments: ChatAttachment[] }) {
     // Snapshot the turns before this one: the request carries the conversation,
     // and the placeholder reply must not travel with it.
     const history = [...session.messages, user];
@@ -1731,10 +1817,7 @@ function ChatScreen() {
       messages: [...history, reply],
     };
     setSession(live);
-    setDraft("");
-    setAttachments([]);
     setTelemetryCapture(null);
-    const sentAttachments = attachments;
     // Plugin tools: the built-in `pom.*` ones plus the tools of the plugins
     // this conversation opened with `@` (the server lists exactly those).
     let mcpTools: McpTool[] = [];
@@ -1787,6 +1870,8 @@ function ChatScreen() {
       onUnauthorized: () => toast.error(t("chat.keyRejected"), t("chat.keyRejectedDetail")),
     });
   }
+
+  sendRef.current = send;
 
   function askAboutTelemetry(question: ChatTelemetryQuestion) {
     void send(question);

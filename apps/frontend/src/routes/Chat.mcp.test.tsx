@@ -33,6 +33,8 @@ const fake = vi.hoisted(() => ({
   eventListener: null as null | ((event: PluginEvent) => void),
   /** When set, `pom.open_plugin` waits for it. */
   gate: null as null | Promise<void>,
+  /** A tool's text answer, `done` otherwise. */
+  results: {} as Record<string, string>,
 }));
 
 vi.mock("../lib/mcpClient", async (importOriginal) => {
@@ -73,7 +75,7 @@ vi.mock("../lib/mcpClient", async (importOriginal) => {
       const code = (args as { code?: string }).code;
       if (name === "pom.open_plugin" && code) fake.open.add(code);
       if (name === "pom.close_plugin" && code) fake.open.delete(code);
-      return { text: "done", isError: false, content: [] };
+      return { text: fake.results[name] ?? "done", isError: false, content: [] };
     }
     onEvent(fn: (event: PluginEvent) => void) {
       fake.eventListener = fn;
@@ -274,7 +276,46 @@ describe("Chat with plugin tools", () => {
     expect(screen.getByRole("button", { name: "Remover harness desta conversa" })).toBeTruthy();
     expect(toolNames(stream.bodies[1])).toContain("harness__send_message");
     act(() => fake.eventListener!({ plugin: "harness", type: "agent.finished", payload: {} }));
+    fireEvent.click(await screen.findByTestId("chat-events"));
     expect(await screen.findByTestId("plugin-event-card")).toBeTruthy();
+    // Nothing of this conversation's: no new turn for the model.
+    expect(stream.bodies).toHaveLength(2);
+  });
+
+  it("the tool calls are one closed block above the answer", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    stream.toolCalls.push({ name: "harness__send_message", arguments: "{}" }, { name: "harness__send_message", arguments: "{}" });
+    await sendText("manda");
+    await screen.findByText("pronto");
+    const chip = screen.getByTestId("chat-tool-calls");
+    expect(chip.textContent).toContain("2 chamadas de ferramentas");
+    expect(screen.queryByTestId("tool-runs")).toBeNull();
+    fireEvent.click(chip);
+    expect(await screen.findByTestId("tool-runs")).toBeTruthy();
+  });
+
+  it("an event of an agent this conversation started goes back to the model, which answers", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    fake.results["harness.send_message"] = JSON.stringify({ id: "pi-2", status: "starting" });
+    stream.toolCalls.push({ name: "harness__send_message", arguments: "{}" });
+    await sendText("abre um agente");
+    await screen.findByText("pronto");
+    expect(stream.bodies).toHaveLength(2);
+    act(() => {
+      fake.eventListener!({ plugin: "harness", type: "agent.needs_input", payload: { agent: "pi-2", summary: "Sim ou não?" } });
+      fake.eventListener!({ plugin: "harness", type: "agent.finished", payload: { agent: "pi-21" } });
+    });
+    await waitFor(() => expect(stream.bodies).toHaveLength(3));
+    const last = (stream.bodies[2].messages as Array<{ role: string; content: string }>).at(-1)!;
+    expect(last.role).toBe("user");
+    expect(last.content).toContain("agent.needs_input");
+    await waitFor(() => expect(screen.getAllByText("pronto")).toHaveLength(2));
+    expect(screen.getByTestId("chat-events").textContent).toContain("2 eventos");
+    delete fake.results["harness.send_message"];
   });
 
   it("a plugin the model closes loses its chip", async () => {
