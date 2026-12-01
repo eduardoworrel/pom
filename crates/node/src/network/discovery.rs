@@ -132,6 +132,47 @@ pub(crate) async fn direct_announce_targets(
     targets.into_iter().collect()
 }
 
+/// The remote membership an announce built here belongs to: the context the
+/// registry routes its claimed cluster to, when that is not the own network.
+async fn membership_of_announce(own: &Arc<Network>, data: &[u8]) -> Option<Arc<Network>> {
+    let registry = crate::registry::get()?;
+    if !Arc::ptr_eq(registry.own(), own) || registry.remote_ids().is_empty() {
+        return None;
+    }
+    let message = serde_json::from_slice::<P2PMessage>(data).ok()?;
+    let unspecified = std::net::SocketAddr::from(([0, 0, 0, 0], 0));
+    let context = registry.context_for_message(&message, unspecified).await;
+    (!Arc::ptr_eq(&context, own)).then_some(context)
+}
+
+/// Where a remote membership's announce goes directly: the peers that
+/// network's context knows, and its admins (principal and latest secondary)
+/// that pkarr already dialed - the way in before any member admitted it.
+pub(crate) async fn membership_announce_targets(
+    remote: &Network,
+    own: EndpointId,
+    dialed: &std::collections::HashMap<EndpointId, Vec<String>>,
+) -> Vec<(EndpointId, Vec<String>)> {
+    let mut targets: std::collections::HashMap<EndpointId, Vec<String>> = std::collections::HashMap::new();
+    if let Some((_, trust)) = remote.admission_parts() {
+        let admins = std::iter::once(trust.current_primary()).chain(trust.latest_secondary());
+        for admin in admins {
+            let id = crate::pkarr_node::PkarrNode::public_key_uri_from_hex(&admin.pubkey)
+                .and_then(|uri| crate::pkarr_node::endpoint_id_from_uri(&uri));
+            if let Some(id) = id {
+                targets.insert(id, dialed.get(&id).cloned().unwrap_or_default());
+            }
+        }
+    }
+    for peer in remote.alive_peers().await {
+        if let Some(id) = peer.endpoint_id.as_deref().and_then(p2p::parse_endpoint_id) {
+            targets.insert(id, peer.endpoint_dialable_addrs());
+        }
+    }
+    targets.remove(&own);
+    targets.into_iter().collect()
+}
+
 fn topic_id() -> TopicId {
     TopicId::from_bytes(Sha256::digest(GOSSIP_TOPIC.as_bytes()).into())
 }
@@ -854,6 +895,28 @@ impl Discovery {
                 msg = announce_rx.recv() => {
                     let Some(data) = msg else { break };
                     let sealed = seal_announce(&secret, &data);
+                    // A remote membership's announce (it claims that network's
+                    // cluster) also goes straight to that network's peers and
+                    // admins over this endpoint. Over gossip alone it only
+                    // reached this node's neighbors on the shared topic, which
+                    // the other network's nodes often are not: they never
+                    // admitted the membership, refused its signed calls as an
+                    // unknown principal ("invalid control signature") and the
+                    // network showed it as connecting with 0 machines.
+                    if let Some(remote) = membership_of_announce(&network, &data).await {
+                        for (peer_id, addrs) in membership_announce_targets(&remote, endpoint.id(), &policy.dialed).await {
+                            if ctx.p2p.backing_off(&peer_id) && !ctx.p2p.is_connected(&peer_id) {
+                                continue;
+                            }
+                            let transport = ctx.p2p.clone();
+                            let sealed = sealed.clone();
+                            tokio::spawn(async move {
+                                if let Err(error) = transport.call(AnnounceCodec, peer_id, &addrs, sealed).await {
+                                    debug!("membership announce to {}: {error}", peer_id.fmt_short());
+                                }
+                            });
+                        }
+                    }
                     if network.is_visitor() || network.is_direct_only() {
                         // The topic is shared by every network: a visitor's
                         // announce goes only to its admins and workers. A

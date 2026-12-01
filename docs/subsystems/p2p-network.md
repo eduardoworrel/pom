@@ -164,6 +164,16 @@ Over UDP it skips the LAN broadcast and announces only to the peers it keeps.
 It stays subscribed to the topic, which is how it hears the admins; a worker's
 announce that arrives there finds admission closed.
 
+A remote membership's `Announce` (a context of `network/registry.rs`, built in
+`main.rs` beside the own one and claiming that network's cluster) is broadcast
+on the topic and, in the same round, sent straight over `AnnounceCodec` to the
+peers that membership's context knows and to its chain's principal and latest
+secondary (`discovery::membership_announce_targets`). Over gossip alone it only
+reached this node's neighbors on the shared topic, which the other network's
+nodes are often not: they never admitted the membership, so they refused its
+signed calls as an unknown principal (`invalid control signature` on a chat
+forwarded to that network) and the membership showed 0 machines.
+
 - On a private network, a non-empty `connection_key` selects the proof through
   `/handshake`. The key never leaves the node: it sends its identity and a
   fresh 32-byte challenge, and the target answers with an HMAC-SHA256 of the

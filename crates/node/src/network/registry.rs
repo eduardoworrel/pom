@@ -502,6 +502,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_membership_announce_goes_to_its_principal_before_any_member_admitted_it() {
+        let own = Arc::new(
+            Network::testkit("me".into(), "me-pk".into(), vec![], None, None)
+                .await
+                .unwrap()
+                .with_admission(auth(), trust("own-net", 1)),
+        );
+        let b_trust = trust("b-net", 2);
+        let b = own.attach().with_admission(auth(), b_trust.clone());
+        let principal = crate::pkarr_node::PkarrNode::public_key_uri_from_hex(&b_trust.current_primary().pubkey)
+            .and_then(|uri| crate::pkarr_node::endpoint_id_from_uri(&uri))
+            .unwrap();
+        let me = crate::p2p::SecretKey::from_bytes(&[9; 32]).public();
+        let targets = crate::discovery::membership_announce_targets(&b, me, &Default::default()).await;
+        assert_eq!(targets.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![principal]);
+        // Never this node itself, even when it is that network's principal.
+        let targets = crate::discovery::membership_announce_targets(&b, principal, &Default::default()).await;
+        assert!(targets.is_empty());
+    }
+
+    #[tokio::test]
     async fn an_attached_context_shares_the_machine_but_not_the_peers() {
         let own = Arc::new(Network::testkit("me".into(), "me-pk".into(), vec![], None, None).await.unwrap());
         let b = own.attach();

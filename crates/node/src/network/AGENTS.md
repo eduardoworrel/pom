@@ -252,7 +252,10 @@ dedicated or member, with iroh's hole punching), are in
   the roster vouch, else the announced profile): visitors never know each
   other. A visitor's `announce` skips the LAN broadcast, and `discovery.rs`
   sends its sealed announce to each admin and worker over `AnnounceCodec`
-  (`pom/announce-direct/1`) instead of the gossip topic. On a public network the
+  (`pom/announce-direct/1`) instead of the gossip topic. A remote membership's announce
+  goes over the topic and also directly to that membership's peers and chain
+  admins (`membership_of_announce`, `membership_announce_targets`), since its
+  network's nodes are rarely this node's gossip neighbors. On a public network the
   rigor follows the `network.access_policy`: with `authorized` (the default) the
   `cluster_id` only selects the chain and the tuple `{node_id, peer_id, pubkey}`
   must be an active concession in `admin_trust.rs`; with `anyone_with_anchor` a
