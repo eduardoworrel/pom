@@ -532,7 +532,7 @@ composer opens `components/PluginMention.tsx` with the plugins `pom.plugins`
 lists; a pick goes to `ChatSession.openPlugins` (chips above the box) and the
 hook keeps the server's open set equal to it. On send, when the node has a
 plugin with tools, the request carries the listed tools (the `pom.*` built-ins
-plus the open plugins' ones) next to the image tools, renamed for OpenAI
+plus the open plugins' ones; `pom.plugin_tools` and `pom.call`, the way in for clients that do not refresh tools, are left out by `openAiTools`, since a model offered both listed a plugin's tools and stopped) next to the image tools, renamed for OpenAI
 (`harness.send_message` -> `harness__send_message`, mapped back by
 `openAiTools`). A plugin call runs through MCP (a `destructiveHint` tool asks
 first in a `Confirm`), the results go back as `tool` messages and the model
