@@ -139,6 +139,25 @@ export function Dock() {
   });
   const visible = !dockHidden;
 
+  // The room the dock takes over the bottom of the screens
+  // (`--pom-dock-space`), so a screen with a bar at its foot (the Chat's
+  // composer) keeps that bar above it; 0 while hidden or gone.
+  useEffect(() => {
+    const root = document.documentElement;
+    const dock = dockRef.current;
+    const set = () => {
+      const space = visible && dock ? Math.ceil(dock.getBoundingClientRect().height) + 16 : 0;
+      root.style.setProperty("--pom-dock-space", `${space}px`);
+    };
+    set();
+    const observer = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(set) : undefined;
+    if (dock) observer?.observe(dock);
+    return () => {
+      observer?.disconnect();
+      root.style.setProperty("--pom-dock-space", "0px");
+    };
+  }, [visible]);
+
   const systemTile = (app: SystemApp) => {
     const name = t(app.labelKey);
     const here = isInApp(app, pathname);

@@ -214,7 +214,7 @@ Per-file list:
   shell: `PiecesProvider.tsx` (mounted once in `App.tsx`, inside `WindowsProvider`, so launching an app from the desktop opens it as a window outside full screen mode: the apps, which
   one is launching - on the dock, bouncing, then its screen - and the
   windows any icon opens: `AppSettings` with how the plugin loads, the
-  right-click `ContextMenu`, the close confirmation), `Dock.tsx` (the open
+  right-click `ContextMenu`, the close confirmation), `Dock.tsx` (publishes the room it takes over the screens' foot as `--pom-dock-space` on the root, 0 while hidden, which the Chat's composer bar adds to its bottom padding in full screen mode; the open
   apps with a screen, absolute over the shell's content column so it centres
   on the screens; always shown, with a chevron at its end that hides it and
   leaves a thin bar at the bottom edge to bring it back (kept in `localStorage`,

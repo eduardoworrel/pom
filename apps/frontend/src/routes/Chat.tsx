@@ -41,6 +41,7 @@ import { PluginEventCard } from "../components/PluginEventCard";
 import { eventBelongsTo, eventTurnText } from "../lib/chatEvents";
 import { ChatNoticeQuestion, noticeOf } from "../components/ChatNoticeQuestion";
 import { storageKey } from "../lib/brand";
+import { useWindowFrame } from "../lib/inlineWindow";
 import { PluginChips, PluginMentionList, mentionQuery, withoutMention } from "../components/PluginMention";
 import { Confirm } from "../components/Confirm";
 import { useChatMcp } from "../lib/chatMcp";
@@ -1073,6 +1074,7 @@ function ChatScreen() {
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const [calm, setCalm] = useCalmMode();
+  const windowFrame = useWindowFrame();
   const pendingEvents = useRef<PluginEvent[]>([]);
   const sendRef = useRef<((options: { events: PluginEvent[] }) => Promise<void>) | null>(null);
   const [eventTick, setEventTick] = useState(0);
@@ -2481,7 +2483,11 @@ function ChatScreen() {
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-line bg-surface/80 px-4 py-3 backdrop-blur-md sm:px-6">
+        <div
+          className="shrink-0 border-t border-line bg-surface/80 px-4 py-3 backdrop-blur-md sm:px-6"
+          // In full screen the dock floats over the screen's foot: the bar keeps above it.
+          style={windowFrame.framed ? undefined : { paddingBottom: "calc(0.75rem + var(--pom-dock-space, 0px))" }}
+        >
           {noModel ? (
             <p className="mx-auto w-full max-w-3xl text-center text-sm text-muted" data-testid="chat-no-model-bar">{t(connecting ? "connection.badge" : "chat.noModel")}</p>
           ) : composerBox}
