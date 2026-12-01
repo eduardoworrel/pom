@@ -178,6 +178,12 @@ asking with the network header, so a peer that is a member of it as a remote
 membership answers from that membership's router, with that network's key;
 named nothing, the call went to the peer's own network whenever that one also
 knew the caller, and the answer proved the wrong key.
+A membership's context announces the own network's addresses (the pinned
+`advertise_addr`, the observed public one and the endpoint's,
+`Network::address_source`): it is the same machine on the same socket and
+endpoint, and its own copies stayed empty, so it announced only the
+container's interfaces and the other network could not reach its
+`/handshake`.
 
 - On a private network, a non-empty `connection_key` selects the proof through
   `/handshake`. The key never leaves the node: it sends its identity and a

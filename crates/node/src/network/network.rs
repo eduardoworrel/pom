@@ -2863,6 +2863,13 @@ impl Network {
     /// announced fewer capabilities, with empty `role`/`hostname` and only when
     /// there was an assignment, so a peer that arrived over the internet through a
     /// different node saw something different from what the LAN saw.
+    /// The own network's context when this one is a remote membership's
+    /// (`network/registry.rs`), whose addresses it announces; `None` on the own one.
+    fn address_source(&self) -> Option<Arc<Network>> {
+        let own = crate::registry::get()?.own().clone();
+        (!std::ptr::eq(Arc::as_ptr(&own), self)).then_some(own)
+    }
+
     pub(crate) fn self_announce(&self, assignment: Option<&LayerAssignment>) -> P2PMessage {
         let mut announce = self.unsigned_announce(assignment);
         let key = self.announce_key.read().ok().and_then(|key| key.clone());
@@ -2879,14 +2886,23 @@ impl Network {
         // and `addr_candidates`, avoiding publishing two different photographs
         // if the temporary IPv6 rotates during assembly.
         let local = crate::addrs::local_addrs();
-        let pinned = self
+        // A remote membership is this same machine on the same socket and
+        // endpoint: it announces the own network's addresses, the pinned one,
+        // the one a peer observed and the endpoint's, which only the own
+        // context learns. With its own (empty) copies it announced only the
+        // container's interfaces, so the other network could not probe its
+        // admission and never admitted it.
+        let source = self.address_source();
+        let addresses: &Network = source.as_deref().unwrap_or(self);
+        let pinned = addresses
             .advertise_addr
             .read()
             .expect("advertise_addr lock")
             .clone();
-        let observed = self.observed_addr();
+        let observed = addresses.observed_addr();
         let (addr, addr_candidates) =
             announce_addresses(pinned, observed, local, self.bind_addr.port());
+        let endpoint_addrs = addresses.endpoint_addrs();
         P2PMessage::Announce {
             node_id: self.node_id.clone(),
             pubkey: self.pubkey.clone(),
@@ -2984,7 +3000,7 @@ impl Network {
             disk_total_mb: 0,
             disk_free_mb: 0,
             endpoint_id: self.endpoint_id.clone(),
-            endpoint_addrs: self.endpoint_addrs(),
+            endpoint_addrs,
             tp: self.tp.read().expect("tp lock").clone(),
             runtime_capacity: self
                 .runtime_capacity
