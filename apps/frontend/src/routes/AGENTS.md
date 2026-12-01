@@ -555,7 +555,8 @@ user turn (`eventTurn`, text from `eventTurnText`, not drawn) and the reply
 carries them in `pluginEvents`; at most `MAX_EVENT_TURNS` (4) such turns in a
 row before the Chat waits for the person. Events of nothing this conversation
 started only join the last answer's Events chip (an `event` row with
-`pluginEvent` when there is no answer yet), drawn by
+`pluginEvent` when there is no answer yet; consecutive rows, saved ones from
+earlier releases included, fold into one closed `EventsGroup` chip), drawn by
 `components/PluginEventCard.tsx`. Tests: `Chat.mcp.test.tsx`; the
 other Chat test files mock `McpClient.connect` to fail at once.
 

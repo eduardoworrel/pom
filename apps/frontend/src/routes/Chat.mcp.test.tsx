@@ -261,6 +261,10 @@ describe("Chat with plugin tools", () => {
       fake.eventListener!({ plugin: "other", type: "x", payload: {} });
       fake.eventListener!({ plugin: "harness", type: "agent.finished", payload: { agent: "a1" } });
     });
+    const chip = await screen.findByTestId("chat-events");
+    expect(chip.textContent).toContain("1 evento");
+    expect(screen.queryByTestId("plugin-event-card")).toBeNull();
+    fireEvent.click(chip);
     const cards = await screen.findAllByTestId("plugin-event-card");
     expect(cards).toHaveLength(1);
     expect(cards[0].textContent).toContain("agent.finished");

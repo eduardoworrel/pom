@@ -286,6 +286,25 @@ function AnswerActivity({ message, live }: { message: ChatMessage; live: boolean
   );
 }
 
+/** Plugin events that answer nothing: one closed Events chip in the conversation. */
+function EventsGroup({ events }: { events: PluginEvent[] }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-testid="chat-events-group">
+      <ActivityChip active={open} onClick={() => setOpen((value) => !value)} testId="chat-events">
+        <Puzzle className="h-3 w-3" aria-hidden="true" />
+        <span>{t("chatPlugins.events", { count: events.length })}</span>
+      </ActivityChip>
+      {open && (
+        <div className="mt-2 flex flex-col gap-1.5 rounded-xl border border-iris/20 bg-iris/[0.04] px-3 py-2.5">
+          {events.map((event, index) => <PluginEventCard key={index} event={event} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ActivityChip({ active, onClick, testId, live, warn, children }: { active: boolean; onClick: () => void; testId: string; live?: boolean; warn?: boolean; children: React.ReactNode }) {
   return (
     <button
@@ -2361,7 +2380,15 @@ function ChatScreen() {
               <div className="space-y-6">
                 <AnimatePresence initial={false}>
                   {modelAtStart && <ModelIntroMark model={modelAtStart} />}
-                  {session.messages.map((m) => {
+                  {session.messages.map((m, index, all) => {
+                    // Plugin event rows (events with no answer to join, or
+                    // saved by an earlier release) fold into one Events chip.
+                    if (m.pluginEvent) {
+                      if (all[index - 1]?.pluginEvent) return null;
+                      const run: PluginEvent[] = [];
+                      for (let next = index; next < all.length && all[next].pluginEvent; next += 1) run.push(all[next].pluginEvent!);
+                      return <EventsGroup key={m.id} events={run} />;
+                    }
                     const telemetry = telemetryCapture?.messageId === m.id
                       ? { ...telemetrySnapshots[m.id], ...telemetryCapture, environment: telemetryEnvironment }
                       : telemetrySnapshots[m.id];
