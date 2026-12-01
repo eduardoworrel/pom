@@ -25,8 +25,10 @@ export interface ListNetwork {
   cached: boolean;
   /** This machine's role there, when it is a member. */
   role?: "worker" | "visitor" | "validator";
-  /** The gap that keeps it from being joined: newer or older release. */
-  gap?: "newer" | "older" | null;
+  /** How its protocol compares with this machine's (`protocolGap`). */
+  gap?: "newer" | "older" | "unknown" | null;
+  /** Both protocols in words, for the hover tip (`protocolTip`). */
+  protocolTip?: string;
 }
 
 export type ListSort = "latency" | "distance" | "machines" | "vram" | "name";
@@ -169,9 +171,9 @@ export function CloudList({ networks, highlightId, selectedId, onHover, onSelect
             <span className="font-mono text-[0.72rem]" style={{ color: latencyColor(network.latency) }}>{latencyText(network.latency, t)}</span>
             {network.role
               ? <span className="w-16" />
-              : network.gap
-                ? <span className="w-16 text-center text-[0.65rem] text-amber">{t(network.gap === "newer" ? "cloudList.updateToJoin" : "cloudList.olderRelease")}</span>
-                : <button type="button" data-testid={`cloud-join-${network.id}`} onClick={() => onJoin(network.id)} className={clsx("w-16 rounded-md px-2 py-1 text-[0.7rem] font-semibold", network.joinable ? "bg-iris text-ink hover:bg-iris/90" : "border border-line text-muted hover:text-fg")}>{t(network.joinable ? "cloudList.join" : "cloudList.lobby")}</button>}
+              : network.gap && network.gap !== "unknown"
+                ? <span data-testid={`cloud-gap-${network.id}`} className="w-16 cursor-help text-center text-[0.65rem] text-amber" title={network.protocolTip}>{t(network.gap === "newer" ? "cloudList.updateToJoin" : "cloudList.olderRelease")}</span>
+                : <button type="button" title={network.protocolTip} data-testid={`cloud-join-${network.id}`} onClick={() => onJoin(network.id)} className={clsx("w-16 rounded-md px-2 py-1 text-[0.7rem] font-semibold", network.joinable ? "bg-iris text-ink hover:bg-iris/90" : "border border-line text-muted hover:text-fg")}>{t(network.joinable ? "cloudList.join" : "cloudList.lobby")}</button>}
           </li>
         ))}
       </ul>

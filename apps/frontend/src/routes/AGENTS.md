@@ -479,7 +479,11 @@ while the node does not answer.
   `components/CloudMap.test.tsx` and `PublicNetworks.test.tsx`.
 - Network protocol: `PublicNetworks.tsx` `protocolGap` greys a network on
   another protocol and hides its join ("Needs a newer POM" / "Runs an older
-  POM"); `NetworkSettings.tsx` `IncompatiblePeersPanel` lists, on
+  POM"), with `protocolTip` on hover naming both numbers (list, table, map
+  card, Models tab). A listing with no protocol is `unknown`, not older: a
+  relay or member on an earlier build drops the field from a current network,
+  so the join stays and a faint "Version unknown" explains it; a network that
+  really is older refuses the request in its lobby; `NetworkSettings.tsx` `IncompatiblePeersPanel` lists, on
   Participants, the machines `/api/ui/cluster` reports as
   `incompatible_peers`. Tests in `PublicNetworks.protocol.test.ts`.
 - `Chat.tsx` and `NetworkChat.tsx`, multi-network (plan task 6.3): the

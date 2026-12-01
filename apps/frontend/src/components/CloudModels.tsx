@@ -130,7 +130,7 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
               <span className="font-mono text-[0.75rem] text-fg">{group.machines || "-"}</span>
               <span className="font-mono text-[0.75rem]" style={{ color: latencyColor(group.best) }}>{typeof group.best === "number" ? t("publicNetworks.latencyValue", { value: group.best }) : "-"}</span>
               {!group.pick.reachable && group.pick.network.incompatible ? (
-                <span data-testid={`cloud-model-update-${group.model}`} className="text-center text-[0.68rem] text-amber">{t("cloudList.updateToJoin")}</span>
+                <span data-testid={`cloud-model-update-${group.model}`} className="cursor-help text-center text-[0.68rem] text-amber" title={group.pick.network.protocolTip}>{t("cloudList.updateToJoin")}</span>
               ) : (
               <button
                 type="button"

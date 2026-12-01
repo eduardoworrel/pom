@@ -35,6 +35,8 @@ export interface MapNetwork {
   joinable: boolean;
   /** It speaks another network protocol: shown, never joinable. */
   incompatible: boolean;
+  /** Both protocols in words (`protocolTip`), when they differ or are unknown. */
+  protocolTip?: string;
   /** This machine's role there, when it is a member. */
   role?: "worker" | "visitor" | "validator";
 }
@@ -341,6 +343,7 @@ export function CloudMap({ networks, viewer, selectedId, highlightId, onSelect, 
             <p className="mt-1 truncate text-fg/80">{shown.models.slice(0, 2).join(", ")}{shown.models.length > 2 ? ` +${shown.models.length - 2}` : ""}</p>
           )}
           {shown.incompatible && <p className="mt-1 text-amber">{t("publicNetworks.incompatibleDetail")}</p>}
+          {shown.protocolTip && <p data-testid="cloud-map-protocol" className={shown.incompatible ? "mt-0.5 text-amber/80" : "mt-1 text-faint"}>{shown.protocolTip}</p>}
         </div>
       )}
 

@@ -427,7 +427,7 @@ export function PublicNetworks() {
   ];
   const ourProtocol = node.data?.network_protocol;
   // A network a machine can join: it takes new members and speaks our protocol.
-  const joinable = (network: PublicNetwork) => network.accepted_enrollments?.length !== 0 && !protocolGap(network.protocol, ourProtocol);
+  const joinable = (network: PublicNetwork) => network.accepted_enrollments?.length !== 0 && !protocolIncompatible(protocolGap(network.protocol, ourProtocol));
   const rows: Row[] = joinableOnly ? allRows.filter((row) => row.kind === "own" || joinable(row.network)) : allRows;
   const others = allRows.filter((row) => row.kind !== "own");
   const publishedStats = usePublicStatsMany(
@@ -458,7 +458,8 @@ export function PublicNetworks() {
         vramMb: published?.vramTotalMb,
         models: published?.models,
         joinable: joinable(network),
-        incompatible: Boolean(protocolGap(network.protocol, ourProtocol)),
+        incompatible: protocolIncompatible(protocolGap(network.protocol, ourProtocol)),
+        protocolTip: protocolTip(t, network.protocol, ourProtocol),
         cached: row.kind === "public" && Boolean(liveFingerprints) && !liveFingerprints!.has(network.fingerprint),
         role: roleIn(network),
         gap: protocolGap(network.protocol, ourProtocol),
@@ -490,7 +491,8 @@ export function PublicNetworks() {
         vramMb: published?.vramTotalMb,
         models: published?.models,
         joinable: joinable(network),
-        incompatible: Boolean(protocolGap(network.protocol, ourProtocol)),
+        incompatible: protocolIncompatible(protocolGap(network.protocol, ourProtocol)),
+        protocolTip: protocolTip(t, network.protocol, ourProtocol),
         role: roleIn(network),
       };
     });
@@ -931,11 +933,14 @@ function NetworkRow({ layout = "row", network, kind, visibility, selected, cache
       : "hover:bg-raised/45";
   const name = <>{kind !== "public" && <div className="mb-1.5">{kind === "own" ? <Badge tone="aqua"><House className="h-3 w-3" />{t("publicNetworks.kindOwn")}</Badge> : <Badge tone="amber"><Lock className="h-3 w-3" />{t("publicNetworks.kindCustom")}</Badge>}{membership === "member" && <ConnectionBadge className="ml-1.5 inline-flex" />}</div>}<button type="button" className="group text-left" onClick={(event) => { event.stopPropagation(); onSelect(); }} aria-label={t("publicNetworks.openDetails", { name: network.name || network.cluster_id })}><VisibilityIcon visibility={visibility} t={t} /><span className="font-medium text-fg group-hover:text-iris">{network.name || network.cluster_id}</span>{cachedSince !== undefined && <p className="mt-1 text-[0.62rem] text-faint" data-testid={`network-cached-${network.fingerprint}`} title={t("publicNetworks.cachedDetail")}>{t("publicNetworks.cached", { when: since(new Date(cachedSince * 1000).toISOString()) })}</p>}</button></>;
   // Who the network accepts sits beside what you can do about it.
-  const enrollment = gap
-    ? <span data-testid={`network-incompatible-${network.fingerprint}`} className="whitespace-nowrap text-[0.65rem] text-amber" title={t("publicNetworks.incompatibleDetail")}>{t(gap === "newer" ? "publicNetworks.needsNewer" : "publicNetworks.runsOlder")}</span>
+  const tip = protocolTip(t, network.protocol, ourProtocol);
+  const enrollment = gap && gap !== "unknown"
+    ? <span data-testid={`network-incompatible-${network.fingerprint}`} className="whitespace-nowrap text-[0.65rem] text-amber" title={`${tip} ${t("publicNetworks.incompatibleDetail")}`}>{t(gap === "newer" ? "publicNetworks.needsNewer" : "publicNetworks.runsOlder")}</span>
     : closed
     ? <span className="whitespace-nowrap text-[0.65rem] text-rose">{t("publicNetworks.closedShort")}</span>
-    : kind !== "own" ? <EnrollmentIcons roles={network.accepted_enrollments} t={t} /> : null;
+    : kind !== "own"
+      ? <>{<EnrollmentIcons roles={network.accepted_enrollments} t={t} />}{gap === "unknown" && <span data-testid={`network-protocol-unknown-${network.fingerprint}`} className="ml-1 whitespace-nowrap text-[0.6rem] text-faint" title={tip}>{t("publicNetworks.protocolUnknown")}</span>}</>
+      : null;
   const distanceText = distance !== null
     ? <p className="mt-1 whitespace-nowrap text-[0.65rem] text-lime">{t((network.location?.accuracy_m ?? 0) >= 1000 ? "publicNetworks.distanceApproximate" : "publicNetworks.distance", { value: distance.toFixed(0) })}</p>
     : null;
@@ -969,12 +974,31 @@ function NetworkRow({ layout = "row", network, kind, visibility, selected, cache
 /**
  * How a network's protocol compares with this node's: `newer` when that
  * network needs a newer POM than this one, `older` when it runs an older
- * POM, `null` when they work together (or this node's own is not known yet).
+ * POM, `unknown` when the listing carries no protocol, `null` when they work
+ * together (or this node's own is not known yet).
+ *
+ * No protocol is not proof of an old network: a relay or member on an earlier
+ * build lists a current network without the field. So it is `unknown`, still
+ * joinable; a really older network refuses the request in its lobby.
  */
-export function protocolGap(theirs: number | undefined, ours: number | undefined): "newer" | "older" | null {
+export type ProtocolGap = "newer" | "older" | "unknown" | null;
+export function protocolGap(theirs: number | undefined, ours: number | undefined): ProtocolGap {
   if (!ours) return null;
-  const network = Math.max(theirs ?? 0, 1);
-  return network === ours ? null : network > ours ? "newer" : "older";
+  if (!theirs) return "unknown";
+  return theirs === ours ? null : theirs > ours ? "newer" : "older";
+}
+
+/** Only a known, different protocol keeps two machines apart. */
+export function protocolIncompatible(gap: ProtocolGap): boolean {
+  return gap === "newer" || gap === "older";
+}
+
+/** The tooltip naming both protocols, or `undefined` when they match. */
+export function protocolTip(t: T, theirs: number | undefined, ours: number | undefined): string | undefined {
+  const gap = protocolGap(theirs, ours);
+  if (!gap) return undefined;
+  if (gap === "unknown") return t("publicNetworks.protocolUnknownTip", { ours: ours ?? "?" });
+  return t("publicNetworks.protocolTip", { ours: ours ?? "?", theirs: theirs ?? "?" });
 }
 
 /** Join (or just talk, when closed) for another network; Leave for a member of this one; nothing for its principal. */

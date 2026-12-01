@@ -3909,6 +3909,9 @@ myMachine.earningsUnknown,not recorded here,não registrado aqui
 myMachine.creditTotal,"Total across networks: {balance} left, {spent} spent.","Total entre as redes: {balance} restantes, {spent} gastos."
 publicNetworks.needsNewer,Needs a newer POM,Precisa de um POM mais novo
 publicNetworks.runsOlder,Runs an older POM,Roda um POM mais antigo
+publicNetworks.protocolTip,"This machine speaks network protocol {ours}; this network speaks protocol {theirs}.","Esta máquina fala o protocolo de rede {ours}; esta rede fala o protocolo {theirs}."
+publicNetworks.protocolUnknownTip,"Protocol unknown: this network was listed by a machine on an older POM, which leaves the number out. This machine speaks protocol {ours}; asking to join tells for sure.","Protocolo desconhecido: esta rede foi listada por uma máquina com um POM mais antigo, que omite o número. Esta máquina fala o protocolo {ours}; pedir para entrar tira a dúvida."
+publicNetworks.protocolUnknown,Version unknown,Versão desconhecida
 publicNetworks.incompatibleDetail,This network speaks another network protocol than this machine: they cannot work together until both run compatible releases.,Esta rede fala outro protocolo de rede que esta máquina: elas não funcionam juntas até as duas rodarem versões compatíveis.
 lobby.errorProtocol,"This network runs a release that cannot work with this machine's. Update the older side, then ask again.",Esta rede roda uma versão que não funciona com a desta máquina. Atualize o lado mais antigo e peça de novo.
 participants.incompatibleTitle,Machines on another release,Máquinas em outra versão
