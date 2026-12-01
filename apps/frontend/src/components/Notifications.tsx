@@ -40,7 +40,7 @@ import {
   markDefaultPasswordNoticeRead,
   useDefaultPasswordNoticeState,
 } from "../lib/defaultPasswordNotice";
-import { delegationLabel } from "../lib/adminDelegation";
+import { consumeLabel, delegationLabel } from "../lib/adminDelegation";
 import { admissionsApi, retryWaitMinutes, useAdmissionRequests, useAdmissions, type AdmissionRecord } from "../lib/admissions";
 import { useProfile } from "../lib/profile";
 import { useToast } from "../lib/toast";
@@ -74,6 +74,7 @@ function admissionDetail(record: AdmissionRecord, t: (key: string, values?: Reco
   return [
     t(`network.enrollment.${record.role}`),
     delegationLabel(record, t),
+    consumeLabel(record, t),
     card.relayed == null ? null : t(card.relayed ? "lobby.connectionRelayed" : "lobby.connectionDirect"),
     card.rtt_ms == null ? null : t("lobby.latency", { value: card.rtt_ms }),
     card.cpu_count > 0 ? t("lobby.cpuCount", { count: card.cpu_count }) : null,
