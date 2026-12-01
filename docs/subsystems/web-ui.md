@@ -292,7 +292,7 @@ it drags by its title bar, resizes by any
 edge or corner, has close, minimize and full screen controls of its own (three separate puzzle pieces at the top left, in traffic-light colours; green turns full screen mode on with the window's screen as the page, and the top bar then shows the same pieces beside the PoM menu to go back to windows) and comes to the front
 when clicked; one window per app, several open at once. The window draws the
 same screen the shell draws in `<main>` (`RouteContent` in `App.tsx`, with the
-profile guard and the plugin routes). POM's main screens (Cloud, Dashboard,
+profile guard and the plugin routes). POM's main screens (Cloud, Dashboard, Chat,
 Models, Deploy, Deployments, Logs, Statistics: `INLINE_ROUTES` in
 `windows.tsx`) are drawn inline, in the same page and query cache, under a
 router of their own so a link inside moves only that window. The build turns
