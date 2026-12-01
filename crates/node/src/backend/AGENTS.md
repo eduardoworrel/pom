@@ -783,7 +783,12 @@ boundary.
 - `delegation.rs` - the member gateway and the payment gate for visitors
   (and, on a node with remote memberships, `delegate_to_membership`: a model
   `pick_network` places in a membership goes to that network's admin entry
-  nodes with its key and network header, whatever this node's own role)
+  nodes with its key and network header, whatever this node's own role;
+  the decision routes `/v1/systemone` and `/v1/decisions` take that
+  remote path too - a plugin's loopback decision on a node whose own network
+  serves nothing otherwise fell back to the empty own pipeline and answered
+  502 - but never the own network's delegation, and the entry node accepts
+  them on `/v1/gateway/delegate`)
   (`POST /v1/gateway/delegate`, `member_layer`): every member that is not an
   admin delegates - the one shape the product has, since decision 5 of
   2026-11-15 deleted the access-mode knobs: a visitor always (phase A), a

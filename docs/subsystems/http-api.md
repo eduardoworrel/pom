@@ -879,7 +879,9 @@ membership whose live peers offer it. Refusals carry `error.code`:
 `ambiguous_model` (400, `error.choices` lists each `<model>@<network>`),
 `ambiguous_network` (400), `unknown_network` (400), `model_not_found` (404,
 also for a model the named network does not serve). A remote target is
-delegated by `delegation::member_layer` (`delegate_to_membership`): the
+delegated by `delegation::member_layer` (for the chat routes, `/api/generate`
+and the decision routes `/v1/systemone` / `/v1/decisions`; a decision for an
+own model still runs here, it never joins the own network's delegation) (`delegate_to_membership`): the
 model id without its suffix, `x_pom.network` dropped, goes to an admin entry
 node of that network (`membership_entry_nodes`: its own chain, its own
 peers) as `POST /v1/gateway/delegate`, signed by this node with that

@@ -56,6 +56,11 @@ const ROUTES: [&str; 4] = [
     "/v1/messages",
     "/api/generate",
 ];
+/// The decision routes (`decisions::systemone`). They leave for a remote
+/// membership's entry node when their model is that network's, exactly as a
+/// chat does, but they do not join the own network's delegation: a member
+/// keeps planning its own decisions there, as before.
+const DECISION_ROUTES: [&str; 2] = ["/v1/systemone", "/v1/decisions"];
 /// A delegated generation may run as long as a local one.
 const DELEGATE_TIMEOUT: Duration = Duration::from_secs(1800);
 const MAX_BODY: usize = 32 << 20;
@@ -159,14 +164,16 @@ pub(crate) async fn member_layer(
     request: Request,
     next: Next,
 ) -> Response {
+    let path = request.uri().path();
+    let decision = DECISION_ROUTES.contains(&path);
     if request.method() != Method::POST
-        || !ROUTES.contains(&request.uri().path())
+        || !(ROUTES.contains(&path) || decision)
         || request.extensions().get::<Delegated>().is_some()
     {
         return next.run(request).await;
     }
     let has_memberships = !state.auth.read().await.memberships.is_empty();
-    let delegates = delegates_own_requests(&state).await;
+    let delegates = !decision && delegates_own_requests(&state).await;
     if !delegates && !has_memberships {
         return next.run(request).await;
     }
@@ -557,7 +564,7 @@ pub(crate) async fn delegate_route(
             "only a visitor or an attested worker delegates",
         );
     }
-    if !ROUTES.contains(&ask.route.as_str()) {
+    if !ROUTES.contains(&ask.route.as_str()) && !DECISION_ROUTES.contains(&ask.route.as_str()) {
         return refuse(
             StatusCode::BAD_REQUEST,
             "unknown_route",
@@ -1147,6 +1154,83 @@ mod tests {
         assert_eq!(answer.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
         assert!(String::from_utf8_lossy(&bytes).contains("local-model"));
+    }
+
+    /// A plugin's decision (`/v1/systemone`, `/v1/decisions`) for a remote
+    /// membership's model leaves for that network like a chat: on a node
+    /// whose own network serves nothing, staying here ended as a 502 from
+    /// the empty own pipeline. An own model still reaches the local handler.
+    #[tokio::test]
+    async fn a_membership_decision_leaves_for_that_network_and_an_own_one_stays() {
+        let state = testkit::state_with("home", vec![]).await;
+        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
+            network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
+            display_name: "B".into(),
+            role: crate::memberships::RemoteRole::Worker,
+            connection_key: "kb".into(),
+            network: Default::default(),
+            bootstrap_nodes: vec![],
+            relay_peers: vec![],
+            delegated: false,
+            quotas: Default::default(),
+            joined_at: 0,
+            inference_port: None,
+            validator: false,
+        });
+        state
+            .database
+            .insert_api_key(&crate::config::ApiKey {
+                id: "plugin-key".into(),
+                key_hash: crate::auth::api_key_hash("sk-plugin"),
+                key_hint: String::new(),
+                label: "plugin".into(),
+                node_id: "home".into(),
+                origin_node_id: "home".into(),
+                active: true,
+                created_at: "2026-12-01T00:00:00Z".into(),
+                user_id: String::new(),
+                plugin_tools: false,
+            })
+            .unwrap();
+        let app = axum::Router::new()
+            .route("/v1/systemone", axum::routing::post(|| async { StatusCode::IM_A_TEAPOT }))
+            .route("/v1/decisions", axum::routing::post(|| async { StatusCode::IM_A_TEAPOT }))
+            .with_state(state.clone())
+            .layer(axum::middleware::from_fn_with_state(state, member_layer));
+        let ask = |path: &str, model: &str| {
+            Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .header("authorization", "Bearer sk-plugin")
+                .body(axum::body::Body::from(format!(
+                    r#"{{"model":"{model}","state":{{}},"questions":{{}}}}"#
+                )))
+                .unwrap()
+        };
+        for path in ["/v1/systemone", "/v1/decisions"] {
+            let (status, body) = code_of(app.clone().oneshot(ask(path, "m@B")).await.unwrap()).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}: {body}");
+            assert_eq!(body["error"]["code"], "network_unreachable");
+            let answer = app.clone().oneshot(ask(path, "local-model")).await.unwrap();
+            assert_eq!(answer.status(), StatusCode::IM_A_TEAPOT, "{path}");
+        }
+    }
+
+    /// The entry node accepts a delegated decision: past the route gate the
+    /// call reaches `not_ready` (this test installs no router).
+    #[tokio::test]
+    async fn the_entry_node_accepts_a_delegated_decision() {
+        let visitor = key(48);
+        let state = entry_state(&visitor, false).await;
+        let ask = DelegateRequest {
+            route: "/v1/systemone".into(),
+            body: json!({"model": "m", "state": {}, "questions": {}}),
+            home: None,
+        };
+        let (status, body) =
+            code_of(delegate_route(signed(&visitor), State(state), Json(ask)).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["error"]["code"], "not_ready");
     }
 
     #[tokio::test]
