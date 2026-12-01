@@ -137,6 +137,9 @@ key,en,pt-BR
 "credit.subtitle","Your network's credit on the network you visit.","O crédito da sua rede na rede que você visita."
 "credit.title","Credit","Crédito"
 "credit.unavailable","No credit information","Sem informação de crédito"
+"dashboard.networkPicker","Network","Rede"
+"dashboard.ownNetwork","This machine's network","Rede desta máquina"
+"dashboard.remoteReadOnly","Read-only: this machine works for this network but is not its admin.","Somente leitura: esta máquina trabalha para esta rede, mas não é admin dela."
 "dashboard.serviceStatusStopped","stopped","parado"
 "deployStudio.instanceAddShort","Instance","Instância"
 "deployStudio.instanceConfirm","Add instance","Adicionar instância"
@@ -151,6 +154,8 @@ key,en,pt-BR
 "deploymentLogs.collectionOffLink","Turn it on in Administrative preferences","Ligue nas Preferências administrativas"
 "deploymentLogs.collectionOffPrincipal","Collection of the cluster process logs is off on this network, so no new line arrives. An admin turns it on in Administrative preferences.","A coleta dos logs de processo do cluster está desligada nesta rede, então nenhuma linha nova chega. Um admin liga nas Preferências administrativas."
 "deploymentLogs.paused","Collection off","Coleta desligada"
+"dock.hide","Hide the dock","Ocultar o dock"
+"dock.show","Show the dock","Mostrar o dock"
 "engineFailure.close","Close","Fechar"
 "engineFailure.copied","Copied","Copiado"
 "engineFailure.copy","Copy the error","Copiar o erro"
@@ -248,6 +253,9 @@ key,en,pt-BR
 "metering.verifier","Verifier","Verificador"
 "metering.verifierHint","The machine that re-executes samples; it needs the model on its disk.","A máquina que reexecuta as amostras; precisa do modelo no seu disco."
 "metering.verifierLedger","The ledger's admin","O admin do livro"
+"models.multipartCollapse","Hide the files of {name}","Ocultar os arquivos de {name}"
+"models.multipartExpand","Show the files of {name}","Mostrar os arquivos de {name}"
+"models.multipartToggle","{count} files","{count} arquivos"
 "myMachine.delegationDetail","This machine enforces the choice itself: without delegation it refuses any other node's request to download a model or touch its plugins, an admin's included. The change applies at once.","Esta máquina aplica a escolha ela mesma: sem delegação, recusa o pedido de qualquer outro nó para baixar um modelo ou mexer nos seus plugins, inclusive de um admin. A mudança vale na hora."
 "myMachine.delegationGive","Delegate to admins","Delegar aos admins"
 "myMachine.delegationGiven","Management delegated to the admins","Gerenciamento delegado aos admins"
@@ -3537,7 +3545,9 @@ undeploy.released,released,liberada
 undeploy.reportTitle,What each machine answered,O que cada máquina respondeu
 undeploy.stillLoaded,still loaded,ainda carregada
 undeploy.title,Take {group} out of service everywhere?,Tirar {group} do ar em todas as máquinas?
+"windows.backToWindows","Back to windows ({name})","Voltar para janelas ({name})"
 "windows.close","Close {name}","Fechar {name}"
+"windows.fullscreen","Full screen {name}","Tela cheia {name}"
 "windows.minimize","Minimize {name}","Minimizar {name}"
 "windows.restore","Restore {name}","Restaurar {name}"
 "windows.zoom","Zoom {name}","Ampliar {name}"

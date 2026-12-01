@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Link, Route, Routes, useLocation } from "react-router-dom";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../../i18n/provider";
-import { WindowLayer, WindowsProvider, useWindows, MIN_WIDTH, DOCK_SPACE, tile, type AppWindow } from "./windows";
+import { WindowLayer, WindowsProvider, useWindows, MIN_WIDTH, DOCK_SPACE, drawsInline, tile, type AppWindow } from "./windows";
 
 beforeAll(() => {
   // jsdom has no PointerEvent: a MouseEvent carries the coordinates.
@@ -158,12 +158,12 @@ describe("windows", () => {
     expect(screen.queryByTestId("window-a")).toBeNull();
   });
 
-  it("minimizes, zooms and closes with the traffic lights", () => {
+  it("minimizes, goes full screen and closes with its pieces; a double click on the title zooms", () => {
     mount();
     fireEvent.click(screen.getByText("open a"));
-    fireEvent.click(screen.getByRole("button", { name: "Zoom Models" }));
+    fireEvent.doubleClick(screen.getByTestId("window-titlebar-a"));
     expect(screen.getByTestId("window-a").className).toContain("inset-2");
-    fireEvent.click(screen.getByRole("button", { name: "Restore Models" }));
+    fireEvent.doubleClick(screen.getByTestId("window-titlebar-a"));
     fireEvent.click(screen.getByRole("button", { name: "Minimize Models" }));
     expect(screen.getByTestId("window-a").classList.contains("hidden")).toBe(true);
     // The dock brings a minimized window back, its screen still mounted.
@@ -171,6 +171,15 @@ describe("windows", () => {
     expect(screen.getByTestId("window-a").classList.contains("hidden")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close Models" }));
     expect(screen.queryByTestId("window-a")).toBeNull();
+  });
+
+  it("turns full screen mode on from the green piece, on the window's route", () => {
+    mount();
+    fireEvent.click(screen.getByText("open a"));
+    fireEvent.click(screen.getByRole("button", { name: "Full screen Models" }));
+    // Full screen: the windows wait unshown and the page is the window's screen.
+    expect(screen.queryByTestId("window-a")).toBeNull();
+    expect(screen.getByTestId("where").textContent).toBe("/models");
   });
 
   it("tiles one window full, two half and half, three as two on top and one below", () => {
@@ -193,4 +202,74 @@ describe("windows", () => {
     mount();
     expect(screen.getByTestId("window-frame-a").getAttribute("src")).toBe("/admin-ui/models?pom-window=1&pom-app=a");
   });
+
+describe("reopening a window", () => {
+  it("moves an open window to the address asked for, raising it", () => {
+    function Open() {
+      const windows = useWindows()!;
+      return (
+        <>
+          <button onClick={() => windows.open({ key: "system:chat", title: "Chat", path: "/chat" })}>chat</button>
+          <button onClick={() => windows.open({ key: "system:chat", title: "Chat", path: "/chat?model=qwen" })}>qwen</button>
+        </>
+      );
+    }
+    render(
+      <LocaleProvider initialLocale="en">
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <WindowsProvider>
+            <Open />
+            <WindowLayer />
+          </WindowsProvider>
+        </MemoryRouter>
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByText("chat"));
+    fireEvent.click(screen.getByText("qwen"));
+    expect(screen.getAllByTestId("window-frame-system:chat")).toHaveLength(1);
+    expect(screen.getByTestId("window-frame-system:chat").getAttribute("src")).toContain("/chat?model=qwen");
+  });
+});
+
+describe("inline windows", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("draws POM's main screens inline where container queries exist, the rest in an iframe", () => {
+    vi.stubGlobal("CSS", { supports: () => true });
+    expect(drawsInline("/")).toBe(true);
+    expect(drawsInline("/public-networks?tab=chat")).toBe(true);
+    expect(drawsInline("/deploy")).toBe(true);
+    expect(drawsInline("/logs/console")).toBe(true);
+    expect(drawsInline("/config/about")).toBe(false);
+    expect(drawsInline("/chat")).toBe(false);
+    expect(drawsInline("/hermes/screen")).toBe(false);
+  });
+
+  it("keeps every window in an iframe without container queries", () => {
+    vi.stubGlobal("CSS", { supports: () => false });
+    expect(drawsInline("/models")).toBe(false);
+  });
+
+  it("hands an inline screen its path and app instead of an iframe", () => {
+    vi.stubGlobal("CSS", { supports: () => true });
+    function Open() {
+      const windows = useWindows()!;
+      return <button onClick={() => windows.open({ key: "system:models", title: "Models", path: "/models" })}>open</button>;
+    }
+    render(
+      <LocaleProvider initialLocale="en">
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <WindowsProvider>
+            <Open />
+            <WindowLayer renderInline={({ path, appKey }) => <p data-testid="inline-screen">{`${appKey} ${path}`}</p>} />
+          </WindowsProvider>
+        </MemoryRouter>
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByText("open"));
+    expect(screen.getByTestId("inline-screen").textContent).toBe("system:models /models");
+    expect(screen.queryByTestId("window-frame-system:models")).toBeNull();
+  });
+});
+
 });

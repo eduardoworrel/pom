@@ -7,6 +7,7 @@
  * refetching while the tab is hidden, which keeps an open panel from loading a
  * node nobody is watching.
  */
+import { useNetworkScope } from "./networkScope";
 import type { ActivePluginUi } from "./pluginUi";
 import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -398,9 +399,11 @@ export function useNode(enabled = true) {
 }
 
 export function useCluster() {
+  // In a network scope (another network's Dashboard) the key and the read carry its id.
+  const network = useNetworkScope();
   return useQuery({
-    queryKey: keys.cluster,
-    queryFn: () => api.getConditional<ClusterView>("/api/ui/cluster", { auth: false }),
+    queryKey: network ? [...keys.cluster, network] : keys.cluster,
+    queryFn: () => api.getConditional<ClusterView>("/api/ui/cluster", { auth: false, network }),
     refetchInterval: 5000,
   });
 }
@@ -523,10 +526,11 @@ export function useChatTelemetryNetwork(nodeIds: string[], enabled: boolean, exe
 
 /** Last RTT observed on the inference edges, for the Panel's map. */
 export function useNetworkRtt(nodeIds: string[], enabled: boolean) {
+  const network = useNetworkScope();
   return useQuery({
-    queryKey: keys.networkRtt(nodeIds),
+    queryKey: network ? [...keys.networkRtt(nodeIds), network] : keys.networkRtt(nodeIds),
     queryFn: () =>
-      api.post<ChatTelemetryNetwork>("/api/ui/chat/telemetry", { node_ids: nodeIds }),
+      api.post<ChatTelemetryNetwork>("/api/ui/chat/telemetry", { node_ids: nodeIds }, { network }),
     // A whole-model deployment can have one head and no graph edge. The
     // endpoint still needs to enumerate that route and its return RTT.
     enabled,
@@ -580,11 +584,12 @@ export function useSidecarLinks(enabled = true) {
 
 /** The image models this node deployed by component, with each one's status. */
 export function useImageDeployments() {
+  const network = useNetworkScope();
   return useQuery({
-    queryKey: keys.imageDeployments,
+    queryKey: network ? [...keys.imageDeployments, network] : keys.imageDeployments,
     // A demonstration visitor sees what the network serves, read-only.
     enabled: !isUserSession() || isDemoUser(),
-    queryFn: () => api.get<{ deployments: ImageDeployment[] }>("/api/ui/image-deployments"),
+    queryFn: () => api.get<{ deployments: ImageDeployment[] }>("/api/ui/image-deployments", { network }),
     refetchInterval: 10_000,
   });
 }
@@ -655,9 +660,10 @@ export function useJobs(enabled = true) {
  * node to all the peers.
  */
 export function useDeployments() {
+  const network = useNetworkScope();
   return useQuery({
-    queryKey: keys.deployments,
-    queryFn: () => optional(listDeployments(), { node_id: "", deployments: [] }),
+    queryKey: network ? [...keys.deployments, network] : keys.deployments,
+    queryFn: () => optional(listDeployments(network), { node_id: "", deployments: [] }),
     refetchInterval: 10000,
   });
 }

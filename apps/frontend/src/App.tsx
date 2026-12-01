@@ -1,7 +1,8 @@
 import clsx from "clsx";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ContextType } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { MemoryRouter, Navigate, Route, Routes, UNSAFE_LocationContext, useLocation, useNavigate } from "react-router-dom";
+import { InlineWindowProvider } from "./lib/inlineWindow";
 import { canAccessRoute, homeRoute, isEnterprisePath } from "./lib/access";
 import { hasLogsHub, isLogsHubPath, logsHome, pluginServesLogs } from "./lib/logsHub";
 import {
@@ -621,6 +622,34 @@ function RouteViewport() {
   );
 }
 
+/**
+ * A dock window's screen drawn inline (`windows.tsx`, `INLINE_ROUTES`): the
+ * same content an iframe window draws (`isWindowFrame` below), under a router
+ * of its own so a link inside moves only this window. The page's router is
+ * hidden from it (`UNSAFE_LocationContext` reset), since React Router refuses
+ * a router inside another. Its box is a size container, so the screen's
+ * breakpoints read the window (`lib/inlineWindow.tsx`).
+ */
+function InlineWindowScreen({ path, appKey }: { path: string; appKey: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  return (
+    <UNSAFE_LocationContext.Provider value={null as unknown as ContextType<typeof UNSAFE_LocationContext>}>
+      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <InlineWindowProvider appKey={appKey} root={root}>
+          <ChatSessionProvider>
+            <div ref={root} className="h-full min-h-0 w-full overflow-hidden" style={{ containerType: "inline-size" }}>
+              <WindowLeadInset root={root} />
+              <SettingsWindow>
+                <RouteViewport />
+              </SettingsWindow>
+            </div>
+          </ChatSessionProvider>
+        </InlineWindowProvider>
+      </MemoryRouter>
+    </UNSAFE_LocationContext.Provider>
+  );
+}
+
 /** The network Chat is a tab of Networks now; old links (the bell's `?lobby=`) keep working. */
 function NetworkChatRedirect() {
   const { search } = useLocation();
@@ -853,7 +882,7 @@ export default function App() {
           </SettingsWindow>
           {piecesEnabled && (
             <ErrorBoundary fallback={null}>
-              <WindowLayer />
+              <WindowLayer renderInline={InlineWindowScreen} />
             </ErrorBoundary>
           )}
           {piecesEnabled && isDemoUser() && (

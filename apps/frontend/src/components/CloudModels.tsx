@@ -5,9 +5,9 @@
  * to one of them. A model the own network or a membership serves is used in
  * the Chat at once; otherwise its best network's lobby opens, to join it.
  */
+import { useOpenScreen } from "./pieces/systemApps";
 import clsx from "clsx";
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { latencyColor, type MapLatency } from "./CloudMap";
 import type { ListNetwork } from "./CloudList";
 
@@ -75,7 +75,8 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
   onLobby: (networkId: string) => void;
   t: T;
 }) {
-  const navigate = useNavigate();
+  // The Chat opens in its own window (or as the page), never inside this one.
+  const openScreen = useOpenScreen();
   const [query, setQuery] = useState("");
   const groups = useMemo(() => groupByModel(networks, own), [networks, own]);
   const shown = groups.filter((group) => group.model.toLowerCase().includes(query.trim().toLowerCase()));
@@ -84,10 +85,10 @@ export function CloudModels({ networks, own, labelOf, onLobby, t }: {
 
   const use = (group: ModelGroup, server: ModelServer = group.pick) => {
     if (server.network.id === "__own__") {
-      navigate(`/chat?model=${encodeURIComponent(group.model)}`);
+      openScreen(`/chat?model=${encodeURIComponent(group.model)}`);
     } else if (server.reachable) {
       const label = labelOf(server.network.name) ?? server.network.name;
-      navigate(`/chat?model=${encodeURIComponent(`${group.model}@${label}`)}`);
+      openScreen(`/chat?model=${encodeURIComponent(`${group.model}@${label}`)}`);
     } else {
       onLobby(server.network.id);
     }

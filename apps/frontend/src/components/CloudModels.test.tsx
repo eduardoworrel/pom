@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CloudModels, groupByModel } from "./CloudModels";
+
+// Without dock windows the screen opens the Chat as the page (`useOpenScreen`).
+vi.mock("./pieces/systemApps", () => ({ useOpenScreen: () => useNavigate() }));
 import type { ListNetwork } from "./CloudList";
 
 const t = (key: string, values?: Record<string, string | number>) => (values ? `${key}:${JSON.stringify(values)}` : key);

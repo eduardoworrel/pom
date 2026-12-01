@@ -7,7 +7,7 @@ import {
   Cpu,
   FolderTree,
   Gauge,
-  Globe2,
+  Cloud,
   History,
   Info,
   KeyRound,
@@ -78,7 +78,7 @@ export const USAGE_ROUTE = "/config/usage";
 export const NAV: NavSection[] = [
   // "<brand> Cloud" (plan task 6.4): the networks this machine can join, the
   // ones it joined and leaving them.
-  { labelKey: "nav.cloud", icon: Globe2, to: "/public-networks" },
+  { labelKey: "nav.cloud", icon: Cloud, to: "/public-networks" },
   { labelKey: "nav.dashboard", icon: Gauge, to: "/" },
   { labelKey: "nav.chat", icon: MessagesSquare, to: "/chat", chatPanelProfiles: ["visitor"] },
   // The network Chat is a tab of Networks (`routes/PublicNetworks.tsx`,

@@ -1,8 +1,9 @@
+import { useWidthBelow } from "../lib/inlineWindow";
 import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDemoUser } from "../lib/session";
 import type { ReactNode } from "react";
-import { Boxes, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Gauge, Globe2, House, LoaderCircle, LocateFixed, Lock, LogIn, LogOut, Maximize2, MessageCircle, MessagesSquare, Plus, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, WandSparkles, Laptop, Waypoints, X } from "lucide-react";
+import { Boxes, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Gauge, Globe2, House, LoaderCircle, LocateFixed, Lock, LogIn, LogOut, Maximize2, MessageCircle, MessagesSquare, Plus, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, WandSparkles, Laptop, Waypoints, X, Map as MapIcon } from "lucide-react";
 import { ConnectionBadge } from "../components/ConnectionStatus";
 import { Confirm, Modal } from "../components/Confirm";
 import { LobbyChat } from "../components/LobbyChat";
@@ -160,7 +161,15 @@ export function PublicNetworks() {
   // The filters stay behind a "+": on a phone the full set took most of the screen.
   const [filtersOpen, setFiltersOpen] = useState(false);
   // The map over the list (POM Cloud overview); hidden or shown per browser.
-  const [mapShown, setMapShown] = useState(() => localStorage.getItem(MAP_HIDDEN) !== "1");
+  // Without a choice saved, a phone opens on the list and a wider screen on the map.
+  const [mapChoice, setMapChoice] = useState<boolean | null>(() => {
+    try {
+      const saved = localStorage.getItem(MAP_HIDDEN);
+      return saved === null ? null : saved !== "1";
+    } catch {
+      return null;
+    }
+  });
   const [joinableOnly, setJoinableOnly] = useState(false);
   // The network under the pointer, on the map or in the list: both mark it.
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -172,6 +181,7 @@ export function PublicNetworks() {
   // The browser hands out its location only on HTTPS or localhost; POM runs on plain HTTP by default.
   const canLocate = typeof window !== "undefined" && window.isSecureContext === true && typeof navigator !== "undefined" && Boolean(navigator.geolocation);
   const narrow = useNarrowScreen();
+  const mapShown = mapChoice ?? !narrow;
   // Wide screens put the list beside the map; the table is for a hidden map.
   const [withinKm, setWithinKm] = useState(0);
   const [latencyAsked, setLatencyAsked] = useState(false);
@@ -602,6 +612,28 @@ export function PublicNetworks() {
           actions={!activeLobby && <>
             {!demo && <Button size="sm" variant="primary" loading={importing} aria-label={t("publicNetworks.add")} title={t("publicNetworks.addDetail")} onClick={() => setGuide({ direction: "add" })} icon={<Plus className="h-3.5 w-3.5" />}><span className="hidden sm:inline">{t("publicNetworks.add")}</span></Button>}
             {canQuickSetup && <Button size="sm" variant="primary" aria-label={t("quickSetup.action")} title={t("quickSetup.action")} onClick={() => setQuickSetupOpen(true)} icon={<WandSparkles className="h-3.5 w-3.5" />}><span className="hidden sm:inline">{t("quickSetup.action")}</span></Button>}
+            {/* The map's switch, in the top bar where it is seen, highlighted while the map is on. */}
+            <Button
+              size="sm"
+              variant={mapShown ? "primary" : "outline"}
+              className={mapShown ? undefined : "border-iris/60 text-iris"}
+              data-testid="cloud-map-toggle"
+              aria-pressed={mapShown}
+              aria-label={t(mapShown ? "cloudMap.hide" : "cloudMap.show")}
+              title={t(mapShown ? "cloudMap.hide" : "cloudMap.show")}
+              onClick={() => {
+                const next = !mapShown;
+                setMapChoice(next);
+                try {
+                  localStorage.setItem(MAP_HIDDEN, next ? "0" : "1");
+                } catch {
+                  // Blocked storage: the choice lasts until the page reloads.
+                }
+              }}
+              icon={<MapIcon className="h-3.5 w-3.5" />}
+            >
+              <span className="hidden sm:inline">{t(mapShown ? "cloudMap.hide" : "cloudMap.show")}</span>
+            </Button>
             <Button size="sm" loading={refreshing} aria-label={t("publicNetworks.refresh")} title={t("publicNetworks.refresh")} onClick={() => void refreshLive()} icon={<RefreshCw className="h-3.5 w-3.5" />}><span className="hidden sm:inline">{t("publicNetworks.refresh")}</span></Button>
           </>}
           value={activeLobby ?? NETWORKS_TAB}
@@ -648,7 +680,7 @@ export function PublicNetworks() {
           <LobbyChat layout="page" focusAdmission={focusAdmission} network={{ name: network.name || network.cluster_id, publisher_key: network.publisher_key, accepted_enrollments: network.accepted_enrollments }} endpoint="/api/ui/network-chat/lobby" onClose={() => setActiveLobby(null)} />
         </div>
       ))}
-      <div className={activeLobby ? "hidden" : "flex min-h-0 flex-1 overflow-hidden border-y border-line bg-surface/35"}>
+      <div className={activeLobby ? "hidden" : "relative flex min-h-0 flex-1 overflow-hidden border-y border-line bg-surface/35"}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="shrink-0 border-b border-line bg-raised/60 px-3 py-2 sm:px-5">
             <div className="flex items-center gap-2">
@@ -701,16 +733,6 @@ export function PublicNetworks() {
                 <p data-testid="distance-origin" className="col-span-2 text-[0.68rem] leading-snug text-faint sm:basis-full">{t(browserLocation ? "publicNetworks.distanceFromBrowser" : ownLocation ? "publicNetworks.distanceFromNetwork" : canLocate ? "publicNetworks.distanceFromNone" : "publicNetworks.distanceFromNetworkOnly")}</p>
               </div>
             )}
-          </div>
-          <div className="flex shrink-0 justify-end px-3 pt-1 sm:px-5">
-            <button
-              type="button"
-              data-testid="cloud-map-toggle"
-              onClick={() => setMapShown((shown) => { localStorage.setItem(MAP_HIDDEN, shown ? "1" : "0"); return !shown; })}
-              className="text-[0.68rem] text-faint hover:text-fg"
-            >
-              {t(mapShown ? "cloudMap.hide" : "cloudMap.show")}
-            </button>
           </div>
           {mapShown && (
             <div data-testid="cloud-overview" className={clsx("space-y-3 px-3 pb-3 sm:px-5", wide ? "flex min-h-0 flex-1 flex-col" : "shrink-0 border-b border-line")}>
@@ -981,12 +1003,17 @@ function NetworkSidePanel({ row, membership, leaving, onClose, onExpand, onLobby
   const publishedStats = usePublicStats("/api/ui/network-chat/lobby/info", network.publisher_key, membership === "none" && Boolean(network.public_stats), refreshKey);
   const stats = kind === "own" ? localStats : publishedStats;
   return (
-    <aside className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[21rem] shrink-0 flex-col overflow-hidden border-l border-line bg-surface shadow-lift lg:static lg:z-auto lg:bg-surface/80 lg:shadow-none" aria-label={t("publicNetworks.panelLabel", { name })} data-testid="network-side-panel">
+    <aside className="absolute inset-0 z-40 flex w-full shrink-0 flex-col overflow-hidden bg-surface sm:left-auto sm:max-w-[21rem] sm:border-l sm:border-line sm:shadow-lift lg:static lg:z-auto lg:bg-surface/80 lg:shadow-none" aria-label={t("publicNetworks.panelLabel", { name })} data-testid="network-side-panel">
+      {/* On a phone the panel is the whole screen: Back, like a page. */}
+      <button type="button" data-testid="network-panel-back" onClick={onClose} className="flex shrink-0 items-center gap-1 border-b border-line bg-surface px-3 py-2.5 text-left text-sm text-iris sm:hidden">
+        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+        {t("docs.back")}
+      </button>
       <div className="flex items-start justify-between gap-2 border-b border-line bg-surface px-3 py-2">
         <h3 className="min-w-0 break-words font-display text-sm font-semibold leading-snug text-fg">{name}</h3>
         <div className="flex shrink-0 items-center gap-0.5">
           <button type="button" aria-label={t("publicNetworks.expandDetails")} title={t("publicNetworks.expandDetails")} onClick={onExpand} className="rounded p-1 text-muted hover:text-fg"><Maximize2 className="h-3.5 w-3.5" /></button>
-          <button type="button" aria-label={t("publicNetworks.closePanel")} title={t("publicNetworks.closePanel")} onClick={onClose} className="rounded p-1 text-muted hover:text-fg"><X className="h-3.5 w-3.5" /></button>
+          <button type="button" aria-label={t("publicNetworks.closePanel")} title={t("publicNetworks.closePanel")} onClick={onClose} className="hidden rounded p-1 text-muted hover:text-fg sm:block"><X className="h-3.5 w-3.5" /></button>
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-contain px-3 py-3 text-[0.72rem] leading-relaxed">
@@ -1164,17 +1191,8 @@ function distanceKm(location: PublicNetwork["location"], viewer: ViewerLocation 
 
 /** Phone-width screens get cards instead of the wide table, which forced a sideways scroll. */
 function useNarrowScreen(): boolean {
-  const query = "(max-width: 767px)";
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia?.(query).matches === true);
-  useEffect(() => {
-    const media = typeof window !== "undefined" ? window.matchMedia?.(query) : undefined;
-    if (!media) return;
-    const update = () => setNarrow(media.matches);
-    update();
-    media.addEventListener?.("change", update);
-    return () => media.removeEventListener?.("change", update);
-  }, []);
-  return narrow;
+  // The window it is drawn in, inline or not (`lib/inlineWindow.tsx`).
+  return useWidthBelow(768);
 }
 
 /** How many served models a cell lists before folding the rest into "and N more". */

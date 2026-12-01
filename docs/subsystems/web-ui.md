@@ -286,17 +286,23 @@ menu, like the macOS System Settings, and turns the list into a picker in a
 narrow window. A divider separates them from the plugin apps.
 A click on the dock opens the app in a window over the current screen
 (`components/pieces/windows.tsx`): the screen fills it and its translucent title bar only shows while
-the pointer is near the top edge (the traffic lights stay, faint until the pointer comes their way, and the
+the pointer is near the top edge (the window controls stay, faint until the pointer comes their way, and the
 frame's `WindowLeadInset` pads the screen's top tab row or header past them);
 it drags by its title bar, resizes by any
-edge or corner, has the macOS close, minimize and zoom lights and comes to the front
+edge or corner, has close, minimize and full screen controls of its own (three separate puzzle pieces at the top left, in traffic-light colours; green turns full screen mode on with the window's screen as the page, and the top bar then shows the same pieces beside the PoM menu to go back to windows) and comes to the front
 when clicked; one window per app, several open at once. The window draws the
 same screen the shell draws in `<main>` (`RouteContent` in `App.tsx`, with the
-profile guard and the plugin routes) in an iframe of the panel opened with
-`?pom-window=1` (`lib/windowFrame.ts`), where the shell draws that screen alone.
-The iframe is the window's size, so the screen's layout responds to the window
-and not the browser, and a link inside it moves only that window. Each window
-loads the panel again (its files come from the browser cache) and keeps its own
+profile guard and the plugin routes). POM's main screens (Cloud, Dashboard,
+Models, Deploy, Deployments, Logs, Statistics: `INLINE_ROUTES` in
+`windows.tsx`) are drawn inline, in the same page and query cache, under a
+router of their own so a link inside moves only that window. The build turns
+every width media query into a container query (`postcss-container-screens.js`,
+with the media query kept under `@supports` for browsers without container
+queries), `body` and each inline window are size containers, so a screen's
+breakpoints read the window it is in. The other screens, and every window in a
+browser without container queries, are an iframe of the panel opened with
+`?pom-window=1` (`lib/windowFrame.ts`), where the shell draws that screen alone;
+the iframe is the window's size, and each loads the panel again with its own
 query cache. The right-click menu's "Go to screen" still
 navigates the page.
 
