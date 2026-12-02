@@ -19,7 +19,7 @@ The Chat talks to the model your network serves, through the same OpenAI-compati
 
 :::cards
 ### Agents
-When a plugin of this machine serves an agent (the Goose plugin), a picker beside the model lets you talk to it instead. The agent works in the machine's projects folder, shows each tool it runs and asks before doing anything risky; close it in Settings > Services.
+When a plugin of this machine serves an agent (the Goose plugin), the Chat talks to that agent instead of the model directly, with the same box: attachments, `@` plugins, dictation and Think all keep working, and the agent's earlier sessions show in the conversation list. The agent works in the machine's projects folder, shows each tool it runs and asks before doing anything risky; close it in Settings > Services.
 ### Model
 Which model answers. Only models some machine of the network is serving show up here. When this machine is in other networks, their models follow yours, named **network - model**; one whose network cannot be reached right now is greyed out. Asking one of them goes through that network, and it is charged there when that network charges visitors.
 ### Inference head

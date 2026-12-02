@@ -14,6 +14,7 @@ export function ChatSessionList({
   onDelete,
   compact = false,
   collapsed = false,
+  agentName,
 }: {
   sessions: ChatSession[];
   activeId: string;
@@ -22,6 +23,8 @@ export function ChatSessionList({
   onDelete: (id: string) => void;
   compact?: boolean;
   collapsed?: boolean;
+  /** Names an agent session not read into this browser yet (no messages here). */
+  agentName?: string;
 }) {
   const { t } = useI18n();
   const Wrapper = compact ? "div" : "aside";
@@ -87,8 +90,10 @@ export function ChatSessionList({
               >
                 <span className="block truncate text-[0.82rem] text-fg">{session.title}</span>
                 <span className="block truncate text-[0.68rem] text-faint">
-                  {since(session.updatedAt)} · {session.messages.length}{" "}
-                  {t("chat.message", { count: session.messages.length })}
+                  {since(session.updatedAt)} ·{" "}
+                  {session.agent && session.messages.length === 0 && agentName
+                    ? t("chat.agent.session", { name: agentName })
+                    : <>{session.messages.length} {t("chat.message", { count: session.messages.length })}</>}
                 </span>
               </button>
               <button

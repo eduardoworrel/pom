@@ -15,8 +15,15 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   1.5.0 `ClientSideConnection` over `createWebSocketStream` on the page's own
   origin (`wsUrl`), `connectAcp` (takes any `Stream`, tested against the SDK's
   `AgentSideConnection` in memory) and `openAcp`; `modelChoice` flattens the
-  agent's model `configOptions`. `acp/session.ts` - the conversation as a pure
+  agent's `configOptions` (`model`, or `thought_level`); `promptImages` says
+  whether prompts may carry images. `acp/session.ts` - the conversation as a pure
   reducer (`applyUpdate`, `pushUser`, `pushPermission`, `answerPermission`).
+  `acp/agentChat.ts` - the Chat answered by the agent: one shared connection per
+  agent (`runAgentTurn`, `listAgentSessions`, `loadAgentTranscript`), the reply
+  and replayed history in the Chat's messages (`replyOf`, `messagesOf`), the
+  prompt blocks (`agentPrompt`) and the permission dialog hook
+  (`setPermissionAsker`). `chatMcp.ts` `refresh` re-reads the `@` list and
+  reconnects an MCP session that failed at mount.
   `queries.ts` `useChatAgents` reads `GET /api/ui/chat/agents`.
 
 - `api.ts` - fetch wrapper over relative paths with same-origin credentials,

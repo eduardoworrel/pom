@@ -42,14 +42,14 @@ import { eventBelongsTo, eventTurnText } from "../lib/chatEvents";
 import { ChatNoticeQuestion, noticeOf } from "../components/ChatNoticeQuestion";
 import { storageKey } from "../lib/brand";
 import { useWindowFrame } from "../lib/inlineWindow";
-import { PluginChips, PluginMentionList, mentionQuery, withoutMention } from "../components/PluginMention";
+import { PluginChips, PluginMentionList, mentionMatches, mentionQuery, withoutMention } from "../components/PluginMention";
 import { Confirm } from "../components/Confirm";
 import { useChatMcp } from "../lib/chatMcp";
 import { CLOSE_TOOL, OPEN_TOOL, openAiTools, type McpTool, type PluginEvent } from "../lib/mcpClient";
-import { applyPluginOps, type ChatToolRun, type PluginOps, type ToolRoundResult } from "../lib/chatStore";
-import { AgentChat } from "../components/chat/AgentChat";
-import { AgentPicker } from "../components/chat/AgentPicker";
+import { applyPluginOps, type AgentTurnContext, type ChatToolRun, type PluginOps, type ToolRoundResult } from "../lib/chatStore";
 import { chatAgentKey } from "../lib/types";
+import type { AcpSessionInfo } from "../lib/acp/connection";
+import { agentPrompt, listAgentSessions, loadAgentTranscript, runAgentTurn, setPermissionAsker } from "../lib/acp/agentChat";
 import { ChatSessionList } from "../components/ChatSessionList";
 import { ChatHero } from "../components/ChatHero";
 import { MissingPiece } from "../components/MissingPiece";
@@ -1255,7 +1255,19 @@ function ChatScreen() {
     upsert(updated);
   }, [eventTick, streamingSessionId, setSession, upsert]);
 
-  const mention = mentionQuery(draft);
+  // `@` lists the plugins with tools: arrows move, Enter or Tab picks, Esc closes.
+  const typedMention = mentionQuery(draft);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState<string | null>(null);
+  const mention = typedMention !== null && mentionClosed !== draft ? typedMention : null;
+  const mentionShown = mention === null ? [] : mentionMatches(mcp.plugins, mention);
+  const mentionOpen = mention !== null;
+  useEffect(() => setMentionIndex(0), [mention]);
+  // Opening the list reads it again (and reconnects a Chat whose MCP session failed).
+  const { refresh: refreshMcp } = mcp;
+  useEffect(() => {
+    if (mentionOpen) refreshMcp();
+  }, [mentionOpen, refreshMcp]);
   function pickPlugin(code: string) {
     setDraft(withoutMention(draft));
     const open = session.openPlugins ?? [];
@@ -1400,11 +1412,47 @@ function ChatScreen() {
   const offerImageTool = imageMode === "auto" && imageWorkflow != null;
   const [imageBusy, setImageBusy] = useState(false);
   const [formWorkflow, setFormWorkflow] = useState<ChatImageWorkflow | null>(null);
-  // Talking to an ACP agent a plugin serves instead of the model (`AgentChat`).
-  const [agentKey, setAgentKey] = useState<string | null>(null);
-  const chatAgents = useChatAgents(agentKey !== null);
-  const agents = profile === "visitor" ? [] : chatAgents.data?.agents ?? [];
-  const chosenAgent = agentKey ? agents.find((agent) => chatAgentKey(agent) === agentKey) ?? null : null;
+  // An ACP agent of this machine (Goose) answers the Chat when a plugin serves
+  // one: the same composer, its sessions in the conversation list. The
+  // operator's only - an agent runs commands on the machine.
+  const chatAgents = useChatAgents();
+  const agent = profile === "visitor" ? null : chatAgents.data?.agents?.[0] ?? null;
+  const agentKey = agent ? chatAgentKey(agent) : null;
+  const agentReady = agent?.status === "ready";
+  const [agentSessions, setAgentSessions] = useState<AcpSessionInfo[]>([]);
+  useEffect(() => {
+    if (!agent || !agentReady) {
+      setAgentSessions([]);
+      return;
+    }
+    let alive = true;
+    listAgentSessions(agent)
+      .then((listed) => alive && setAgentSessions(listed))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // The list is read again when a turn ends (it may have made a session).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentKey, agentReady, streamingSessionId]);
+  // The agent's permission requests use the Chat's tool confirmation.
+  useEffect(
+    () =>
+      setPermissionAsker(
+        (request) =>
+          new Promise<string | null>((resolve) =>
+            setToolConfirm({
+              tool: request.toolCall.title ?? "",
+              args: JSON.stringify((request.toolCall as { rawInput?: unknown }).rawInput ?? {}, null, 2),
+              resolve: (ok) => {
+                const option = request.options.find((entry) => entry.kind.startsWith(ok ? "allow" : "reject"));
+                resolve(option?.optionId ?? null);
+              },
+            }),
+          ),
+      ),
+    [],
+  );
   // A collection that no longer exists is not asked for.
   const ragCollection =
     session.ragCollection && ragCollections.includes(session.ragCollection) ? session.ragCollection : "";
@@ -1796,7 +1844,7 @@ function ChatScreen() {
   async function send(options?: { visibleText?: string; requestContent?: string; events?: PluginEvent[] }) {
     const events = options?.events;
     if (events) {
-      if (streaming || !model) return;
+      if (streaming || (!model && !agent)) return;
       const text = eventTurnText(events);
       return startTurn({
         user: { id: newId(), role: "user", content: "", requestContent: text, eventTurn: true, at: new Date().toISOString() },
@@ -1815,7 +1863,7 @@ function ChatScreen() {
       await sendImage(text, imageWorkflow);
       return;
     }
-    if ((!text && attachments.length === 0) || streaming || !model || pdfProgress) return;
+    if ((!text && attachments.length === 0) || streaming || (!model && !agent) || pdfProgress) return;
     if (listening) stopDictation();
     // In Automatic mode an image the LLM cannot see is still the base the
     // tool may use: it is described to the LLM in text instead.
@@ -1890,7 +1938,7 @@ function ChatScreen() {
     // Plugin tools: the built-in `pom.*` ones plus the tools of the plugins
     // this conversation opened with `@` (the server lists exactly those).
     let mcpTools: McpTool[] = [];
-    if (mcp.client && mcp.plugins.length > 0) {
+    if (!agent && mcp.client && mcp.plugins.length > 0) {
       try {
         mcpTools = await mcp.currentTools();
       } catch {
@@ -1937,6 +1985,23 @@ function ChatScreen() {
       interruptedMessage: t("chat.interrupted"),
       cluster: cluster.data ?? null,
       onUnauthorized: () => toast.error(t("chat.keyRejected"), t("chat.keyRejectedDetail")),
+      ...(agent
+        ? {
+            agentTurn: async ({ signal, patch, update }: AgentTurnContext) => {
+              const key = chatAgentKey(agent);
+              await runAgentTurn({
+                agent,
+                sessionId: live.agent?.key === key ? live.agent.sessionId : undefined,
+                prompt: agentPrompt(user, live.openPlugins ?? []),
+                model,
+                thinking: thinkingAvailable ? thinkingEnabled : undefined,
+                signal,
+                onSession: (sessionId) => update((current) => ({ ...current, agent: { key, sessionId } })),
+                onReply: (reply) => patch(reply),
+              });
+            },
+          }
+        : {}),
     });
   }
 
@@ -2014,6 +2079,21 @@ function ChatScreen() {
     const updated: ChatSession = { ...session, title: next, titled: true };
     setSession(updated);
     if (updated.messages.length > 0) upsert(updated);
+  }
+
+  /** An agent session not held here is read from the agent (its replayed history) first. */
+  function pickSession(picked: ChatSession) {
+    if (!agent || !picked.agent || picked.messages.length > 0) {
+      selectSession(picked);
+      return;
+    }
+    loadAgentTranscript(agent, picked.agent.sessionId)
+      .then((messages) => {
+        const loaded: ChatSession = { ...picked, model: model || null, messages };
+        upsert(loaded);
+        selectSession(loaded);
+      })
+      .catch((reason: unknown) => toast.error(t("chat.agent.loadFailed", { name: agent.name }), reason instanceof Error ? reason.message : String(reason)));
   }
 
   function deleteChatSession(id: string) {
@@ -2148,8 +2228,8 @@ function ChatScreen() {
                 dragActive ? "border-iris bg-iris/[0.08] ring-2 ring-iris/30" : "border-line",
               )}
             >
-              {mention !== null && mcp.plugins.length > 0 && (
-                <PluginMentionList plugins={mcp.plugins} query={mention} onPick={pickPlugin} />
+              {mention !== null && (
+                <PluginMentionList plugins={mcp.plugins} query={mention} active={mentionIndex} onPick={pickPlugin} />
               )}
               {dragActive && (
                 <div
@@ -2192,13 +2272,23 @@ function ChatScreen() {
                   grow();
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && mention !== null) {
-                    const first = mcp.plugins.find((plugin) => plugin.code.toLowerCase().startsWith(mention.toLowerCase()));
-                    if (first) {
+                  if (mention !== null && mentionShown.length > 0) {
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                       e.preventDefault();
-                      pickPlugin(first.code);
+                      const step = e.key === "ArrowDown" ? 1 : -1;
+                      setMentionIndex((index) => (index + step + mentionShown.length) % mentionShown.length);
                       return;
                     }
+                    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                      e.preventDefault();
+                      pickPlugin(mentionShown[Math.min(mentionIndex, mentionShown.length - 1)].code);
+                      return;
+                    }
+                  }
+                  if (mention !== null && e.key === "Escape") {
+                    e.preventDefault();
+                    setMentionClosed(draft);
+                    return;
                   }
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
@@ -2271,7 +2361,6 @@ function ChatScreen() {
                 how to send on the right. */}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div className="flex min-w-0 items-center gap-2">
-                <AgentPicker agents={agents} value={agentKey} onChange={setAgentKey} />
                 <ModelPicker value={model} options={available} remote={remote} onChange={chooseModel} />
                 {chatCapabilities.data?.image === "supported" && (
                   <ImageMenu
@@ -2320,7 +2409,24 @@ function ChatScreen() {
     </motion.div>
   );
   const empty = session.messages.length === 0;
-  const showHistory = hasConversations(sessions);
+  // The agent's sessions this browser does not hold yet join the list.
+  const listed = useMemo(() => {
+    if (!agent || agentSessions.length === 0) return sessions;
+    const key = chatAgentKey(agent);
+    const held = new Set(sessions.flatMap((entry) => (entry.agent ? [entry.agent.sessionId] : [])));
+    const extra: ChatSession[] = agentSessions
+      .filter((info) => !held.has(info.sessionId))
+      .map((info) => ({
+        id: `agent:${info.sessionId}`,
+        title: info.title || agent.name,
+        model: null,
+        agent: { key, sessionId: info.sessionId },
+        messages: [],
+        updatedAt: info.updatedAt ?? new Date(0).toISOString(),
+      }));
+    return [...sessions, ...extra].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  }, [sessions, agentSessions, agent]);
+  const showHistory = listed.length > sessions.length || hasConversations(sessions);
   // The composer remounts in its new place; the focus follows it there.
   const wasEmpty = useRef(empty);
   useEffect(() => {
@@ -2340,19 +2446,15 @@ function ChatScreen() {
       )}
       {!historyLivesInMainMenu && showHistory && (
         <ChatSessionList
-          sessions={sessions}
+          sessions={listed}
           activeId={session.id}
-          onPick={selectSession}
+          onPick={pickSession}
+          agentName={agent?.name}
           onNew={startNewChat}
           onDelete={deleteChatSession}
         />
       )}
 
-      {agentKey !== null ? (
-        <div className="flex min-w-0 flex-1 flex-col">
-          <AgentChat agent={chosenAgent} onLeave={() => setAgentKey(null)} />
-        </div>
-      ) : (
       <div className="flex min-w-0 flex-1 flex-col">
         {/* An empty conversation has no title to show: the opening screen is the page. */}
         {!empty && (
@@ -2495,7 +2597,6 @@ function ChatScreen() {
           </>
         )}
       </div>
-      )}
     </div>
   );
 }

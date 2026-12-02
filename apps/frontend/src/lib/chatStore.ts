@@ -166,6 +166,11 @@ export interface ChatSession {
   imageSize?: string;
   /** Plugins whose MCP tools this conversation offers the model (picked with `@`). */
   openPlugins?: string[];
+  /**
+   * The ACP agent session this conversation lives in, when an agent of this
+   * machine (Goose) answered it: `<plugin>/<agent>` and the agent's session id.
+   */
+  agent?: { key: string; sessionId: string };
   messages: ChatMessage[];
   updatedAt: string;
 }
@@ -195,6 +200,18 @@ export interface StartChatStreamOptions {
   interruptedMessage: string;
   cluster: ClusterView | null;
   onUnauthorized?: () => void;
+  /**
+   * An ACP agent answers this turn instead of `/v1/chat/completions`: it
+   * writes the reply through `patch` and edits the session (its agent
+   * session id) through `update`, under the same stream ownership.
+   */
+  agentTurn?: (turn: AgentTurnContext) => Promise<void>;
+}
+
+export interface AgentTurnContext {
+  signal: AbortSignal;
+  patch: (change: Partial<ChatMessage>, immediate?: boolean) => void;
+  update: (change: (session: ChatSession) => ChatSession) => void;
 }
 
 export interface ChatStreamResult {
@@ -467,6 +484,19 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
       const ownOps = { sessionId: options.session.id, apply: applyOps };
       streamOps.current = ownOps;
       try {
+        if (options.agentTurn) {
+          await options.agentTurn({
+            signal: controller.signal,
+            patch: patchReply,
+            update: (change) => {
+              live = change(live);
+              if (streamAbort.current !== controller) return;
+              scheduler.schedule();
+              scheduler.flush();
+            },
+          });
+          return;
+        }
         // Plugin tools answer and the model writes again on the same reply:
         // each round sends the turns plus the calls and results so far.
         let extraMessages: unknown[] = [];

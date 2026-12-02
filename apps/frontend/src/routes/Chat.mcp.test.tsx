@@ -228,6 +228,32 @@ describe("Chat with plugin tools", () => {
     expect(screen.getByText("Coding agents")).toBeTruthy();
   });
 
+  it("the arrow keys move through the @ list and Enter picks the highlighted plugin", async () => {
+    mountChat();
+    const box = await screen.findByRole("textbox");
+    fireEvent.change(box, { target: { value: "olá @" } });
+    await screen.findByRole("option", { name: /@notes/ });
+    expect(screen.getByRole("option", { name: /@harness/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: /@notes/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: /@harness/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(box, { key: "ArrowUp" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText("@notes")).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /@/ })).toBeNull();
+  });
+
+  it("Escape closes the @ list without picking", async () => {
+    mountChat();
+    const box = await screen.findByRole("textbox");
+    fireEvent.change(box, { target: { value: "olá @ha" } });
+    await screen.findByRole("option", { name: /@harness/ });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByRole("option", { name: /@/ })).toBeNull();
+    expect(box).toHaveProperty("value", "olá @ha");
+  });
+
   it("picking harness saves it in the session and sends its tools", async () => {
     mountChat();
     await screen.findByRole("textbox");

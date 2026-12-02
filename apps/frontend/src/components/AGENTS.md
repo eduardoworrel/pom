@@ -180,12 +180,12 @@ Per-file list:
   default) so a broken plugin never breaks the host screen.
 ## Chat, history and shared tables
 
-- `chat/AgentPicker.tsx` / `chat/AgentChat.tsx` - the Chat's ACP agent mode
-  (`docs/subsystems/web-ui.md`, "Talking to an ACP agent"): the picker beside
-  the model, hidden without agents; the agent column that opens a stopped
-  plugin, connects through `lib/acp/connection.ts`, draws tool and permission
-  cards and the agent's sessions and model option. Tests in
-  `chat/AgentChat.test.tsx`.
+- The Chat has no agent picker: when a plugin of this machine serves an ACP
+  agent, `routes/Chat.tsx` sends every turn to it (`lib/acp/agentChat.ts`,
+  `docs/subsystems/web-ui.md`, "Talking to an ACP agent").
+- `PluginMention.tsx` - the `@` list: the arrow keys move the highlight
+  (`active`), Enter or Tab picks it, Esc closes it; `mentionMatches` is the
+  order shown.
 
 - `ChatNoticeQuestion.tsx` - a plugin's question in the Chat (`noticeOf` reads `payload.notice`): the question and one button per action, answering the bell's notice from the conversation.
 - `Markdown.tsx` - a memoized assistant-answer renderer: `ReactMarkdown` with

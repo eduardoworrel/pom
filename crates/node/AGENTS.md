@@ -630,7 +630,7 @@ the gateway is assembled) assembles that JSON with
 `http://127.0.0.1:<gateway_port>/v1` and the node's chat key
 (`admin::node_chat_key`, the same one the interface's Chat uses, because it is the
 only key class a node without authority registers on the principal). For the
-first-party `harness` and `openmausbot` agent integrations it also provisions a
+first-party `goose`, `harness` and `openmausbot` agent integrations it also provisions a
 dedicated `plugin_tools` key and a loopback `/mcp` URL; `plugin_host_context`
 selects only the key for the matching plugin, leaving the shared model key
 inference-only. It stores the secrets in `local_secrets`, never returns them by

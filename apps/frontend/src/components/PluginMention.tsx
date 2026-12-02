@@ -16,33 +16,42 @@ export function withoutMention(draft: string): string {
   return draft.replace(/(^|\s)@[\w-]*$/, "$1");
 }
 
+/** The plugins the `@word` matches, in the order the list shows them. */
+export function mentionMatches(plugins: McpPluginInfo[], query: string): McpPluginInfo[] {
+  return plugins.filter((plugin) => plugin.code.toLowerCase().startsWith(query.toLowerCase()));
+}
+
 export function PluginMentionList({
   plugins,
   query,
+  active = 0,
   onPick,
 }: {
   plugins: McpPluginInfo[];
   query: string;
+  /** The highlighted option (moved with the arrow keys; Enter or Tab picks it). */
+  active?: number;
   onPick: (code: string) => void;
 }) {
   const { t } = useI18n();
-  const shown = plugins.filter((plugin) => plugin.code.toLowerCase().startsWith(query.toLowerCase()));
+  const shown = mentionMatches(plugins, query);
   return (
-    <div role="listbox" aria-label={t("chatPlugins.mentionLabel")} className="absolute bottom-full left-0 z-20 mb-2 w-72 max-w-full overflow-hidden rounded-lg border border-line bg-surface shadow-lift">
+    <div role="listbox" aria-label={t("chatPlugins.mentionLabel")} className="absolute bottom-full left-0 z-20 mb-2 max-h-72 w-72 max-w-full overflow-y-auto rounded-lg border border-line bg-surface shadow-lift">
       {shown.length === 0 ? (
         <div className="px-3 py-2 text-xs text-muted">{t("chatPlugins.none")}</div>
       ) : (
-        shown.map((plugin) => (
+        shown.map((plugin, index) => (
           <button
             key={plugin.code}
             type="button"
             role="option"
-            aria-selected={false}
+            aria-selected={index === active}
+            ref={index === active ? (node) => node?.scrollIntoView?.({ block: "nearest" }) : undefined}
             onMouseDown={(event) => {
               event.preventDefault();
               onPick(plugin.code);
             }}
-            className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-raised"
+            className={`flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-raised${index === active ? " bg-raised" : ""}`}
           >
             <span className="font-mono text-xs text-fg">@{plugin.code}</span>
             <span className="text-[0.7rem] text-muted">{plugin.summary}</span>

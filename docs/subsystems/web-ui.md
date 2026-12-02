@@ -1331,24 +1331,42 @@ attempts, the whole message, the engine's last log lines and a copy button
 ### Talking to an ACP agent
 
 When a plugin of this machine serves an ACP agent (`GET /api/ui/chat/agents`,
-polled every 15 s, every 2 s while a chosen agent wakes up), the Chat shows an
-agent picker (`components/chat/AgentPicker.tsx`) beside the model picker:
-"Model" keeps today's conversation, an agent swaps the column for
-`components/chat/AgentChat.tsx`. That one opens a stopped on-demand plugin
-(`POST /api/ui/plugins/<code>/open`) and shows "Starting <name>" until the
-agent reports `ready`, then speaks ACP with the generic SDK
-(`@agentclientprotocol/sdk` 1.5.0, `lib/acp/connection.ts`) over a WebSocket on
-the node's own origin through the plugin proxy (the session cookie
-authenticates it; no token in the URL). Sessions start in the machine's
-workspace (`cwd` of the agent entry). It draws streamed text (Markdown),
-thoughts, plans, each tool call as a card (title, status, input and output on
-demand) and each permission request as a card with the agent's options; the
-earlier sessions come from `session/list` and reopen with `session/load`, and
-the agent's own model option (`configOptions`, category `model`) shows as a
-picker only when offered. A lost connection shows "Try again"; an agent that
-disappears says so and offers going back to the model. The conversation state
-is a pure reducer (`lib/acp/session.ts`). User sessions and the `visitor`
-profile get no picker. POM stores no agent transcript.
+polled every 15 s), the Chat answers through that agent - the first one listed -
+with no picker and no screen of its own: the same composer, attachments, `@`
+plugins, dictation, Think toggle and conversation list. The `visitor` profile
+and user sessions get no agent (the list is empty for them), so they keep the
+model.
+
+`lib/acp/agentChat.ts` keeps one ACP connection per agent, shared by every
+conversation: it opens a stopped on-demand plugin
+(`POST /api/ui/plugins/<code>/open`) and waits for `ready`, then speaks ACP with
+the generic SDK (`@agentclientprotocol/sdk`, `lib/acp/connection.ts`) over a
+WebSocket on the node's own origin through the plugin proxy (the session cookie
+authenticates it; no token in the URL). A turn runs under the Chat's stream
+controller (`StartChatStreamOptions.agentTurn` in `lib/chatStore.ts`), so Stop
+sends `session/cancel` and the reply is persisted like a model's. The
+conversation keeps the agent's session id (`ChatSession.agent`); a turn on a
+connection that has not seen it loads it first (`session/load`, the replay
+ignored) or starts a new one in the machine's workspace (`cwd` of the agent
+entry).
+
+What the turn sends (`agentPrompt`): the text, images as image blocks, files
+already inlined as text, and - when the conversation opened plugins with `@` - a
+first text block naming them. The agent reaches those plugins' tools through
+its own MCP connection to the node's `/mcp` (the Goose plugin registers it as the
+`pom` extension with the node's per-plugin MCP key), opening each with
+`pom.open_plugin`. The Chat's model is set as the agent's model when the agent
+offers it (`configOptions`, category `model`), and Think maps to a
+`thought_level` option when the agent offers one.
+
+What comes back is folded by the pure reducer (`lib/acp/session.ts`) and
+written into the reply (`replyOf`): the agent's text as the answer, thoughts
+and plans as reasoning, tool calls as tool runs. A permission request uses the
+Chat's tool confirmation dialog (allow picks the first `allow*` option, refuse
+the first `reject*`). The agent's earlier sessions (`session/list`) that this
+browser does not hold appear in the conversation list as "<agent> session";
+opening one loads its replayed history into a local conversation
+(`messagesOf`).
 
 
 `src/routes/Chat.tsx` talks to the cluster through `POST /v1/chat/completions`
