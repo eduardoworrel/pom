@@ -241,7 +241,8 @@ dedicated or member, with iroh's hole punching), are in
   runs a probe on `/handshake` before registering the peer. Every announce is
   signed by the node key (`sign_announce`, key from `set_announce_key`), and the
   UDP receive loop drops one that is unsigned, signed by another key or stale
-  (`verify_udp_announce`); a `PeerList` never moves the addresses of a peer whose
+  (`verify_udp_announce`); a `PeerList` never moves the addresses nor the assignment (model, layers,
+  capabilities) of a peer whose
   own announce arrived in the last 30 s (`firsthand`, `insert_announced_peer`).
   `is_member_key` answers whether a node key is an admin of the chain, a peer the
   roster vouches, or this node's own key (the peers table never

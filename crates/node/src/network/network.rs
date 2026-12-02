@@ -4378,7 +4378,29 @@ impl Network {
                     // peer whose own announce reaches this node stay the ones
                     // it announced, or anyone could point it elsewhere with
                     // a forged list.
+                    // Nor what it serves: a peer heard first hand is described
+                    // by its own announce, which arrives every few seconds. A
+                    // snapshot's copy can be stale and still look newer, because
+                    // `Heartbeat` refreshes `last_seen` without touching the
+                    // layers - a machine in two networks announces `0-0` in
+                    // the one it serves nothing for, and a node that kept that
+                    // copy rolled the serving peer back to empty here every
+                    // PeerList, taking it out of the plan.
                     if self.heard_firsthand(&peer.node_id) {
+                        peer.model = previous.model.clone();
+                        peer.deploy_id = previous.deploy_id.clone();
+                        peer.deployment_name = previous.deployment_name.clone();
+                        peer.start_layer = previous.start_layer;
+                        peer.end_layer = previous.end_layer;
+                        peer.total_layers = previous.total_layers;
+                        peer.memory_mb = previous.memory_mb;
+                        peer.capabilities = previous.capabilities.clone();
+                        peer.inference_frame_capabilities =
+                            previous.inference_frame_capabilities.clone();
+                        peer.idle = previous.idle;
+                        peer.runtime_capacity = previous.runtime_capacity.clone();
+                        peer.tp = previous.tp.clone();
+                        peer.cluster_id = previous.cluster_id.clone();
                         peer.addr = previous.addr.clone();
                         peer.addr_candidates = previous.addr_candidates.clone();
                         peer.pubkey = previous.pubkey.clone();
@@ -6183,6 +6205,44 @@ mod tests {
         let peer = peers.get("peer").expect("the old peer stays known");
         assert_eq!(peer.end_layer, 28);
         assert_eq!(peer.total_layers, 44);
+    }
+
+    /// A peer heard first hand keeps what its own announce says it serves: a
+    /// third node's snapshot, made newer by a `Heartbeat`, carried the empty
+    /// `0-0` a machine in two networks announces in the other one, and took
+    /// the serving peer out of the plan every PeerList.
+    #[tokio::test]
+    async fn a_peer_list_does_not_empty_a_peer_heard_first_hand() {
+        let net = Network::new("local".into(), "pubkey".into(), 0, vec![], None, None)
+            .await
+            .unwrap();
+        let assignment = Arc::new(RwLock::new(None));
+
+        let mut serving = peer_with_candidates(vec![]);
+        serving.node_id = "peer".into();
+        serving.model = "m.gguf".into();
+        serving.end_layer = 47;
+        serving.total_layers = 48;
+        serving.inference_frame_capabilities = vec!["transport/iroh-tunnel-v1".into()];
+        let seen = serving.last_seen;
+        net.insert_announced_peer(serving).await;
+
+        let mut stale = peer_with_candidates(vec![]);
+        stale.node_id = "peer".into();
+        stale.last_seen = seen + chrono::Duration::seconds(30);
+        net.handle_message(
+            P2PMessage::PeerList { peers: vec![stale] },
+            "127.0.0.1:42777".parse().unwrap(),
+            &assignment,
+        )
+        .await;
+
+        let peers = net.peers.read().await;
+        let peer = peers.get("peer").expect("the peer stays known");
+        assert_eq!(peer.model, "m.gguf");
+        assert_eq!((peer.start_layer, peer.end_layer, peer.total_layers), (0, 47, 48));
+        assert_eq!(peer.inference_frame_capabilities, vec!["transport/iroh-tunnel-v1".to_string()]);
+        assert!(peer.last_seen > seen, "the snapshot still counts as a sign of life");
     }
 
     fn peer_with_candidates(candidates: Vec<&str>) -> PeerInfo {
@@ -8496,8 +8556,8 @@ mod tests {
         assert_eq!(stored.addr, real);
         assert_eq!(stored.addr_candidates, vec![real.to_string()]);
         assert_eq!(
-            stored.end_layer, 9,
-            "the rest of the snapshot still applies"
+            stored.end_layer, 19,
+            "nor what it serves: its own announce describes it"
         );
     }
 

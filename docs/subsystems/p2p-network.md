@@ -363,8 +363,13 @@ check: its announce comes sealed by the sender's endpoint key
 
 A `PeerList` is another node's snapshot and carries no signature. It never
 moves the addresses, ports, `pubkey` or endpoint fields of a peer whose own
-announce arrived in the last `FIRSTHAND_WINDOW` (30 s, `Network::firsthand`);
-the rest of the snapshot still applies. A peer known only through `PeerList`s
+announce arrived in the last `FIRSTHAND_WINDOW` (30 s, `Network::firsthand`),
+nor what that peer serves (model, deploy, layer range, capabilities, `idle`,
+runtime capacity, TP and `cluster_id`); only its liveness still applies. A
+snapshot can be stale and still look newer, because `Heartbeat` refreshes
+`last_seen` without touching the layers: a machine in two networks announces
+`0-0` in the one it serves nothing for, and a node that kept that copy used to
+roll the serving peer back to empty every `PeerList`, taking it out of the plan. A peer known only through `PeerList`s
 still takes them whole, which keeps transitive discovery behind NAT working;
 a forged address there reaches only a node the TLS pinning then refuses.
 
@@ -420,8 +425,8 @@ handshake sessions and the sensitive material.
   ~530 B per peer).
 - A `PeerList` is also a state update: if the snapshot's `last_seen` is newer,
   the existing record is replaced to propagate model and range changes between
-  transitive peers, keeping the addresses of a peer heard first hand (see
-  "Signed announces"). Older snapshots do not revert a recent announcement; local
+  transitive peers, keeping the addresses and the assignment of a peer heard
+  first hand (see "Signed announces"). Older snapshots do not revert a recent announcement; local
   verification is kept on refresh, and the local address candidates are
   inherited **minus the ones this node already proved dead**
   (`RouteTable::endpoint_is_discredited`). Inheriting the whole list made a dead
