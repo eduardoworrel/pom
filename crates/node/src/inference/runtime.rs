@@ -1011,7 +1011,9 @@ impl NodeRuntime {
                         Ok(attempt) if crate::lastslice::should_resume(attempt) => {
                             match self.apply_after_restart(cfg).await {
                                 Ok(()) => {
-                                    info!("↩️  resuming the pending deployment on attempt {attempt}")
+                                    info!(
+                                        "↩️  resuming the pending deployment on attempt {attempt}"
+                                    )
                                 }
                                 Err(e) => warn!("could not resume the pending deployment: {e}"),
                             }
@@ -2655,22 +2657,26 @@ mod tests {
         );
         let mut config: crate::config::Config =
             serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
-        config.memberships.remote.push(crate::memberships::RemoteMembership {
-            network_id: crate::memberships::NetworkId::new("c"),
-            display_name: "Cnet".into(),
-            role: crate::memberships::RemoteRole::Worker,
-            connection_key: "c-key".into(),
-            network: Default::default(),
-            bootstrap_nodes: vec![],
-            relay_peers: vec![],
-            delegated: false,
-            quotas: Default::default(),
-            joined_at: 0,
-            inference_port: Some(8182),
-            validator: false,
-        });
+        config
+            .memberships
+            .remote
+            .push(crate::memberships::RemoteMembership {
+                network_id: crate::memberships::NetworkId::new("c"),
+                display_name: "Cnet".into(),
+                role: crate::memberships::RemoteRole::Worker,
+                connection_key: "c-key".into(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: Some(8182),
+                validator: false,
+            });
         let auth = Arc::new(RwLock::new(config));
-        let rt = NodeRuntime::new_with_tls_and_auth(net, Arc::new(RwLock::new(None)), None, Some(auth));
+        let rt =
+            NodeRuntime::new_with_tls_and_auth(net, Arc::new(RwLock::new(None)), None, Some(auth));
         let error = rt.apply(cfg()).await.unwrap_err().to_string();
         assert!(error.starts_with("serving_elsewhere"), "{error}");
         assert!(rt.config().await.is_none());
@@ -3063,7 +3069,11 @@ mod tests {
         assert_eq!(status.state, ServerState::Failed);
         let failure = status.failure.expect("the failure is recorded");
         assert_eq!(failure.engine, "llama.cpp");
-        assert!(failure.message.contains("CUDA error: out of memory"), "{}", failure.message);
+        assert!(
+            failure.message.contains("CUDA error: out of memory"),
+            "{}",
+            failure.message
+        );
         assert_eq!(failure.log_tail.len(), 2);
     }
 

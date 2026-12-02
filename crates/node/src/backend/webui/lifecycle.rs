@@ -313,46 +313,44 @@ pub(super) async fn leave_network_and_reset(
     State(state): State<GatewayState>,
     body: Option<Json<LeaveMembershipRequest>>,
 ) -> Response {
-    let named = body.and_then(|Json(b)| b.network_id).filter(|id| !id.trim().is_empty());
-    let named = match named {
-        Some(id) => id,
-        None => {
-            let config = state.auth.read().await;
-            match config.memberships.remote.as_slice() {
-                [only] => only.network_id.as_str().to_string(),
-                [] => {
-                    return (
-                        StatusCode::CONFLICT,
-                        Json(json!({
-                            "reason": "own_network",
-                            "error": "this is this machine's own network; it cannot be left",
-                        })),
-                    )
-                        .into_response()
-                }
-                _ => {
-                    return (
+    let named = body
+        .and_then(|Json(b)| b.network_id)
+        .filter(|id| !id.trim().is_empty());
+    let named =
+        match named {
+            Some(id) => id,
+            None => {
+                let config = state.auth.read().await;
+                match config.memberships.remote.as_slice() {
+                    [only] => only.network_id.as_str().to_string(),
+                    [] => {
+                        return (
+                            StatusCode::CONFLICT,
+                            Json(json!({
+                                "reason": "own_network",
+                                "error": "this is this machine's own network; it cannot be left",
+                            })),
+                        )
+                            .into_response()
+                    }
+                    _ => return (
                         StatusCode::BAD_REQUEST,
                         Json(json!({
                             "reason": "network_id_required",
                             "error": "this machine is in several networks; name the one to leave",
                         })),
                     )
-                        .into_response()
+                        .into_response(),
                 }
             }
-        }
-    };
+        };
     leave_membership(&state, &named).await
 }
 
 /// `POST /api/ui/memberships/{id}/unload` - the local operator unloads a
 /// remote membership's slice (plan task 5.2, decision 8: nothing unloads by
 /// itself). The membership stays; that network sees the machine idle.
-pub(super) async fn unload_membership(
-    _auth: ConnectionAuth,
-    Path(id): Path<String>,
-) -> Response {
+pub(super) async fn unload_membership(_auth: ConnectionAuth, Path(id): Path<String>) -> Response {
     let id = crate::memberships::NetworkId::new(id.trim());
     let Some(runtime) = crate::registry::get().and_then(|registry| registry.runtime(&id)) else {
         return (
@@ -775,7 +773,10 @@ pub(super) async fn rejoin_network(
     State(state): State<GatewayState>,
     body: Option<Json<LeaveMembershipRequest>>,
 ) -> Response {
-    if let Some(id) = body.and_then(|Json(b)| b.network_id).filter(|id| !id.trim().is_empty()) {
+    if let Some(id) = body
+        .and_then(|Json(b)| b.network_id)
+        .filter(|id| !id.trim().is_empty())
+    {
         let id = crate::memberships::NetworkId::new(id.trim());
         let Some(context) = crate::registry::get().and_then(|registry| registry.get(&id)) else {
             return (

@@ -769,8 +769,7 @@ impl RemoteManagement {
 
     /// A worker whose operator delegated its management to the admins.
     fn delegated(self) -> bool {
-        self.profile == crate::profile::NodeProfile::Worker
-            && self.admin_delegated
+        self.profile == crate::profile::NodeProfile::Worker && self.admin_delegated
     }
 }
 

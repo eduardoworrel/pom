@@ -43,21 +43,37 @@ impl NetworkRegistry {
 
     /// Adds (or replaces) a remote membership's context.
     pub(crate) fn insert(&self, id: NetworkId, network: Arc<Network>) {
-        self.remote.write().expect("registry lock").insert(id, network);
+        self.remote
+            .write()
+            .expect("registry lock")
+            .insert(id, network);
     }
 
     /// Removes a remote membership's context; returns it so the caller can
     /// stop it.
     pub(crate) fn insert_runtime(&self, id: NetworkId, runtime: Arc<crate::runtime::NodeRuntime>) {
-        self.runtimes.write().unwrap_or_else(|e| e.into_inner()).insert(id, runtime);
+        self.runtimes
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, runtime);
     }
 
     pub(crate) fn runtime(&self, id: &NetworkId) -> Option<Arc<crate::runtime::NodeRuntime>> {
-        self.runtimes.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+        self.runtimes
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .cloned()
     }
 
-    pub(crate) fn remove_runtime(&self, id: &NetworkId) -> Option<Arc<crate::runtime::NodeRuntime>> {
-        self.runtimes.write().unwrap_or_else(|e| e.into_inner()).remove(id)
+    pub(crate) fn remove_runtime(
+        &self,
+        id: &NetworkId,
+    ) -> Option<Arc<crate::runtime::NodeRuntime>> {
+        self.runtimes
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id)
     }
 
     pub(crate) fn remove(&self, id: &NetworkId) -> Option<Arc<Network>> {
@@ -69,7 +85,13 @@ impl NetworkRegistry {
     }
 
     pub(crate) fn remote_ids(&self) -> Vec<NetworkId> {
-        let mut ids: Vec<NetworkId> = self.remote.read().expect("registry lock").keys().cloned().collect();
+        let mut ids: Vec<NetworkId> = self
+            .remote
+            .read()
+            .expect("registry lock")
+            .keys()
+            .cloned()
+            .collect();
         ids.sort();
         ids
     }
@@ -110,13 +132,21 @@ impl NetworkRegistry {
         src: std::net::SocketAddr,
     ) -> Arc<Network> {
         use crate::network::P2PMessage;
-        let remote: Vec<Arc<Network>> =
-            self.remote.read().expect("registry lock").values().cloned().collect();
+        let remote: Vec<Arc<Network>> = self
+            .remote
+            .read()
+            .expect("registry lock")
+            .values()
+            .cloned()
+            .collect();
         if remote.is_empty() {
             return self.own.clone();
         }
         match message {
-            P2PMessage::Announce { cluster_id: Some(cluster), .. } => {
+            P2PMessage::Announce {
+                cluster_id: Some(cluster),
+                ..
+            } => {
                 if self.own.cluster_id().as_deref() == Some(cluster.as_str()) {
                     return self.own.clone();
                 }
@@ -126,7 +156,8 @@ impl NetworkRegistry {
                     }
                 }
             }
-            P2PMessage::PeerRequest { from: node } | P2PMessage::Heartbeat { node_id: node, .. } => {
+            P2PMessage::PeerRequest { from: node }
+            | P2PMessage::Heartbeat { node_id: node, .. } => {
                 if self.own.peers.read().await.contains_key(node) {
                     return self.own.clone();
                 }
@@ -139,7 +170,13 @@ impl NetworkRegistry {
             P2PMessage::PeerList { .. } => {
                 let from = src.to_string();
                 for network in remote {
-                    if network.peers.read().await.values().any(|peer| peer.addr == from) {
+                    if network
+                        .peers
+                        .read()
+                        .await
+                        .values()
+                        .any(|peer| peer.addr == from)
+                    {
                         return network;
                     }
                 }
@@ -181,7 +218,9 @@ impl NetworkRegistry {
         // its announce is accepted, so the caller is found by the trust chain
         // that names it as that network's principal or secondary admin.
         for (id, network) in &remote {
-            let Some((_, trust)) = network.admission_parts() else { continue };
+            let Some((_, trust)) = network.admission_parts() else {
+                continue;
+            };
             if names_admin(&trust, node_id) {
                 if found.is_some() {
                     return None;
@@ -193,7 +232,10 @@ impl NetworkRegistry {
     }
 
     /// The same, read from a request's extensions.
-    pub(crate) fn for_extensions(&self, extensions: &axum::http::Extensions) -> Option<Arc<Network>> {
+    pub(crate) fn for_extensions(
+        &self,
+        extensions: &axum::http::Extensions,
+    ) -> Option<Arc<Network>> {
         self.for_call(extensions.get::<CallNetwork>())
     }
 }
@@ -218,8 +260,14 @@ pub(crate) fn take_call_network(headers: &mut axum::http::HeaderMap) -> Option<C
     let text = value.to_str().unwrap_or_default().trim();
     let valid = !text.is_empty()
         && text.len() <= MAX_NETWORK_ID_LEN
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':');
-    Some(CallNetwork(NetworkId::new(if valid { text } else { "\u{0}invalid" })))
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':');
+    Some(CallNetwork(NetworkId::new(if valid {
+        text
+    } else {
+        "\u{0}invalid"
+    })))
 }
 
 /// The headers a peer call for `network` adds: none for the own network.
@@ -265,7 +313,9 @@ pub(crate) async fn restore_membership_slices() {
 /// Whether a trust chain names `node_id` as its principal or secondary admin.
 fn names_admin(trust: &crate::admin_trust::AdminTrust, node_id: &str) -> bool {
     trust.current_primary().node_id == node_id
-        || trust.latest_secondary().is_some_and(|admin| admin.node_id == node_id)
+        || trust
+            .latest_secondary()
+            .is_some_and(|admin| admin.node_id == node_id)
 }
 
 /// The endpoint's cold-dial channel and pkarr client, so each membership
@@ -344,7 +394,9 @@ fn attach_with_trust(
     let config = membership_config(own_config, membership);
     let auth: crate::auth::AuthState = Arc::new(tokio::sync::RwLock::new(config));
     let port = membership.inference_port.or(own.inference_port);
-    let attached = own.attach_with_inference_port(port).with_admission(auth, trust.clone());
+    let attached = own
+        .attach_with_inference_port(port)
+        .with_admission(auth, trust.clone());
     attached.set_profile(membership.role.profile());
     attached.set_validator(membership.validator);
     attached.set_policy_principal_pubkey(trust.current_primary().pubkey);
@@ -387,10 +439,17 @@ pub(crate) async fn start_membership(
     // Without this the context knows no address of its network: the
     // membership's own `bootstrap_nodes` is empty, the grant carries none.
     if let (Some((node, dial)), Some((_, trust))) = (DIALER.get(), context.admission_parts()) {
-        crate::spawn_pkarr_bootstrap(node.clone(), dial.clone(), context.clone(), trust, Vec::new());
+        crate::spawn_pkarr_bootstrap(
+            node.clone(),
+            dial.clone(),
+            context.clone(),
+            trust,
+            Vec::new(),
+        );
     }
     if let Some((auth, _)) = context.admission_parts() {
-        if let Err(error) = crate::network_chat::start_membership_chat(&membership.network_id, auth) {
+        if let Err(error) = crate::network_chat::start_membership_chat(&membership.network_id, auth)
+        {
             tracing::warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "membership Chat not opened: {error:#}");
         }
     }
@@ -416,7 +475,10 @@ mod tests {
         for (name, value) in headers_for(Some(&NetworkId::new("ab12"))).iter() {
             headers.insert(name.clone(), value.clone());
         }
-        assert_eq!(take_call_network(&mut headers), Some(CallNetwork(NetworkId::new("ab12"))));
+        assert_eq!(
+            take_call_network(&mut headers),
+            Some(CallNetwork(NetworkId::new("ab12")))
+        );
         assert!(headers.get(network_header()).is_none());
         assert!(headers_for(None).is_empty());
     }
@@ -447,7 +509,9 @@ mod tests {
         let named = CallNetwork(b_id.clone());
         assert!(Arc::ptr_eq(&registry.for_call(Some(&named)).unwrap(), &b));
         // A network this node is not a member of names no context.
-        assert!(registry.for_call(Some(&CallNetwork(NetworkId::new("c")))).is_none());
+        assert!(registry
+            .for_call(Some(&CallNetwork(NetworkId::new("c"))))
+            .is_none());
         // After leaving, the network names nothing any more.
         assert!(registry.remove(&b_id).is_some());
         assert!(registry.for_call(Some(&named)).is_none());
@@ -456,9 +520,15 @@ mod tests {
 
     fn trust(cluster: &str, seed: u8) -> Arc<crate::admin_trust::AdminTrust> {
         let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
-        let principal =
-            crate::admin_trust::AuthorityPrincipal::from_signing_key(format!("p{seed}"), format!("e{seed}"), &key);
-        Arc::new(crate::admin_trust::AdminTrust::bootstrap_primary_in_memory(cluster, principal, &key).unwrap())
+        let principal = crate::admin_trust::AuthorityPrincipal::from_signing_key(
+            format!("p{seed}"),
+            format!("e{seed}"),
+            &key,
+        );
+        Arc::new(
+            crate::admin_trust::AdminTrust::bootstrap_primary_in_memory(cluster, principal, &key)
+                .unwrap(),
+        )
     }
 
     fn auth() -> crate::auth::AuthState {
@@ -468,7 +538,9 @@ mod tests {
     }
 
     async fn announce(cluster: Option<&str>) -> crate::network::P2PMessage {
-        let sender = Network::testkit("n".into(), "n-pk".into(), vec![], None, None).await.unwrap();
+        let sender = Network::testkit("n".into(), "n-pk".into(), vec![], None, None)
+            .await
+            .unwrap();
         let mut message = sender.self_announce(None);
         if let crate::network::P2PMessage::Announce { cluster_id, .. } = &mut message {
             *cluster_id = cluster.map(str::to_string);
@@ -488,17 +560,47 @@ mod tests {
         let registry = NetworkRegistry::new(own.clone());
         let src: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
         // With no remote membership everything is the own network's.
-        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("b-net")).await, src).await, &own));
+        assert!(Arc::ptr_eq(
+            &registry
+                .context_for_message(&announce(Some("b-net")).await, src)
+                .await,
+            &own
+        ));
         registry.insert(NetworkId::new("b"), b.clone());
 
-        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("b-net")).await, src).await, &b));
-        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("own-net")).await, src).await, &own));
-        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(Some("other")).await, src).await, &own));
-        assert!(Arc::ptr_eq(&registry.context_for_message(&announce(None).await, src).await, &own));
+        assert!(Arc::ptr_eq(
+            &registry
+                .context_for_message(&announce(Some("b-net")).await, src)
+                .await,
+            &b
+        ));
+        assert!(Arc::ptr_eq(
+            &registry
+                .context_for_message(&announce(Some("own-net")).await, src)
+                .await,
+            &own
+        ));
+        assert!(Arc::ptr_eq(
+            &registry
+                .context_for_message(&announce(Some("other")).await, src)
+                .await,
+            &own
+        ));
+        assert!(Arc::ptr_eq(
+            &registry
+                .context_for_message(&announce(None).await, src)
+                .await,
+            &own
+        ));
 
         // A stranger's peer request is the own network's to answer (or not).
-        let request = crate::network::P2PMessage::PeerRequest { from: "stranger".into() };
-        assert!(Arc::ptr_eq(&registry.context_for_message(&request, src).await, &own));
+        let request = crate::network::P2PMessage::PeerRequest {
+            from: "stranger".into(),
+        };
+        assert!(Arc::ptr_eq(
+            &registry.context_for_message(&request, src).await,
+            &own
+        ));
     }
 
     #[tokio::test]
@@ -511,20 +613,31 @@ mod tests {
         );
         let b_trust = trust("b-net", 2);
         let b = own.attach().with_admission(auth(), b_trust.clone());
-        let principal = crate::pkarr_node::PkarrNode::public_key_uri_from_hex(&b_trust.current_primary().pubkey)
-            .and_then(|uri| crate::pkarr_node::endpoint_id_from_uri(&uri))
-            .unwrap();
+        let principal = crate::pkarr_node::PkarrNode::public_key_uri_from_hex(
+            &b_trust.current_primary().pubkey,
+        )
+        .and_then(|uri| crate::pkarr_node::endpoint_id_from_uri(&uri))
+        .unwrap();
         let me = crate::p2p::SecretKey::from_bytes(&[9; 32]).public();
-        let targets = crate::discovery::membership_announce_targets(&b, me, &Default::default()).await;
-        assert_eq!(targets.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![principal]);
+        let targets =
+            crate::discovery::membership_announce_targets(&b, me, &Default::default()).await;
+        assert_eq!(
+            targets.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            vec![principal]
+        );
         // Never this node itself, even when it is that network's principal.
-        let targets = crate::discovery::membership_announce_targets(&b, principal, &Default::default()).await;
+        let targets =
+            crate::discovery::membership_announce_targets(&b, principal, &Default::default()).await;
         assert!(targets.is_empty());
     }
 
     #[tokio::test]
     async fn an_attached_context_shares_the_machine_but_not_the_peers() {
-        let own = Arc::new(Network::testkit("me".into(), "me-pk".into(), vec![], None, None).await.unwrap());
+        let own = Arc::new(
+            Network::testkit("me".into(), "me-pk".into(), vec![], None, None)
+                .await
+                .unwrap(),
+        );
         let b = own.attach();
         assert_eq!(b.node_id, own.node_id);
         assert_eq!(b.bind_addr, own.bind_addr);
@@ -552,7 +665,9 @@ mod tests {
     async fn each_connection_is_held_to_its_own_networks_relay_policy() {
         use crate::config::RelayPolicy;
         use crate::p2p::LinkPath;
-        let own = Network::testkit("me".into(), "me-pk".into(), vec![], None, None).await.unwrap();
+        let own = Network::testkit("me".into(), "me-pk".into(), vec![], None, None)
+            .await
+            .unwrap();
         let a = own.attach();
         let relay = LinkPath::Relay("https://relay.example.org./".into());
         let direct = LinkPath::Direct("192.0.2.1:1".parse().unwrap());
@@ -567,7 +682,10 @@ mod tests {
         assert!(a.path_allowed_by_relay_policy(Some(&relay)).await);
 
         a.relay_gate().set_policy(RelayPolicy::All);
-        assert!(a.path_allowed_by_relay_policy(Some(&LinkPath::Relay("https://other./".into()))).await);
+        assert!(
+            a.path_allowed_by_relay_policy(Some(&LinkPath::Relay("https://other./".into())))
+                .await
+        );
     }
 
     #[tokio::test]
@@ -577,12 +695,20 @@ mod tests {
         let registry = NetworkRegistry::new(own.clone());
         registry.insert(NetworkId::new("b"), b.clone());
         let mut extensions = axum::http::Extensions::new();
-        assert!(Arc::ptr_eq(&registry.for_extensions(&extensions).unwrap(), &own));
+        assert!(Arc::ptr_eq(
+            &registry.for_extensions(&extensions).unwrap(),
+            &own
+        ));
         extensions.insert(CallNetwork(NetworkId::new("b")));
-        assert!(Arc::ptr_eq(&registry.for_extensions(&extensions).unwrap(), &b));
+        assert!(Arc::ptr_eq(
+            &registry.for_extensions(&extensions).unwrap(),
+            &b
+        ));
     }
 
-    fn membership_of(trust: &crate::admin_trust::AdminTrust) -> crate::memberships::RemoteMembership {
+    fn membership_of(
+        trust: &crate::admin_trust::AdminTrust,
+    ) -> crate::memberships::RemoteMembership {
         crate::memberships::RemoteMembership {
             network_id: NetworkId::of_document(&trust.document()),
             display_name: "B".into(),
@@ -601,12 +727,17 @@ mod tests {
 
     #[test]
     fn a_membership_context_admits_with_that_networks_key_and_role() {
-        let own: crate::config::Config =
-            serde_json::from_value(serde_json::json!({"profile": "admin", "connection_key": "own-key"})).unwrap();
+        let own: crate::config::Config = serde_json::from_value(
+            serde_json::json!({"profile": "admin", "connection_key": "own-key"}),
+        )
+        .unwrap();
         let config = membership_config(&own, &membership_of(&trust("b-net", 2)));
         assert_eq!(config.connection_key, "b-key");
         assert_eq!(config.profile, crate::profile::NodeProfile::Worker);
-        assert_eq!(config.relay_peers, vec!["https://relay.b.example".to_string()]);
+        assert_eq!(
+            config.relay_peers,
+            vec!["https://relay.b.example".to_string()]
+        );
         assert!(config.admin_delegated);
         assert!(config.memberships.is_empty());
         // The own config is untouched.
@@ -633,7 +764,10 @@ mod tests {
     async fn a_stopped_context_is_detached_and_its_loops_end() {
         let own = network("own").await;
         let b = Arc::new(own.attach());
-        b.clone().start_attached(Arc::new(tokio::sync::RwLock::new(None))).await.unwrap();
+        b.clone()
+            .start_attached(Arc::new(tokio::sync::RwLock::new(None)))
+            .await
+            .unwrap();
         b.stop().await;
         assert!(b.is_stopped());
         assert!(b.is_detached());
@@ -660,7 +794,10 @@ mod tests {
         seed(&b, "in-own-and-b").await;
         seed(&b, "in-b-and-c").await;
         seed(&c, "in-b-and-c").await;
-        assert_eq!(registry.network_of_caller("only-in-b").await, Some(NetworkId::new("b")));
+        assert_eq!(
+            registry.network_of_caller("only-in-b").await,
+            Some(NetworkId::new("b"))
+        );
         assert_eq!(registry.network_of_caller("in-own-and-b").await, None);
         assert_eq!(registry.network_of_caller("in-b-and-c").await, None);
         assert_eq!(registry.network_of_caller("stranger").await, None);
@@ -674,11 +811,15 @@ mod tests {
         let registry = NetworkRegistry::new(own.clone());
         let chain = trust("b-net", 3);
         let membership = membership_of(&chain);
-        let config: crate::config::Config = serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
+        let config: crate::config::Config =
+            serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
         let b = attach_with_trust(&own, &config, &membership, chain.clone()).unwrap();
         registry.insert(membership.network_id.clone(), b);
         let principal = chain.current_primary().node_id;
-        assert_eq!(registry.network_of_caller(&principal).await, Some(membership.network_id.clone()));
+        assert_eq!(
+            registry.network_of_caller(&principal).await,
+            Some(membership.network_id.clone())
+        );
         assert_eq!(registry.network_of_caller("stranger").await, None);
     }
 
@@ -687,7 +828,8 @@ mod tests {
     #[tokio::test]
     async fn a_call_naming_the_own_network_is_the_own_networks() {
         let chain = trust("own-net", 4);
-        let config: crate::config::Config = serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
+        let config: crate::config::Config =
+            serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap();
         let own = Arc::new(
             Network::testkit("own".into(), "own-pk".into(), vec![], None, None)
                 .await
@@ -696,14 +838,20 @@ mod tests {
         );
         let registry = NetworkRegistry::new(own.clone());
         let id = NetworkId::of_document(&chain.document());
-        assert!(Arc::ptr_eq(&registry.for_call(Some(&CallNetwork(id))).unwrap(), &own));
-        assert!(registry.for_call(Some(&CallNetwork(NetworkId::new("elsewhere")))).is_none());
+        assert!(Arc::ptr_eq(
+            &registry.for_call(Some(&CallNetwork(id))).unwrap(),
+            &own
+        ));
+        assert!(registry
+            .for_call(Some(&CallNetwork(NetworkId::new("elsewhere"))))
+            .is_none());
     }
 
     #[test]
     fn a_membership_runtime_serves_on_its_own_port_for_its_network() {
         let own: crate::config::Config =
-            serde_json::from_value(serde_json::json!({"profile": "admin", "inference_port": 8181})).unwrap();
+            serde_json::from_value(serde_json::json!({"profile": "admin", "inference_port": 8181}))
+                .unwrap();
         let mut membership = membership_of(&trust("b-net", 2));
         membership.inference_port = Some(8182);
         let config = membership_config(&own, &membership);

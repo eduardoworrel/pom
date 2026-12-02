@@ -389,13 +389,15 @@ pub(super) async fn cluster(headers: HeaderMap, State(state): State<GatewayState
         .partition(|peer| peer.node_id != self_id && state.network.peer_is_visitor(peer));
     let visitors_json: Vec<serde_json::Value> = visitor_peers
         .iter()
-        .map(|peer| json!({
-            "node_id": peer.node_id,
-            "short_id": crate::network::short(&peer.node_id),
-            "hostname": peer.hostname,
-            "pom_version": peer.pom_version,
-            "last_seen": peer.last_seen,
-        }))
+        .map(|peer| {
+            json!({
+                "node_id": peer.node_id,
+                "short_id": crate::network::short(&peer.node_id),
+                "hostname": peer.hostname,
+                "pom_version": peer.pom_version,
+                "last_seen": peer.last_seen,
+            })
+        })
         .collect();
     let relayed = relayed_peers(&state, &peers);
     let runtime_ready_by_node: HashMap<_, _> = peers

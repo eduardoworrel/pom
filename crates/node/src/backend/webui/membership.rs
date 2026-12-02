@@ -427,7 +427,10 @@ pub(crate) fn spawn_visitor_expiry(state: GatewayState) {
             state.network_chat.note_visitors_seen(&alive, now);
             for node_id in expired_visitors(&state.network_chat.admissions(), &alive, now) {
                 match expire_visitor(&state, &node_id).await {
-                    Ok(_) => info!("visitor {} not seen for a day: its approval expired", crate::network::short(&node_id)),
+                    Ok(_) => info!(
+                        "visitor {} not seen for a day: its approval expired",
+                        crate::network::short(&node_id)
+                    ),
                     Err(error) => warn!("could not expire visitor {node_id}: {error:#}"),
                 }
             }
@@ -597,15 +600,19 @@ pub(crate) async fn sign_vouches(state: &GatewayState) -> Vec<crate::membership:
         if newest.contains_key(&peer.node_id)
             || !cert.verifies_for(&peer.node_id)
             || state.admin_trust.revoked_node_at(&peer.node_id).is_some()
-            || state.admin_trust.revoked_node_at(&cert.host_node_id).is_some()
+            || state
+                .admin_trust
+                .revoked_node_at(&cert.host_node_id)
+                .is_some()
         {
             continue;
         }
-        let host_role = if crate::admin_trust::is_admin_key(&document, &cert.host_node_id, &cert.host_pubkey) {
-            Some(crate::config::EnrollmentRole::Worker)
-        } else {
-            newest.get(&cert.host_node_id).map(|(_, role)| *role)
-        };
+        let host_role =
+            if crate::admin_trust::is_admin_key(&document, &cert.host_node_id, &cert.host_pubkey) {
+                Some(crate::config::EnrollmentRole::Worker)
+            } else {
+                newest.get(&cert.host_node_id).map(|(_, role)| *role)
+            };
         if let Some(role) = host_role {
             newest.insert(peer.node_id.clone(), (now, role));
         }
@@ -800,7 +807,11 @@ pub(crate) fn spawn_revocation_keeper(state: GatewayState) {
 /// (`joined_at`, Unix seconds) is the ban that approval already undid: on a
 /// fresh join every revocation of that network arrives as "added", and an
 /// old ban of this machine used to end the membership seconds after it began.
-pub(crate) fn bans_node(added: &[crate::membership::Revocation], node_id: &str, joined_at: i64) -> bool {
+pub(crate) fn bans_node(
+    added: &[crate::membership::Revocation],
+    node_id: &str,
+    joined_at: i64,
+) -> bool {
     ban_of(added, node_id, joined_at).is_some()
 }
 
@@ -810,7 +821,9 @@ pub(crate) fn ban_of<'a>(
     node_id: &str,
     joined_at: i64,
 ) -> Option<&'a crate::membership::Revocation> {
-    added.iter().find(|entry| entry.sub == node_id && entry.revoked_at > joined_at)
+    added
+        .iter()
+        .find(|entry| entry.sub == node_id && entry.revoked_at > joined_at)
 }
 
 /// The revocation exchange of each remote membership (plan task 3.3): one
@@ -829,11 +842,15 @@ pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
             };
             turn = turn.wrapping_add(1);
             for id in registry.remote_ids() {
-                let Some(context) = registry.get(&id) else { continue };
+                let Some(context) = registry.get(&id) else {
+                    continue;
+                };
                 if context.is_detached() {
                     continue;
                 }
-                let Some((_, trust)) = context.admission_parts() else { continue };
+                let Some((_, trust)) = context.admission_parts() else {
+                    continue;
+                };
                 let document = trust.document();
                 let admins: Vec<_> = context
                     .alive_peers()
@@ -842,7 +859,11 @@ pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
                     .filter(|peer| {
                         peer.node_id != context.node_id
                             && peer.gateway_port.is_some()
-                            && crate::admin_trust::is_admin_key(&document, &peer.node_id, &peer.pubkey)
+                            && crate::admin_trust::is_admin_key(
+                                &document,
+                                &peer.node_id,
+                                &peer.pubkey,
+                            )
                     })
                     .collect();
                 if admins.is_empty() {
@@ -870,7 +891,11 @@ pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
                         }
                     }
                     Ok(response) => {
-                        debug!("{} answered {} to the revocation exchange", peer.node_id, response.status());
+                        debug!(
+                            "{} answered {} to the revocation exchange",
+                            peer.node_id,
+                            response.status()
+                        );
                         continue;
                     }
                     Err(error) => {
@@ -888,7 +913,9 @@ pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
                     .map(|m| m.joined_at)
                     .unwrap_or(0);
                 if let Some(revocation) = ban_of(&added, &context.node_id, joined_at) {
-                    let reason = if revocation.reason.as_deref() == Some(crate::membership::REASON_EXPIRED) {
+                    let reason = if revocation.reason.as_deref()
+                        == Some(crate::membership::REASON_EXPIRED)
+                    {
                         crate::membership::REASON_EXPIRED
                     } else {
                         "banned"
@@ -906,12 +933,14 @@ pub(crate) fn spawn_remote_revocation_keeper(state: GatewayState) {
                     // Kept for the operator's notice until dismissed.
                     let mut config = state.auth.write().await;
                     let mut updated = config.clone();
-                    updated.memberships.note_ended(crate::memberships::EndedMembership {
-                        network_id: id.clone(),
-                        name,
-                        reason: reason.to_string(),
-                        at: chrono::Utc::now().timestamp(),
-                    });
+                    updated
+                        .memberships
+                        .note_ended(crate::memberships::EndedMembership {
+                            network_id: id.clone(),
+                            name,
+                            reason: reason.to_string(),
+                            at: chrono::Utc::now().timestamp(),
+                        });
                     if updated.save().is_ok() {
                         *config = updated;
                     }
@@ -1213,7 +1242,10 @@ pub(super) async fn connection_status(State(state): State<GatewayState>) -> Json
         .into_iter()
         .filter(|peer| peer.node_id != state.network.node_id)
         .collect();
-    let visitors = others.iter().filter(|peer| state.network.peer_is_visitor(peer)).count();
+    let visitors = others
+        .iter()
+        .filter(|peer| state.network.peer_is_visitor(peer))
+        .count();
     let peers = others.len() - visitors;
     Json(json!({
         "phase": phase,
@@ -1332,7 +1364,12 @@ mod connection_tests {
         // the network.
         let mut other = crate::gateway::testkit::peer("another-visitor", "phone", 8093);
         other.profile = crate::profile::NodeProfile::Visitor;
-        visitor.network.peers.write().await.insert(other.node_id.clone(), other);
+        visitor
+            .network
+            .peers
+            .write()
+            .await
+            .insert(other.node_id.clone(), other);
         let Json(status) = connection_status(State(visitor.clone())).await;
         assert_eq!(status["peers"], 1);
         assert_eq!(status["visitors"], 1);
@@ -1348,7 +1385,8 @@ mod visitor_expiry_tests {
         let mut r: AdmissionRecord = serde_json::from_value(serde_json::json!({
             "node_id": id, "card": {}, "role": role, "status": "approved",
             "requested_at": "2026-11-01T00:00:00Z", "decided_at": "2026-11-01T00:00:00Z",
-        })).unwrap_or_else(|e| panic!("record: {e}"));
+        }))
+        .unwrap_or_else(|e| panic!("record: {e}"));
         r.last_seen_at = last_seen_at;
         r
     }
@@ -1367,7 +1405,10 @@ mod visitor_expiry_tests {
             record("never-seen", EnrollmentRole::Visitor, None),
         ];
         let alive = std::collections::HashSet::from(["live".to_string()]);
-        assert_eq!(expired_visitors(&records, &alive, now), vec!["stale", "never-seen"]);
+        assert_eq!(
+            expired_visitors(&records, &alive, now),
+            vec!["stale", "never-seen"]
+        );
     }
 }
 

@@ -153,7 +153,8 @@ pub(crate) async fn membership_announce_targets(
     own: EndpointId,
     dialed: &std::collections::HashMap<EndpointId, Vec<String>>,
 ) -> Vec<(EndpointId, Vec<String>)> {
-    let mut targets: std::collections::HashMap<EndpointId, Vec<String>> = std::collections::HashMap::new();
+    let mut targets: std::collections::HashMap<EndpointId, Vec<String>> =
+        std::collections::HashMap::new();
     if let Some((_, trust)) = remote.admission_parts() {
         let admins = std::iter::once(trust.current_primary()).chain(trust.latest_secondary());
         for admin in admins {
@@ -1686,10 +1687,19 @@ async fn tunnel_destination_for(
     // the endpoint's map may carry relays only another network allows.
     if let (Some(registry), Some(connection)) = (crate::registry::get(), connection) {
         let header = crate::registry::network_header();
-        if let Some((_, id)) = request.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case(header)) {
-            let named = crate::registry::CallNetwork(crate::memberships::NetworkId::new(id.clone()));
+        if let Some((_, id)) = request
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(header))
+        {
+            let named =
+                crate::registry::CallNetwork(crate::memberships::NetworkId::new(id.clone()));
             let allowed = match registry.for_call(Some(&named)) {
-                Some(context) => context.path_allowed_by_relay_policy(p2p::selected_path(connection).as_ref()).await,
+                Some(context) => {
+                    context
+                        .path_allowed_by_relay_policy(p2p::selected_path(connection).as_ref())
+                        .await
+                }
                 None => false,
             };
             if !allowed {
@@ -1697,7 +1707,10 @@ async fn tunnel_destination_for(
                     "infer-tunnel: refused a call for network {id} from {}: its relay policy forbids this path",
                     peer.fmt_short()
                 );
-                return Err((403u16, "this network's relay policy forbids this connection".to_string()));
+                return Err((
+                    403u16,
+                    "this network's relay policy forbids this connection".to_string(),
+                ));
             }
         }
     }
@@ -1933,14 +1946,12 @@ async fn answer_chat_request(ctx: &Ctx, peer: EndpointId, request: ChatRequest) 
 async fn accept_membership_relay(peer: &str, request: &ChatRequest) -> Option<ChatResponse> {
     let registry = crate::registry::get()?;
     for (id, chat) in network_chat::remote_chats() {
-        let Some(context) = registry.get(&id) else { continue };
-        let from_principal = context
-            .alive_peers()
-            .await
-            .into_iter()
-            .any(|candidate| {
-                candidate.endpoint_id.as_deref() == Some(peer) && context.peer_is_principal(&candidate)
-            });
+        let Some(context) = registry.get(&id) else {
+            continue;
+        };
+        let from_principal = context.alive_peers().await.into_iter().any(|candidate| {
+            candidate.endpoint_id.as_deref() == Some(peer) && context.peer_is_principal(&candidate)
+        });
         if !from_principal {
             continue;
         }
@@ -2448,9 +2459,13 @@ mod tests {
             body: vec![],
             headers: vec![(header.clone(), "b".into())],
         };
-        let peer = crate::p2p::secret_key(&ed25519_dalek::SigningKey::from_bytes(&[5; 32])).public();
+        let peer =
+            crate::p2p::secret_key(&ed25519_dalek::SigningKey::from_bytes(&[5; 32])).public();
         let stamped = stamp_tunnel_peer(request, peer);
-        assert!(stamped.headers.iter().any(|(name, value)| name == &header && value == "b"));
+        assert!(stamped
+            .headers
+            .iter()
+            .any(|(name, value)| name == &header && value == "b"));
     }
 
     use super::*;
@@ -2776,7 +2791,10 @@ mod protocol_refusal_tests {
     #[test]
     fn a_candidate_on_another_protocol_is_refused_before_any_decision() {
         let mut card = crate::network_lobby::LobbyCard::default();
-        assert_eq!(super::protocol_refusal(&card), Some("incompatible_protocol"));
+        assert_eq!(
+            super::protocol_refusal(&card),
+            Some("incompatible_protocol")
+        );
         card.protocol = crate::network::NETWORK_PROTOCOL;
         assert_eq!(super::protocol_refusal(&card), None);
     }

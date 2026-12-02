@@ -540,7 +540,10 @@ impl GatewayState {
     /// 5.0): that network's context, runtime, config, trust chain and Chat;
     /// this machine's identity, store, plugins and clients. `None` when this
     /// node has no running context for it.
-    pub(crate) fn for_membership(&self, id: &crate::memberships::NetworkId) -> Option<GatewayState> {
+    pub(crate) fn for_membership(
+        &self,
+        id: &crate::memberships::NetworkId,
+    ) -> Option<GatewayState> {
         let registry = crate::registry::get()?;
         let network = registry.get(id)?;
         let (auth, trust) = network.admission_parts()?;

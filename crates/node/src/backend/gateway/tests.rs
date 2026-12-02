@@ -963,7 +963,10 @@ mod tests {
         }
     }
 
-    fn demo_membership(id: &str, role: crate::memberships::RemoteRole) -> crate::memberships::RemoteMembership {
+    fn demo_membership(
+        id: &str,
+        role: crate::memberships::RemoteRole,
+    ) -> crate::memberships::RemoteMembership {
         crate::memberships::RemoteMembership {
             network_id: crate::memberships::NetworkId::new(id),
             display_name: "POM-NETWORK".into(),
@@ -1012,25 +1015,39 @@ mod tests {
         };
         // No worker membership: the own network.
         assert_eq!(ask(true, request(&user_session)).await, None);
-        state.auth.write().await.memberships.remote.push(demo_membership(
-            "visited",
-            crate::memberships::RemoteRole::Visitor,
-        ));
+        state
+            .auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(demo_membership(
+                "visited",
+                crate::memberships::RemoteRole::Visitor,
+            ));
         assert_eq!(ask(true, request(&user_session)).await, None);
-        state.auth.write().await.memberships.remote.push(demo_membership(
-            "worked",
-            crate::memberships::RemoteRole::Worker,
-        ));
+        state
+            .auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(demo_membership(
+                "worked",
+                crate::memberships::RemoteRole::Worker,
+            ));
         let worked = Some(crate::memberships::NetworkId::new("worked"));
         assert_eq!(ask(true, request(&user_session)).await, worked);
         // Not a demonstration, the operator, a peer, no session: unchanged.
         assert_eq!(ask(false, request(&user_session)).await, None);
         assert_eq!(ask(true, request(&operator_session)).await, None);
         let mut from_peer = request(&user_session);
-        from_peer.extensions_mut().insert(crate::serve::TransportPeer {
-            node_id: "peer".into(),
-            pubkey: "peer-pk".into(),
-        });
+        from_peer
+            .extensions_mut()
+            .insert(crate::serve::TransportPeer {
+                node_id: "peer".into(),
+                pubkey: "peer-pk".into(),
+            });
         assert_eq!(ask(true, from_peer).await, None);
         assert_eq!(ask(true, request("unknown")).await, None);
     }
@@ -1050,7 +1067,8 @@ mod tests {
         {
             let mut cfg = own.auth.write().await;
             cfg.admin_exposure = crate::config::AdminExposure::Network;
-            cfg.admin_access_token = Some(crate::auth::hash_admin_password("person-secret").unwrap());
+            cfg.admin_access_token =
+                Some(crate::auth::hash_admin_password("person-secret").unwrap());
             cfg.connection_key = "own-connection-key".into();
             // A demonstration node is the principal of its own network.
             cfg.profile = crate::profile::NodeProfile::Admin;
@@ -1062,7 +1080,12 @@ mod tests {
         };
         let worked = member_state("e2e-worked", "POM-NETWORK");
         let other = member_state("e2e-other", "OTHER");
-        own.auth.write().await.memberships.remote.push(worked.clone());
+        own.auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(worked.clone());
         for member in [&worked, &other] {
             let config = crate::registry::membership_config(&own.auth.read().await.clone(), member);
             let mut state = own.clone();
@@ -1070,7 +1093,8 @@ mod tests {
             super::http::TEST_MEMBER_STATES
                 .with(|states| states.borrow_mut().insert(member.network_id.clone(), state));
         }
-        let app = super::http::with_membership_dispatch(own.clone(), super::http::build_app(own.clone()));
+        let app =
+            super::http::with_membership_dispatch(own.clone(), super::http::build_app(own.clone()));
         let user = crate::user_session::UserIdentity {
             user_id: "e2e".into(),
             label: "Ana".into(),
@@ -1094,24 +1118,39 @@ mod tests {
             }
             let body = if method == "POST" { "{}" } else { "" };
             let mut request = request.body(axum::body::Body::from(body)).unwrap();
-            let addr = if as_user { "203.0.113.7:5000" } else { "127.0.0.1:5000" };
-            request.extensions_mut().insert(crate::serve::PeerAddr(addr.parse().unwrap()));
+            let addr = if as_user {
+                "203.0.113.7:5000"
+            } else {
+                "127.0.0.1:5000"
+            };
+            request
+                .extensions_mut()
+                .insert(crate::serve::PeerAddr(addr.parse().unwrap()));
             if let Some(named) = named {
-                request.extensions_mut().insert(crate::registry::CallNetwork(
-                    crate::memberships::NetworkId::new(named),
-                ));
+                request
+                    .extensions_mut()
+                    .insert(crate::registry::CallNetwork(
+                        crate::memberships::NetworkId::new(named),
+                    ));
             }
             app.clone().oneshot(request)
         };
         let name = |response: Response| async move {
             let status = response.status();
-            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
             let body: serde_json::Value = serde_json::from_slice(&bytes)
                 .unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}));
             let name = body["network"]["public_name"].as_str().map(str::to_string);
             (status, name.unwrap_or_else(|| body.to_string()))
         };
-        let read = name(call("GET", "/api/ui/network/info", true, None).await.unwrap()).await;
+        let read = name(
+            call("GET", "/api/ui/network/info", true, None)
+                .await
+                .unwrap(),
+        )
+        .await;
         assert_eq!(read, (StatusCode::OK, "POM-NETWORK".to_string()));
         let cluster = call("GET", "/api/ui/cluster", true, None).await.unwrap();
         assert_eq!(cluster.status(), StatusCode::OK);
@@ -1120,7 +1159,9 @@ mod tests {
         let own_profile = own.auth.read().await.profile.to_string();
         assert_ne!(own_profile, "worker");
         let json_of = |response: Response| async move {
-            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
             serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
         };
         let node = call("GET", "/api/ui/node", true, None).await.unwrap();
@@ -1130,20 +1171,29 @@ mod tests {
         assert_eq!(node["network_name"], "POM-NETWORK");
         let cluster = json_of(call("GET", "/api/ui/cluster", true, None).await.unwrap()).await;
         assert_eq!(cluster["node"]["profile"], own_profile.as_str());
-        let deployments = call("GET", "/api/ui/deployments", true, None).await.unwrap();
+        let deployments = call("GET", "/api/ui/deployments", true, None)
+            .await
+            .unwrap();
         assert_eq!(deployments.status(), StatusCode::OK);
         // A route with a path parameter, matched once by the member router
         // (it used to fail with "Expected 1 but got 2").
         let page = call("GET", "/admin-ui/pieces", true, None).await.unwrap();
-        let bytes = axum::body::to_bytes(page.into_body(), usize::MAX).await.unwrap();
+        let bytes = axum::body::to_bytes(page.into_body(), usize::MAX)
+            .await
+            .unwrap();
         assert!(
             !String::from_utf8_lossy(&bytes).contains("Wrong number of path arguments"),
             "{}",
             String::from_utf8_lossy(&bytes)
         );
-        let write = call("POST", "/api/ui/network/settings", true, None).await.unwrap();
+        let write = call("POST", "/api/ui/network/settings", true, None)
+            .await
+            .unwrap();
         assert!(
-            matches!(write.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+            matches!(
+                write.status(),
+                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+            ),
             "{}",
             write.status()
         );
@@ -1161,14 +1211,27 @@ mod tests {
         ] {
             let refused = call(method, path, true, None).await.unwrap();
             assert!(
-                matches!(refused.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+                matches!(
+                    refused.status(),
+                    StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+                ),
                 "{method} {path}: {}",
                 refused.status()
             );
         }
-        let named = name(call("GET", "/api/ui/network/info", true, Some("e2e-other")).await.unwrap()).await;
+        let named = name(
+            call("GET", "/api/ui/network/info", true, Some("e2e-other"))
+                .await
+                .unwrap(),
+        )
+        .await;
         assert_eq!(named, (StatusCode::OK, "OTHER".to_string()));
-        let operator = name(call("GET", "/api/ui/network/info", false, None).await.unwrap()).await;
+        let operator = name(
+            call("GET", "/api/ui/network/info", false, None)
+                .await
+                .unwrap(),
+        )
+        .await;
         assert_eq!(operator, (StatusCode::OK, "Own network".to_string()));
         crate::user_session::TEST_DEMO.with(|demo| demo.set(false));
     }
@@ -1216,13 +1279,24 @@ mod tests {
         let mut member_state = state.clone();
         member_state.auth = std::sync::Arc::new(tokio::sync::RwLock::new(config));
         let app = Router::new()
-            .route("/info", axum::routing::get(crate::webui::network_info_for_test))
+            .route(
+                "/info",
+                axum::routing::get(crate::webui::network_info_for_test),
+            )
             .with_state(member_state);
         let response = app
-            .oneshot(Request::builder().uri("/info").body(axum::body::Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/info")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
-        assert_eq!(testkit::body_of(response).await["network"]["public_name"], "POM-NETWORK");
+        assert_eq!(
+            testkit::body_of(response).await["network"]["public_name"],
+            "POM-NETWORK"
+        );
     }
 
     /// The local operator lists the memberships, changes one and cannot
@@ -1260,33 +1334,47 @@ mod tests {
 
         // A visitor membership lists no machine count: a visitor sees a
         // network's models, nothing of its inside.
-        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
-            network_id: crate::memberships::NetworkId::new("v1"),
-            display_name: "Visited".into(),
-            role: crate::memberships::RemoteRole::Visitor,
-            connection_key: "v-key".into(),
-            network: Default::default(),
-            bootstrap_nodes: vec![],
-            relay_peers: vec![],
-            delegated: false,
-            quotas: Default::default(),
-            joined_at: 0,
-            inference_port: None,
-            validator: false,
-        });
+        state
+            .auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(crate::memberships::RemoteMembership {
+                network_id: crate::memberships::NetworkId::new("v1"),
+                display_name: "Visited".into(),
+                role: crate::memberships::RemoteRole::Visitor,
+                connection_key: "v-key".into(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: None,
+                validator: false,
+            });
         let listed = ask("GET", "/api/ui/memberships".into(), "").await.unwrap();
         let body = testkit::body_of(listed).await;
         assert_eq!(body["remote"][0]["role"], "visitor");
         assert!(body["remote"][0]["peers"].is_null());
 
-        let unknown = ask("PUT", "/api/ui/memberships/ffff0000".into(), r#"{"delegated":true}"#)
-            .await
-            .unwrap();
+        let unknown = ask(
+            "PUT",
+            "/api/ui/memberships/ffff0000".into(),
+            r#"{"delegated":true}"#,
+        )
+        .await
+        .unwrap();
         assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
 
-        let own_leave = ask("DELETE", format!("/api/ui/memberships/{}", own.as_str()), "")
-            .await
-            .unwrap();
+        let own_leave = ask(
+            "DELETE",
+            format!("/api/ui/memberships/{}", own.as_str()),
+            "",
+        )
+        .await
+        .unwrap();
         assert_eq!(own_leave.status(), StatusCode::CONFLICT);
         assert_eq!(testkit::body_of(own_leave).await["reason"], "own_network");
     }

@@ -271,7 +271,8 @@ fn demo_plugin_allowlist() -> &'static Option<BTreeSet<String>> {
 }
 
 fn agent_plugin_set() -> &'static std::sync::Mutex<BTreeSet<String>> {
-    static SET: std::sync::OnceLock<std::sync::Mutex<BTreeSet<String>>> = std::sync::OnceLock::new();
+    static SET: std::sync::OnceLock<std::sync::Mutex<BTreeSet<String>>> =
+        std::sync::OnceLock::new();
     SET.get_or_init(Default::default)
 }
 
@@ -293,7 +294,8 @@ pub(crate) fn note_agent_plugins<'a>(codes: impl IntoIterator<Item = &'a str>) {
 }
 
 fn seen_plugin_set() -> &'static std::sync::Mutex<BTreeSet<String>> {
-    static SET: std::sync::OnceLock<std::sync::Mutex<BTreeSet<String>>> = std::sync::OnceLock::new();
+    static SET: std::sync::OnceLock<std::sync::Mutex<BTreeSet<String>>> =
+        std::sync::OnceLock::new();
     SET.get_or_init(Default::default)
 }
 
@@ -1308,7 +1310,10 @@ fn keep_latest_deployment(value: &mut Value) {
     let rank = |line: &Value| {
         (
             line["serving"].as_bool().unwrap_or(false),
-            line["deployment"]["activated_at"].as_str().unwrap_or("").to_string(),
+            line["deployment"]["activated_at"]
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
         )
     };
     let Some(latest) = lines.iter().max_by_key(|line| rank(line)).cloned() else {
@@ -1688,21 +1693,49 @@ mod tests {
     #[test]
     fn user_sessions_never_reach_a_plugin_proxy() {
         for demo in [false, true] {
-            assert!(!user_may_call(&Method::POST, "/api/ui/plugins/goose/open", demo));
-            assert!(!user_may_call(&Method::POST, "/api/ui/plugins/goose/close", demo));
+            assert!(!user_may_call(
+                &Method::POST,
+                "/api/ui/plugins/goose/open",
+                demo
+            ));
+            assert!(!user_may_call(
+                &Method::POST,
+                "/api/ui/plugins/goose/close",
+                demo
+            ));
         }
         // Outside demo mode no plugin proxy is on the user surface.
         note_seen_plugins(["editor"]);
-        assert!(!user_may_call(&Method::GET, "/api/ui/plugins/editor/proxy/", false));
+        assert!(!user_may_call(
+            &Method::GET,
+            "/api/ui/plugins/editor/proxy/",
+            false
+        ));
         // On a demonstration node a seen plugin without an agent is reachable...
-        assert!(user_may_call(&Method::GET, "/api/ui/plugins/editor/proxy/", true));
+        assert!(user_may_call(
+            &Method::GET,
+            "/api/ui/plugins/editor/proxy/",
+            true
+        ));
         // ...one never seen yet is not (its services may announce an agent)...
-        assert!(!user_may_call(&Method::GET, "/api/ui/plugins/unseen/proxy/acp", true));
+        assert!(!user_may_call(
+            &Method::GET,
+            "/api/ui/plugins/unseen/proxy/acp",
+            true
+        ));
         // ...and one that serves an ACP agent never is.
         note_seen_plugins(["goose"]);
         note_agent_plugins(["goose"]);
-        assert!(!user_may_call(&Method::GET, "/api/ui/plugins/goose/proxy/acp", true));
-        assert!(!user_may_call(&Method::POST, "/api/ui/plugins/goose/proxy/acp", true));
+        assert!(!user_may_call(
+            &Method::GET,
+            "/api/ui/plugins/goose/proxy/acp",
+            true
+        ));
+        assert!(!user_may_call(
+            &Method::POST,
+            "/api/ui/plugins/goose/proxy/acp",
+            true
+        ));
         // The agent list answers a user (empty), so the Chat needs no special case.
         assert!(user_may_call(&Method::GET, "/api/ui/chat/agents", false));
     }
@@ -1726,13 +1759,33 @@ mod tests {
         assert!(!user_may_call(&Method::GET, "/api/ui/network/relay", false));
         // Pieces' wallpaper: a demo visitor reads it, never writes it.
         assert!(user_may_call(&Method::GET, "/api/ui/appearance", true));
-        assert!(user_may_call(&Method::GET, "/api/ui/appearance/images/abc", true));
+        assert!(user_may_call(
+            &Method::GET,
+            "/api/ui/appearance/images/abc",
+            true
+        ));
         assert!(!user_may_call(&Method::GET, "/api/ui/appearance", false));
-        assert!(!user_may_call(&Method::GET, "/api/ui/appearance/images/abc", false));
-        assert!(!user_may_call(&Method::GET, "/api/ui/appearance/images/a/b", true));
+        assert!(!user_may_call(
+            &Method::GET,
+            "/api/ui/appearance/images/abc",
+            false
+        ));
+        assert!(!user_may_call(
+            &Method::GET,
+            "/api/ui/appearance/images/a/b",
+            true
+        ));
         assert!(!user_may_call(&Method::POST, "/api/ui/appearance", true));
-        assert!(!user_may_call(&Method::POST, "/api/ui/appearance/images", true));
-        assert!(!user_may_call(&Method::DELETE, "/api/ui/appearance/images/abc", true));
+        assert!(!user_may_call(
+            &Method::POST,
+            "/api/ui/appearance/images",
+            true
+        ));
+        assert!(!user_may_call(
+            &Method::DELETE,
+            "/api/ui/appearance/images/abc",
+            true
+        ));
         assert!(redacted_path("/api/ui/appearance", true));
         assert!(!user_may_call(
             &Method::POST,
@@ -1763,7 +1816,10 @@ mod tests {
         let lines = value["deployments"].as_array().unwrap();
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0]["deployment"]["deploy_id"], "live");
-        assert_eq!(lines[0]["deployment"]["versions"], serde_json::json!([{"version": 2}]));
+        assert_eq!(
+            lines[0]["deployment"]["versions"],
+            serde_json::json!([{"version": 2}])
+        );
         let mut none = serde_json::json!({ "deployments": [
             line("a", "2026-11-01T00:00:00Z", false),
             line("b", "2026-11-20T00:00:00Z", false),

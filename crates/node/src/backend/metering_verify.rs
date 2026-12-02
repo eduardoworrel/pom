@@ -162,7 +162,10 @@ pub(crate) async fn reexecute(state: &GatewayState, params: &Value) -> Result<Va
                 let system = crate::sysmon::sample().await;
                 let free_mb = free_memory_mb(
                     system.ram.available_mb,
-                    system.gpus.iter().map(|g| (g.vram_total_mb, g.vram_used_mb)),
+                    system
+                        .gpus
+                        .iter()
+                        .map(|g| (g.vram_total_mb, g.vram_used_mb)),
                 );
                 if let Some(reason) = does_not_fit(size, free_mb) {
                     let verdict = json!(void(reason));
@@ -1226,9 +1229,14 @@ mod tests {
 mod fits_tests {
     #[test]
     fn a_reexecution_runs_only_in_the_free_memory() {
-        let free = super::free_memory_mb(4096.0, [(Some(16384.0), Some(12288.0)), (None, None)].into_iter());
+        let free = super::free_memory_mb(
+            4096.0,
+            [(Some(16384.0), Some(12288.0)), (None, None)].into_iter(),
+        );
         assert_eq!(free, 8192.0);
         assert!(super::does_not_fit(6 << 30, free).is_none());
-        assert!(super::does_not_fit(8 << 30, free).unwrap().starts_with("does_not_fit"));
+        assert!(super::does_not_fit(8 << 30, free)
+            .unwrap()
+            .starts_with("does_not_fit"));
     }
 }

@@ -1142,9 +1142,7 @@ async fn plugin_cuts_range(state: &GatewayState, req: &ApplyRequest) -> bool {
                 .into_iter()
                 .find(|entry| entry["plugin_code"] == service && entry["kind"] == "inference")
         })
-        .is_some_and(|entry| {
-            crate::plugin_engine::runs_ranges(&entry, architecture.as_deref())
-        })
+        .is_some_and(|entry| crate::plugin_engine::runs_ranges(&entry, architecture.as_deref()))
 }
 
 /// This peer's range as a header-only virtual slice of the whole model it
@@ -1478,7 +1476,11 @@ mod tests {
     fn a_model_folder_cuts_at_every_layer() {
         let options = folder_layer_options(4, 400);
         assert_eq!(
-            options.cuts.iter().map(|cut| cut.end_layer).collect::<Vec<_>>(),
+            options
+                .cuts
+                .iter()
+                .map(|cut| cut.end_layer)
+                .collect::<Vec<_>>(),
             [0, 1, 2, 3]
         );
         assert_eq!(options.cuts[1].size_bytes, 200);

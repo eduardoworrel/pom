@@ -2659,14 +2659,24 @@ mod tests {
         let other_path = dir.path().join("other.json");
         let other_key = key(2);
         let other_root = principal(2, "other-root", "peer-other");
-        let other =
-            AdminTrust::bootstrap_primary(&other_path, "other-network", other_root.clone(), &other_key)
-                .unwrap();
+        let other = AdminTrust::bootstrap_primary(
+            &other_path,
+            "other-network",
+            other_root.clone(),
+            &other_key,
+        )
+        .unwrap();
         let now = chrono::Utc::now().timestamp();
         assert!(!trust.has_vouched_members(now));
         // Another network's vouch saved in this chain's ledger file.
         let foreign = crate::membership::sign_vouch(
-            &other_key, &other_root, &other.document(), "worker", EnrollmentRole::Worker, now, now,
+            &other_key,
+            &other_root,
+            &other.document(),
+            "worker",
+            EnrollmentRole::Worker,
+            now,
+            now,
         )
         .unwrap();
         std::fs::write(
@@ -2679,7 +2689,13 @@ mod tests {
         assert!(!reloaded.has_vouched_members(now));
         // Its own vouch holds while fresh, and no more once it stops being renewed.
         let own = crate::membership::sign_vouch(
-            &signing_key, &root, &trust.document(), "worker", EnrollmentRole::Worker, now, now,
+            &signing_key,
+            &root,
+            &trust.document(),
+            "worker",
+            EnrollmentRole::Worker,
+            now,
+            now,
         )
         .unwrap();
         trust.merge_vouches(vec![own]);

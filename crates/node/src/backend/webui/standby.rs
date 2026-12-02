@@ -143,18 +143,25 @@ fn migrate_into_memberships_at(
     // The foreign chain is the one on disk now. A run interrupted after it
     // moved finds it already in its membership folder.
     let foreign = if trust_path.exists() {
-        let document = crate::admin_trust::AdminTrust::load_or_empty(trust_path.to_path_buf()).document();
+        let document =
+            crate::admin_trust::AdminTrust::load_or_empty(trust_path.to_path_buf()).document();
         let id = crate::memberships::NetworkId::of_document(&document);
         let target = crate::memberships::membership_dir_in(root, &id).join("trust.json");
         std::fs::create_dir_all(target.parent().expect("membership dir"))?;
         crate::admin_trust::AdminTrust::install_document(&target, document)?;
-        std::fs::remove_file(trust_path).with_context(|| format!("remove {}", trust_path.display()))?;
+        std::fs::remove_file(trust_path)
+            .with_context(|| format!("remove {}", trust_path.display()))?;
         Some(id)
     } else {
         None
     };
-    let Some(foreign_id) = foreign.or_else(|| config.memberships.remote.first().map(|m| m.network_id.clone()))
-    else {
+    let Some(foreign_id) = foreign.or_else(|| {
+        config
+            .memberships
+            .remote
+            .first()
+            .map(|m| m.network_id.clone())
+    }) else {
         anyhow::bail!("the network this node is a member of has no trust chain on disk");
     };
 
@@ -288,7 +295,10 @@ mod tests {
         let foreign_id = crate::memberships::NetworkId::of_document(&foreign_trust.document());
         let migrate_standby = dir.join("migrate-standby.json");
         assert!(save_primary_at(&migrate_standby, &own, &document, &own_pubkey).unwrap());
-        assert!(migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut member).unwrap());
+        assert!(
+            migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut member)
+                .unwrap()
+        );
         assert_eq!(member.profile, crate::profile::NodeProfile::Admin);
         assert_eq!(member.connection_key, "chave-da-minha-rede");
         let remote = member.memberships.get(&foreign_id).expect("membership");
@@ -303,16 +313,25 @@ mod tests {
         // file only has to go (`true` makes the caller discard it) and the
         // config keeps no membership.
         let mut admin = config(serde_json::json!({ "profile": "admin" }));
-        assert!(migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut admin).unwrap());
+        assert!(
+            migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut admin)
+                .unwrap()
+        );
         assert!(admin.memberships.is_empty());
         // An admin whose leave stopped after removing the foreign chain gets
         // its own network back from the file.
         std::fs::remove_file(&migrate_trust).unwrap();
         let mut halfway = config(serde_json::json!({ "profile": "admin" }));
-        assert!(migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut halfway).unwrap());
+        assert!(
+            migrate_into_memberships_at(&migrate_standby, &migrate_trust, &dir, &mut halfway)
+                .unwrap()
+        );
         assert_eq!(halfway.connection_key, "chave-da-minha-rede");
         assert_eq!(
-            crate::admin_trust::AdminTrust::load_or_empty(migrate_trust.clone()).document().primary.pubkey,
+            crate::admin_trust::AdminTrust::load_or_empty(migrate_trust.clone())
+                .document()
+                .primary
+                .pubkey,
             own_pubkey
         );
 

@@ -141,7 +141,9 @@ pub(super) async fn update_membership(
     }
     if let Some(delegated) = update.delegated {
         // Only the network this machine works for may manage it.
-        if delegated && (membership.role != crate::memberships::RemoteRole::Worker || membership.validator) {
+        if delegated
+            && (membership.role != crate::memberships::RemoteRole::Worker || membership.validator)
+        {
             return (
                 StatusCode::CONFLICT,
                 Json(json!({ "reason": "not_the_worker_network", "error": "only the network this machine works for can manage it" })),
@@ -199,12 +201,23 @@ pub(super) async fn dismiss_ended(
     let mut config = state.auth.write().await;
     let mut updated = config.clone();
     let before = updated.memberships.ended.len();
-    updated.memberships.ended.retain(|entry| entry.network_id != id);
+    updated
+        .memberships
+        .ended
+        .retain(|entry| entry.network_id != id);
     if updated.memberships.ended.len() == before {
-        return (StatusCode::NOT_FOUND, Json(json!({ "reason": "no_notice" }))).into_response();
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "reason": "no_notice" })),
+        )
+            .into_response();
     }
     if let Err(error) = updated.save() {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     *config = updated;
     Json(json!({ "dismissed": id.as_str() })).into_response()

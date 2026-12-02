@@ -126,8 +126,12 @@ async fn refresh_remote(state: &GatewayState) {
     let mut map = HashMap::new();
     if let Some(registry) = crate::registry::get() {
         for id in registry.remote_ids() {
-            let Some(context) = registry.get(&id) else { continue };
-            let Some((auth, trust)) = context.admission_parts() else { continue };
+            let Some(context) = registry.get(&id) else {
+                continue;
+            };
+            let Some((auth, trust)) = context.admission_parts() else {
+                continue;
+            };
             let settings = auth.read().await.network.metering.clone().normalized();
             let net = trust.document().anchor.cluster_id.clone();
             if !settings.enabled || net.is_empty() {

@@ -441,7 +441,9 @@ pub(super) async fn handle_link(
                 extensions.get::<crate::registry::CallNetwork>(),
                 &bytes,
             )
-            .map_err(|wrong| anyhow::anyhow!("session {} belongs to another network", wrong.session_id))?;
+            .map_err(|wrong| {
+                anyhow::anyhow!("session {} belongs to another network", wrong.session_id)
+            })?;
             use crate::relay::InProcessInference;
             state.app.dispatch(&path, bytes).await
         }

@@ -585,11 +585,15 @@ pub(super) async fn join_network(
         unload_own: query.unload_own,
     };
     let mut config = state.auth.write().await;
-    if let Err(refusal) = config.memberships.check_join(&own_id, &target_id).and_then(|()| {
-        config
-            .memberships
-            .check_worker_join(membership.role, membership.validator, context)
-    }) {
+    if let Err(refusal) = config
+        .memberships
+        .check_join(&own_id, &target_id)
+        .and_then(|()| {
+            config
+                .memberships
+                .check_worker_join(membership.role, membership.validator, context)
+        })
+    {
         return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
     }
     let trust_path = crate::memberships::membership_trust_path(&target_id);
@@ -615,11 +619,17 @@ pub(super) async fn join_network(
     // Only the network this machine works for gets a runtime and a port.
     let serves = membership.role == crate::memberships::RemoteRole::Worker && !membership.validator;
     if serves {
-        membership.inference_port =
-            Some(updated.memberships.next_inference_port(updated.inference_port_or_default()));
+        membership.inference_port = Some(
+            updated
+                .memberships
+                .next_inference_port(updated.inference_port_or_default()),
+        );
     }
     // Joining again clears the notice of how it ended before.
-    updated.memberships.ended.retain(|entry| entry.network_id != target_id);
+    updated
+        .memberships
+        .ended
+        .retain(|entry| entry.network_id != target_id);
     if let Err(refusal) = updated.memberships.insert(&own_id, membership.clone()) {
         return refuse(StatusCode::CONFLICT, refusal.code(), refusal.to_string());
     }
@@ -635,11 +645,15 @@ pub(super) async fn join_network(
     // The operator confirmed it: the own network stops serving, so this
     // machine serves the network it now works for (decision 9.2).
     if serves && own_serving {
-        info!("unloading the own network's slice: this machine now works for {}", membership.display_name);
+        info!(
+            "unloading the own network's slice: this machine now works for {}",
+            membership.display_name
+        );
         state.runtime.stop().await;
     }
     if let Some(registry) = crate::registry::get() {
-        if let Err(error) = crate::registry::start_membership(registry, &updated, &membership).await {
+        if let Err(error) = crate::registry::start_membership(registry, &updated, &membership).await
+        {
             warn!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "joined, but the context did not start: {error:#}");
             return (
                 StatusCode::ACCEPTED,
@@ -662,7 +676,8 @@ pub(super) async fn join_network(
         .remove(&key);
     sync_requests(&state.database, true);
     info!(target: crate::cluster_logs::MEMBERSHIP_TARGET, network = %membership.display_name, "admitted: joined the network beside the own one");
-    Json(json!({ "joined": true, "restart": false, "network_id": target_id.as_str() })).into_response()
+    Json(json!({ "joined": true, "restart": false, "network_id": target_id.as_str() }))
+        .into_response()
 }
 
 /// `GET /api/ui/network/admissions` - the admission requests this network

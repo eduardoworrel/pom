@@ -155,9 +155,8 @@ pub(crate) fn build_app(state: GatewayState) -> Router {
 }
 
 /// Each membership's router, built on its first call.
-fn membership_apps() -> &'static std::sync::Mutex<
-    std::collections::HashMap<crate::memberships::NetworkId, Router>,
-> {
+fn membership_apps(
+) -> &'static std::sync::Mutex<std::collections::HashMap<crate::memberships::NetworkId, Router>> {
     static APPS: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<crate::memberships::NetworkId, Router>>,
     > = std::sync::OnceLock::new();
@@ -190,7 +189,12 @@ pub(crate) async fn demo_visitor_network_when(
 /// The session cookie of a browser call on a demonstration node; owned, so
 /// no reference to the request (not `Sync`) is held across an await.
 fn demo_session_of(demo_requested: bool, request: &axum::extract::Request) -> Option<String> {
-    if !demo_requested || request.extensions().get::<crate::serve::TransportPeer>().is_some() {
+    if !demo_requested
+        || request
+            .extensions()
+            .get::<crate::serve::TransportPeer>()
+            .is_some()
+    {
         return None;
     }
     let secure = request
@@ -204,7 +208,14 @@ async fn demo_visitor_session_network(
     state: &GatewayState,
     session: String,
 ) -> Option<crate::memberships::NetworkId> {
-    let id = state.auth.read().await.memberships.worker()?.network_id.clone();
+    let id = state
+        .auth
+        .read()
+        .await
+        .memberships
+        .worker()?
+        .network_id
+        .clone();
     let principal = state.admin_sessions.lock().await.principal(&session, "")?;
     matches!(principal, crate::user_session::SessionPrincipal::User(_)).then_some(id)
 }
@@ -217,7 +228,10 @@ thread_local! {
     > = Default::default();
 }
 
-fn member_state_for(state: &GatewayState, id: &crate::memberships::NetworkId) -> Option<GatewayState> {
+fn member_state_for(
+    state: &GatewayState,
+    id: &crate::memberships::NetworkId,
+) -> Option<GatewayState> {
     #[cfg(test)]
     if let Some(member) = TEST_MEMBER_STATES.with(|states| states.borrow().get(id).cloned()) {
         return Some(member);
@@ -235,7 +249,11 @@ pub(crate) async fn membership_dispatch(
     next: middleware::Next,
 ) -> Response {
     let mut request = request;
-    if request.extensions().get::<crate::registry::CallNetwork>().is_none() {
+    if request
+        .extensions()
+        .get::<crate::registry::CallNetwork>()
+        .is_none()
+    {
         // A call from another network's node carries no header: its caller,
         // as the transport proved it, says which network it is.
         let caller = request
@@ -244,11 +262,17 @@ pub(crate) async fn membership_dispatch(
             .map(|peer| peer.node_id.clone());
         if let (Some(caller), Some(registry)) = (caller, crate::registry::get()) {
             if let Some(id) = registry.network_of_caller(&caller).await {
-                request.extensions_mut().insert(crate::registry::CallNetwork(id));
+                request
+                    .extensions_mut()
+                    .insert(crate::registry::CallNetwork(id));
             }
         }
     }
-    if request.extensions().get::<crate::registry::CallNetwork>().is_none() {
+    if request
+        .extensions()
+        .get::<crate::registry::CallNetwork>()
+        .is_none()
+    {
         // `demo_requested`, not `demo_mode`: a demonstration waiting for its
         // principal must refuse the person on the member router too, and the
         // member router's `after_gate` does that (503 `demo_not_authorized`),
@@ -259,13 +283,21 @@ pub(crate) async fn membership_dispatch(
             None => None,
         };
         if let Some(id) = named {
-            request.extensions_mut().insert(crate::registry::CallNetwork(id));
+            request
+                .extensions_mut()
+                .insert(crate::registry::CallNetwork(id));
             let own_profile = state.auth.read().await.profile;
-            request.extensions_mut().insert(DemoVisitorSurface(own_profile));
+            request
+                .extensions_mut()
+                .insert(DemoVisitorSurface(own_profile));
         }
     }
     let demo_surface = request.extensions().get::<DemoVisitorSurface>().copied();
-    let Some(named) = request.extensions().get::<crate::registry::CallNetwork>().cloned() else {
+    let Some(named) = request
+        .extensions()
+        .get::<crate::registry::CallNetwork>()
+        .cloned()
+    else {
         return next.run(request).await;
     };
     let cached = membership_apps()
@@ -331,7 +363,11 @@ async fn demo_surface_profile(
         return Response::from_parts(parts, axum::body::Body::from(bytes));
     };
     let profile = serde_json::Value::String(profile.to_string());
-    let node = if path == "/api/ui/node" { Some(&mut value) } else { value.get_mut("node") };
+    let node = if path == "/api/ui/node" {
+        Some(&mut value)
+    } else {
+        value.get_mut("node")
+    };
     if let Some(object) = node.and_then(|node| node.as_object_mut()) {
         if object.contains_key("profile") {
             object.insert("profile".into(), profile);

@@ -494,10 +494,9 @@ pub(super) async fn logs_read(
         .into_response();
     }
     let services = crate::plugin_services::node_services(&state.plugins).await;
-    let Some(service) = services
-        .iter()
-        .find(|service| service.plugin_code == source && (service.logs || service.kind == "inference"))
-    else {
+    let Some(service) = services.iter().find(|service| {
+        service.plugin_code == source && (service.logs || service.kind == "inference")
+    }) else {
         return (
             StatusCode::NOT_FOUND,
             Json(json!({ "code": "no_log_source", "error": "no running service of that plugin publishes a log on this machine." })),
@@ -533,7 +532,9 @@ pub(super) async fn logs_read(
     };
     let mut lines = None;
     if service.logs {
-        lines = ask("rpc.logs").await.and_then(|reply| strings(reply.get("lines")));
+        lines = ask("rpc.logs")
+            .await
+            .and_then(|reply| strings(reply.get("lines")));
     }
     let mut running = service.status == "ready";
     if lines.is_none() {
@@ -547,7 +548,11 @@ pub(super) async fn logs_read(
     // An inference engine's facts, from its own `engine.status` (the engine
     // contract: state, model, n_ctx, in_flight, runtime.version).
     let engine = if service.kind == "inference" && service.status != "stopped" {
-        match state.plugins.query_audit(&source, "engine.status", json!({})).await {
+        match state
+            .plugins
+            .query_audit(&source, "engine.status", json!({}))
+            .await
+        {
             Some(status) => json!({
                 "state": status["state"],
                 "model": status.get("model").filter(|m| !m.is_null()).cloned().unwrap_or(serde_json::Value::Null),
@@ -2609,7 +2614,10 @@ mod tests {
         let response = logs_read(
             State(state),
             HeaderMap::new(),
-            Query(LogsReadQuery { source: "llama.cpp".into(), node_id: None }),
+            Query(LogsReadQuery {
+                source: "llama.cpp".into(),
+                node_id: None,
+            }),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -2628,7 +2636,10 @@ mod tests {
         let response = logs_read(
             State(state),
             HeaderMap::new(),
-            Query(LogsReadQuery { source: "qdrant".into(), node_id: None }),
+            Query(LogsReadQuery {
+                source: "qdrant".into(),
+                node_id: None,
+            }),
         )
         .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
@@ -2641,7 +2652,10 @@ mod tests {
         let response = logs_read(
             State(state),
             HeaderMap::new(),
-            Query(LogsReadQuery { source: "llama.cpp".into(), node_id: Some("other".into()) }),
+            Query(LogsReadQuery {
+                source: "llama.cpp".into(),
+                node_id: Some("other".into()),
+            }),
         )
         .await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
@@ -3449,7 +3463,9 @@ pub(super) async fn chat_telemetry(
             machines.get(&measurement.from_node_id),
             machines.get(&measurement.to_node_id),
         ) {
-            (Some(from), Some(to)) => from == to && measurement.from_node_id != measurement.to_node_id,
+            (Some(from), Some(to)) => {
+                from == to && measurement.from_node_id != measurement.to_node_id
+            }
             _ => false,
         };
         if same {
@@ -3565,7 +3581,10 @@ async fn chat_refused_to_visitor(
 fn chat_of(
     network_id: Option<&str>,
 ) -> Result<
-    Option<(Arc<crate::network_chat::NetworkChat>, Arc<crate::network::Network>)>,
+    Option<(
+        Arc<crate::network_chat::NetworkChat>,
+        Arc<crate::network::Network>,
+    )>,
     Response,
 > {
     let Some(id) = network_id.map(str::trim).filter(|id| !id.is_empty()) else {
@@ -3881,7 +3900,9 @@ pub(super) async fn clear_chat_history(
 /// The RTTs this node measured, with the peers of this machine (the host and
 /// its instances, `crate::instances`) at zero over the `local` transport: the
 /// hidden state crosses the loopback, and the panel draws that hop apart.
-pub(super) async fn local_rtt_measurements(state: &GatewayState) -> Vec<crate::route::RttMeasurement> {
+pub(super) async fn local_rtt_measurements(
+    state: &GatewayState,
+) -> Vec<crate::route::RttMeasurement> {
     let mut measurements = state.network.rtts.fresh_snapshot();
     for peer in state.network.alive_peers().await {
         if peer.node_id == state.network.node_id || !peer.on_this_machine() {

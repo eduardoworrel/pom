@@ -953,7 +953,6 @@ pub fn protocol_of(announced: u32) -> u32 {
     announced.max(1)
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PeerInfo {
     pub node_id: String,
@@ -1398,7 +1397,10 @@ impl PeerInfo {
         // Another process of this machine (`crate::instances`): the hidden
         // state crosses the loopback, never the network.
         if self.on_this_machine() {
-            urls.push(format!("{}://127.0.0.1:{port}", crate::peer_client::peer_scheme()));
+            urls.push(format!(
+                "{}://127.0.0.1:{port}",
+                crate::peer_client::peer_scheme()
+            ));
         }
         for address in base {
             if !is_peer_destination(&self.node_id, address) {
@@ -1439,9 +1441,7 @@ impl PeerInfo {
         let Some(port) = self.inference_quic_port else {
             return Vec::new();
         };
-        let local = self
-            .on_this_machine()
-            .then(|| format!("127.0.0.1:{port}"));
+        let local = self.on_this_machine().then(|| format!("127.0.0.1:{port}"));
         local
             .into_iter()
             .chain(
@@ -2094,7 +2094,14 @@ impl Network {
         socket: UdpSocket,
         init: NetworkInit,
     ) -> Self {
-        Self::from_shared_socket(node_id, pubkey, bind_addr, broadcast_addr, Arc::new(socket), init)
+        Self::from_shared_socket(
+            node_id,
+            pubkey,
+            bind_addr,
+            broadcast_addr,
+            Arc::new(socket),
+            init,
+        )
     }
 
     /// A remote membership's context (spec 2026-11-28, plan task 2.4): the
@@ -3912,7 +3919,6 @@ impl Network {
         self: Arc<Self>,
         assignment: Arc<RwLock<Option<LayerAssignment>>>,
     ) -> Result<()> {
-
         // Gossip / heartbeat loop
         let net_gossip = self.clone();
         let assignment_gossip = assignment.clone();
@@ -4644,13 +4650,18 @@ impl Network {
         // key), not from its own network, which a call naming nothing
         // reaches whenever its own network also knows this node. A peer whose
         // own network this is ignores the header (`membership_dispatch`).
-        let network_id = self
-            .admission
-            .as_ref()
-            .map(|admission| crate::memberships::NetworkId::of_document(&admission.trust.document()));
+        let network_id = self.admission.as_ref().map(|admission| {
+            crate::memberships::NetworkId::of_document(&admission.trust.document())
+        });
         let network_headers = crate::registry::headers_for(network_id.as_ref());
         for url in self.admission_urls(peer) {
-            let Ok(response) = client.post(&url).headers(network_headers.clone()).json(&body).send().await else {
+            let Ok(response) = client
+                .post(&url)
+                .headers(network_headers.clone())
+                .json(&body)
+                .send()
+                .await
+            else {
                 continue;
             };
             let status = response.status().as_u16();
@@ -4684,7 +4695,10 @@ impl Network {
                 "application/json".to_string(),
             ))
             .chain(network_headers.iter().filter_map(|(name, value)| {
-                value.to_str().ok().map(|value| (name.to_string(), value.to_string()))
+                value
+                    .to_str()
+                    .ok()
+                    .map(|value| (name.to_string(), value.to_string()))
             }))
             .collect(),
             ADMISSION_TUNNEL_TIMEOUT,
@@ -4986,7 +5000,12 @@ impl Network {
         let mut peers: Vec<IncompatiblePeer> = self
             .incompatible
             .lock()
-            .map(|map| map.values().filter(|p| p.last_seen > cutoff).cloned().collect())
+            .map(|map| {
+                map.values()
+                    .filter(|p| p.last_seen > cutoff)
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default();
         peers.sort_by(|a, b| a.node_id.cmp(&b.node_id));
         peers
@@ -6240,9 +6259,18 @@ mod tests {
         let peers = net.peers.read().await;
         let peer = peers.get("peer").expect("the peer stays known");
         assert_eq!(peer.model, "m.gguf");
-        assert_eq!((peer.start_layer, peer.end_layer, peer.total_layers), (0, 47, 48));
-        assert_eq!(peer.inference_frame_capabilities, vec!["transport/iroh-tunnel-v1".to_string()]);
-        assert!(peer.last_seen > seen, "the snapshot still counts as a sign of life");
+        assert_eq!(
+            (peer.start_layer, peer.end_layer, peer.total_layers),
+            (0, 47, 48)
+        );
+        assert_eq!(
+            peer.inference_frame_capabilities,
+            vec!["transport/iroh-tunnel-v1".to_string()]
+        );
+        assert!(
+            peer.last_seen > seen,
+            "the snapshot still counts as a sign of life"
+        );
     }
 
     fn peer_with_candidates(candidates: Vec<&str>) -> PeerInfo {

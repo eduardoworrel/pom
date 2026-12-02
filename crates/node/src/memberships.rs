@@ -31,7 +31,12 @@ impl NetworkId {
 
     /// The short form the interface appends to a name that collides.
     pub fn short(&self) -> &str {
-        let end = self.0.char_indices().nth(4).map(|(i, _)| i).unwrap_or(self.0.len());
+        let end = self
+            .0
+            .char_indices()
+            .nth(4)
+            .map(|(i, _)| i)
+            .unwrap_or(self.0.len());
         &self.0[..end]
     }
 
@@ -109,7 +114,11 @@ pub(crate) fn owned_files_in(root: &std::path::Path, id: &NetworkId) -> OwnedFil
         .unwrap_or_default()
 }
 
-fn save_owned_files_in(root: &std::path::Path, id: &NetworkId, files: &OwnedFiles) -> std::io::Result<()> {
+fn save_owned_files_in(
+    root: &std::path::Path,
+    id: &NetworkId,
+    files: &OwnedFiles,
+) -> std::io::Result<()> {
     let path = owned_files_path(root, id);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -118,15 +127,27 @@ fn save_owned_files_in(root: &std::path::Path, id: &NetworkId, files: &OwnedFile
 }
 
 /// Tags a file with the network that brought it.
-pub(crate) fn tag_file_in(root: &std::path::Path, id: &NetworkId, path: &str, bytes: u64) -> std::io::Result<()> {
+pub(crate) fn tag_file_in(
+    root: &std::path::Path,
+    id: &NetworkId,
+    path: &str,
+    bytes: u64,
+) -> std::io::Result<()> {
     let mut files = owned_files_in(root, id);
     files.files.retain(|file| file.path != path);
-    files.files.push(OwnedFile { path: path.to_string(), bytes });
+    files.files.push(OwnedFile {
+        path: path.to_string(),
+        bytes,
+    });
     save_owned_files_in(root, id, &files)
 }
 
 /// Drops a file's tag (deleted, or the membership left).
-pub(crate) fn untag_file_in(root: &std::path::Path, id: &NetworkId, path: &str) -> std::io::Result<()> {
+pub(crate) fn untag_file_in(
+    root: &std::path::Path,
+    id: &NetworkId,
+    path: &str,
+) -> std::io::Result<()> {
     let mut files = owned_files_in(root, id);
     let before = files.files.len();
     files.files.retain(|file| file.path != path);
@@ -147,9 +168,18 @@ pub(crate) fn owned_bytes_in(root: &std::path::Path, id: &NetworkId) -> u64 {
 }
 
 /// The membership a file belongs to, among `ids`.
-pub(crate) fn owner_of_in(root: &std::path::Path, ids: &[NetworkId], path: &str) -> Option<NetworkId> {
+pub(crate) fn owner_of_in(
+    root: &std::path::Path,
+    ids: &[NetworkId],
+    path: &str,
+) -> Option<NetworkId> {
     ids.iter()
-        .find(|id| owned_files_in(root, id).files.iter().any(|file| file.path == path))
+        .find(|id| {
+            owned_files_in(root, id)
+                .files
+                .iter()
+                .any(|file| file.path == path)
+        })
         .cloned()
 }
 
@@ -297,7 +327,8 @@ impl std::fmt::Display for JoinRefusal {
 impl Memberships {
     /// Records that a network ended this machine's membership.
     pub fn note_ended(&mut self, ended: EndedMembership) {
-        self.ended.retain(|entry| entry.network_id != ended.network_id);
+        self.ended
+            .retain(|entry| entry.network_id != ended.network_id);
         self.ended.push(ended);
         let excess = self.ended.len().saturating_sub(ENDED_KEPT);
         self.ended.drain(..excess);
@@ -321,7 +352,9 @@ impl Memberships {
             return Err(JoinRefusal::OwnNetwork);
         }
         if let Some(existing) = self.get(target) {
-            return Err(JoinRefusal::AlreadyMember { role: existing.role });
+            return Err(JoinRefusal::AlreadyMember {
+                role: existing.role,
+            });
         }
         Ok(())
     }
@@ -366,7 +399,9 @@ impl Memberships {
             return Ok(());
         }
         if let Some(existing) = self.worker() {
-            return Err(JoinRefusal::AlreadyAWorker { network: existing.display_name.clone() });
+            return Err(JoinRefusal::AlreadyAWorker {
+                network: existing.display_name.clone(),
+            });
         }
         if context.own_has_members {
             return Err(JoinRefusal::OwnNetworkHasMembers);
@@ -380,12 +415,18 @@ impl Memberships {
     /// Adds a membership the remote network approved. Refused by the same
     /// rules as [`Self::check_join`], so an approval that raced a second join
     /// cannot create a duplicate.
-    pub fn insert(&mut self, own: &NetworkId, membership: RemoteMembership) -> Result<(), JoinRefusal> {
+    pub fn insert(
+        &mut self,
+        own: &NetworkId,
+        membership: RemoteMembership,
+    ) -> Result<(), JoinRefusal> {
         self.check_join(own, &membership.network_id)?;
         // A second worker that raced the first is refused here too.
         if membership.role == RemoteRole::Worker && !membership.validator {
             if let Some(existing) = self.worker() {
-                return Err(JoinRefusal::AlreadyAWorker { network: existing.display_name.clone() });
+                return Err(JoinRefusal::AlreadyAWorker {
+                    network: existing.display_name.clone(),
+                });
             }
         }
         self.remote.push(membership);
@@ -406,11 +447,9 @@ impl Memberships {
     /// 5.0). Returns whether any changed.
     pub fn assign_inference_ports(&mut self, own_port: u16) -> bool {
         // Only the network this machine works for has an inference server.
-        let Some(index) = self
-            .remote
-            .iter()
-            .position(|m| m.role == RemoteRole::Worker && !m.validator && m.inference_port.is_none())
-        else {
+        let Some(index) = self.remote.iter().position(|m| {
+            m.role == RemoteRole::Worker && !m.validator && m.inference_port.is_none()
+        }) else {
             return false;
         };
         let port = self.next_inference_port(own_port);
@@ -457,7 +496,10 @@ impl Memberships {
             || self
                 .remote
                 .iter()
-                .filter(|m| m.display_name.eq_ignore_ascii_case(&membership.display_name))
+                .filter(|m| {
+                    m.display_name
+                        .eq_ignore_ascii_case(&membership.display_name)
+                })
                 .count()
                 > 1;
         Some(if collides {
@@ -474,11 +516,16 @@ pub fn membership_dir(id: &NetworkId) -> PathBuf {
 }
 
 pub(crate) fn membership_dir_in(root: &std::path::Path, id: &NetworkId) -> PathBuf {
-    let safe: String = id
-        .0
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .collect();
+    let safe: String =
+        id.0.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
     root.join("networks").join(safe)
 }
 
@@ -491,7 +538,8 @@ pub fn membership_trust_path(id: &NetworkId) -> PathBuf {
 mod tests {
     #[test]
     fn a_file_belongs_to_the_network_that_brought_it_and_counts_against_its_quota() {
-        let root = std::env::temp_dir().join(format!("pom-owned-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("pom-owned-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).unwrap();
         let b = NetworkId::new("bbbb-owned");
         let c = NetworkId::new("cccc-owned");
@@ -499,10 +547,15 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let path = file.to_string_lossy().to_string();
         tag_file_in(&root, &b, &path, 5 << 30).unwrap();
-        assert_eq!(owner_of_in(&root, &[b.clone(), c.clone()], &path), Some(b.clone()));
+        assert_eq!(
+            owner_of_in(&root, &[b.clone(), c.clone()], &path),
+            Some(b.clone())
+        );
         assert_eq!(owned_bytes_in(&root, &b), 5 << 30);
         assert_eq!(owned_bytes_in(&root, &c), 0);
-        let quotas = MembershipQuotas { disk_bytes: Some(8 << 30) };
+        let quotas = MembershipQuotas {
+            disk_bytes: Some(8 << 30),
+        };
         assert!(disk_quota_refusal(&quotas, owned_bytes_in(&root, &b), 2 << 30).is_none());
         assert!(disk_quota_refusal(&quotas, owned_bytes_in(&root, &b), 4 << 30).is_some());
         // A file gone from disk no longer counts.
@@ -516,13 +569,21 @@ mod tests {
     #[test]
     fn only_the_worker_membership_gets_an_inference_port() {
         let mut memberships = Memberships::default();
-        memberships.remote.push(membership("v", "V", RemoteRole::Visitor));
+        memberships
+            .remote
+            .push(membership("v", "V", RemoteRole::Visitor));
         let mut validator = membership("x", "X", RemoteRole::Worker);
         validator.validator = true;
         memberships.remote.push(validator);
-        memberships.remote.push(membership("c", "C", RemoteRole::Worker));
+        memberships
+            .remote
+            .push(membership("c", "C", RemoteRole::Worker));
         assert!(memberships.assign_inference_ports(8181));
-        let ports: Vec<_> = memberships.remote.iter().map(|m| m.inference_port).collect();
+        let ports: Vec<_> = memberships
+            .remote
+            .iter()
+            .map(|m| m.inference_port)
+            .collect();
         assert_eq!(ports, vec![None, None, Some(8182)]);
         assert!(!memberships.assign_inference_ports(8181));
     }
@@ -555,7 +616,8 @@ mod tests {
     #[test]
     fn memberships_round_trip() {
         let mut m = Memberships::default();
-        m.remote.push(membership("abcdef", "Lab", RemoteRole::Worker));
+        m.remote
+            .push(membership("abcdef", "Lab", RemoteRole::Worker));
         let text = serde_json::to_string(&m).unwrap();
         assert!(text.contains("\"role\":\"worker\""));
         let back: Memberships = serde_json::from_str(&text).unwrap();
@@ -573,11 +635,14 @@ mod tests {
     fn one_membership_per_network_whatever_the_role() {
         let own = NetworkId::new("own");
         let mut m = Memberships::default();
-        m.insert(&own, membership("b", "B", RemoteRole::Visitor)).unwrap();
+        m.insert(&own, membership("b", "B", RemoteRole::Visitor))
+            .unwrap();
         let again = membership("b", "B", RemoteRole::Worker);
         assert_eq!(
             m.insert(&own, again),
-            Err(JoinRefusal::AlreadyMember { role: RemoteRole::Visitor })
+            Err(JoinRefusal::AlreadyMember {
+                role: RemoteRole::Visitor
+            })
         );
         assert_eq!(m.remote.len(), 1);
         assert!(m.remove(&NetworkId::new("b")).is_some());
@@ -590,18 +655,25 @@ mod tests {
         let free = JoinContext::default();
         let mut m = Memberships::default();
         assert!(m.check_worker_join(RemoteRole::Worker, false, free).is_ok());
-        m.insert(&own, membership("c", "C", RemoteRole::Worker)).unwrap();
+        m.insert(&own, membership("c", "C", RemoteRole::Worker))
+            .unwrap();
         assert_eq!(m.worker().unwrap().display_name, "C");
         assert_eq!(
             m.check_worker_join(RemoteRole::Worker, false, free),
-            Err(JoinRefusal::AlreadyAWorker { network: "C".into() })
+            Err(JoinRefusal::AlreadyAWorker {
+                network: "C".into()
+            })
         );
         assert!(m.check_worker_join(RemoteRole::Worker, true, free).is_ok());
-        assert!(m.check_worker_join(RemoteRole::Visitor, false, free).is_ok());
+        assert!(m
+            .check_worker_join(RemoteRole::Visitor, false, free)
+            .is_ok());
         let mut validator = membership("v", "V", RemoteRole::Worker);
         validator.validator = true;
         m.insert(&own, validator).unwrap();
-        assert!(m.insert(&own, membership("d", "D", RemoteRole::Worker)).is_err());
+        assert!(m
+            .insert(&own, membership("d", "D", RemoteRole::Worker))
+            .is_err());
         assert_eq!(m.worker().unwrap().display_name, "C");
     }
 
@@ -612,40 +684,74 @@ mod tests {
         m.remote.push(membership("d", "D", RemoteRole::Worker));
         assert_eq!(m.keep_one_worker(), vec!["D".to_string()]);
         assert_eq!(m.worker().unwrap().display_name, "C");
-        assert_eq!(m.get(&NetworkId::new("d")).unwrap().role, RemoteRole::Visitor);
+        assert_eq!(
+            m.get(&NetworkId::new("d")).unwrap().role,
+            RemoteRole::Visitor
+        );
         assert!(m.keep_one_worker().is_empty());
     }
 
     #[test]
     fn a_worker_join_respects_the_own_network() {
         let m = Memberships::default();
-        let populated = JoinContext { own_has_members: true, ..Default::default() };
+        let populated = JoinContext {
+            own_has_members: true,
+            ..Default::default()
+        };
         assert_eq!(
             m.check_worker_join(RemoteRole::Worker, false, populated),
             Err(JoinRefusal::OwnNetworkHasMembers)
         );
-        let serving = JoinContext { own_serving: true, ..Default::default() };
+        let serving = JoinContext {
+            own_serving: true,
+            ..Default::default()
+        };
         assert_eq!(
             m.check_worker_join(RemoteRole::Worker, false, serving),
             Err(JoinRefusal::OwnNetworkServing)
         );
-        let confirmed = JoinContext { own_serving: true, unload_own: true, ..Default::default() };
-        assert!(m.check_worker_join(RemoteRole::Worker, false, confirmed).is_ok());
+        let confirmed = JoinContext {
+            own_serving: true,
+            unload_own: true,
+            ..Default::default()
+        };
+        assert!(m
+            .check_worker_join(RemoteRole::Worker, false, confirmed)
+            .is_ok());
     }
 
     #[test]
     fn labels_disambiguate_colliding_names() {
         let mut m = Memberships::default();
-        m.remote.push(membership("aaaa1111", "Lab", RemoteRole::Visitor));
-        m.remote.push(membership("bbbb2222", "lab", RemoteRole::Visitor));
-        m.remote.push(membership("cccc3333", "Home", RemoteRole::Visitor));
-        m.remote.push(membership("dddd4444", "Solo", RemoteRole::Visitor));
-        assert_eq!(m.label("Mine", &NetworkId::new("aaaa1111")).unwrap(), "Lab (aaaa)");
-        assert_eq!(m.label("home", &NetworkId::new("cccc3333")).unwrap(), "Home (cccc)");
-        assert_eq!(m.label("Mine", &NetworkId::new("dddd4444")).unwrap(), "Solo");
+        m.remote
+            .push(membership("aaaa1111", "Lab", RemoteRole::Visitor));
+        m.remote
+            .push(membership("bbbb2222", "lab", RemoteRole::Visitor));
+        m.remote
+            .push(membership("cccc3333", "Home", RemoteRole::Visitor));
+        m.remote
+            .push(membership("dddd4444", "Solo", RemoteRole::Visitor));
+        assert_eq!(
+            m.label("Mine", &NetworkId::new("aaaa1111")).unwrap(),
+            "Lab (aaaa)"
+        );
+        assert_eq!(
+            m.label("home", &NetworkId::new("cccc3333")).unwrap(),
+            "Home (cccc)"
+        );
+        assert_eq!(
+            m.label("Mine", &NetworkId::new("dddd4444")).unwrap(),
+            "Solo"
+        );
         assert!(m.find_by_label("Lab").is_err());
-        assert_eq!(m.find_by_label("bbbb").unwrap().unwrap().display_name, "lab");
-        assert_eq!(m.find_by_label("solo").unwrap().unwrap().display_name, "Solo");
+        assert_eq!(
+            m.find_by_label("bbbb").unwrap().unwrap().display_name,
+            "lab"
+        );
+        assert_eq!(
+            m.find_by_label("solo").unwrap().unwrap().display_name,
+            "Solo"
+        );
         assert!(m.find_by_label("nowhere").unwrap().is_none());
     }
 

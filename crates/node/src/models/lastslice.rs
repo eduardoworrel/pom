@@ -67,7 +67,11 @@ pub const MAX_AUTOMATIC_ATTEMPTS: u32 = 3;
 /// first crash shows the failure instead of trying again. Elsewhere the
 /// relaunch is invisible and the full budget stays. The in-process retries
 /// (the engine returned an error) keep `MAX_AUTOMATIC_ATTEMPTS` everywhere.
-pub const MAX_PROCESS_RESUMES: u32 = if cfg!(windows) { 1 } else { MAX_AUTOMATIC_ATTEMPTS };
+pub const MAX_PROCESS_RESUMES: u32 = if cfg!(windows) {
+    1
+} else {
+    MAX_AUTOMATIC_ATTEMPTS
+};
 
 /// What startup found recorded.
 ///

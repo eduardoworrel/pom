@@ -86,8 +86,6 @@ mod db;
 mod decisions;
 #[path = "backend/delegation.rs"]
 mod delegation;
-#[path = "backend/remote_management.rs"]
-mod remote_management;
 #[path = "backend/deploy/mod.rs"]
 mod deploy;
 #[path = "models/deployment.rs"]
@@ -100,7 +98,8 @@ mod direct;
 mod direct_lab;
 #[path = "network/discovery.rs"]
 mod discovery;
-mod instances;
+#[path = "inference/engine_log.rs"]
+mod engine_log;
 #[path = "inference/engine_telemetry.rs"]
 mod engine_telemetry;
 #[path = "enterprise_p2p.rs"]
@@ -135,6 +134,7 @@ mod infer_tunnel;
 mod initial_ports;
 #[path = "utils/instance_lock.rs"]
 mod instance_lock;
+mod instances;
 #[path = "models/lastslice.rs"]
 mod lastslice;
 #[path = "inference/link.rs"]
@@ -168,8 +168,6 @@ mod model_provider;
 mod model_provider_backend;
 #[path = "network/network.rs"]
 mod network;
-#[path = "network/registry.rs"]
-mod registry;
 #[path = "network/network_chat.rs"]
 mod network_chat;
 #[path = "network/network_chat_policy.rs"]
@@ -244,9 +242,13 @@ pub mod quic_policy;
 #[path = "backend/quota.rs"]
 mod quota;
 mod rag;
+#[path = "network/registry.rs"]
+mod registry;
 #[path = "inference/relay.rs"]
 mod relay;
 mod relay_pass;
+#[path = "backend/remote_management.rs"]
+mod remote_management;
 #[path = "backend/reqlog.rs"]
 mod reqlog;
 #[path = "utils/respawn.rs"]
@@ -257,8 +259,6 @@ pub mod route;
 pub mod route_plan;
 #[path = "inference/runtime.rs"]
 mod runtime;
-#[path = "inference/engine_log.rs"]
-mod engine_log;
 #[path = "inference/scheduler.rs"]
 mod scheduler;
 #[path = "backend/serve.rs"]
@@ -1001,7 +1001,9 @@ async fn async_main(
                 *config = migrated;
                 config.save()?;
                 crate::webui::standby::discard();
-                info!("the own network is back from standby; the other network is now a membership");
+                info!(
+                    "the own network is back from standby; the other network is now a membership"
+                );
             }
             Ok(false) => {}
             Err(err) => warn!(
@@ -1013,7 +1015,10 @@ async fn async_main(
         // worker memberships keeps the first (single-network workers spec).
         let demoted = config.memberships.keep_one_worker();
         if !demoted.is_empty() {
-            warn!("a machine works for one network; now a visitor in: {}", demoted.join(", "));
+            warn!(
+                "a machine works for one network; now a visitor in: {}",
+                demoted.join(", ")
+            );
         }
         // The worker membership saved before it had an inference port gets one.
         let own_port = config.inference_port_or_default();
@@ -1531,10 +1536,12 @@ pub(crate) fn spawn_pkarr_bootstrap(
                 entry.1 = now + pkarr_bootstrap_wait(entry.0);
                 let addr = match crate::network_lobby::dev_dial_override(&key) {
                     Some(addr) => Some(addr),
-                    None => tokio::time::timeout(Duration::from_secs(10), node.resolve_dial_addr(&key))
-                        .await
-                        .ok()
-                        .flatten(),
+                    None => {
+                        tokio::time::timeout(Duration::from_secs(10), node.resolve_dial_addr(&key))
+                            .await
+                            .ok()
+                            .flatten()
+                    }
                 };
                 let Some(addr) = addr else {
                     debug!("pkarr: {key} has no dialable record yet");
@@ -1816,7 +1823,9 @@ async fn start_p2p_stack(args: P2pStackArgs) -> Result<P2pStack> {
                 // claiming its own network's cluster (spec 2026-11-28).
                 if let Some(registry) = crate::registry::get() {
                     for id in registry.remote_ids() {
-                        let Some(remote) = registry.get(&id) else { continue };
+                        let Some(remote) = registry.get(&id) else {
+                            continue;
+                        };
                         if remote.is_detached() {
                             continue;
                         }
@@ -1904,9 +1913,7 @@ fn spawn_gateway_companions(gw_state: &GatewayState, database: &Arc<db::PomDb>, 
     crate::webui::network::spawn_demo_membership_authorizer(gw_state.clone());
     crate::metering::spawn_refresher(gw_state.clone());
     #[cfg(unix)]
-    if let Some(socket) =
-        crate::plugin_host_api::socket_path_for(&crate::config::project_root())
-    {
+    if let Some(socket) = crate::plugin_host_api::socket_path_for(&crate::config::project_root()) {
         if let Err(error) =
             crate::plugin_host_api::spawn_unix_server(gw_state.clone(), socket.clone())
         {

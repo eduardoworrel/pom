@@ -483,7 +483,10 @@ pub struct Config {
     /// The networks this node joined besides its own, each as a visitor or a
     /// worker (`crate::memberships`). The own network stays in the fields of
     /// this struct and is always on.
-    #[serde(default, skip_serializing_if = "crate::memberships::Memberships::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::memberships::Memberships::is_empty"
+    )]
     pub memberships: crate::memberships::Memberships,
     /// Set only on a remote membership's runtime config (never saved): the
     /// network an inference call with no network header belongs to there,
@@ -1502,17 +1505,20 @@ mod tests {
     fn a_membership_contexts_config_never_overwrites_the_machines_own() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("own.json");
-        let mut own: Config = serde_json::from_value(serde_json::json!({"connection_key": "own-key", "profile": "admin"})).unwrap();
+        let mut own: Config = serde_json::from_value(
+            serde_json::json!({"connection_key": "own-key", "profile": "admin"}),
+        )
+        .unwrap();
         own.saved_at = Some(path.clone());
         own.save().unwrap();
         let mut membership = own.clone();
         membership.connection_key = "their-key".into();
         membership.serving_network = Some(crate::memberships::NetworkId::new("c-net"));
         membership.save().unwrap();
-        let back: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let back: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(back["connection_key"], "own-key");
     }
-
 
     #[test]
     fn network_settings_from_an_older_principal_allow_every_relay() {
@@ -2473,7 +2479,6 @@ mod tests {
     }
 }
 
-
 /// A set of this node's GPUs, by the index the node publishes in
 /// `system.gpus[]` (the number the dashboard shows). The JSON form is the
 /// sorted list of indices, `[0, 1]`. A deployment that carries no set
@@ -2522,16 +2527,23 @@ impl GpuSet {
 }
 
 impl Serialize for GpuSet {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
         self.indices().serialize(serializer)
     }
 }
 
 impl<'de> Deserialize<'de> for GpuSet {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
         let indices = Vec::<u32>::deserialize(deserializer)?;
         if let Some(index) = indices.iter().find(|index| **index >= 64) {
-            return Err(serde::de::Error::custom(format!("GPU index {index} is out of range")));
+            return Err(serde::de::Error::custom(format!(
+                "GPU index {index} is out of range"
+            )));
         }
         Ok(Self::from_indices(indices))
     }

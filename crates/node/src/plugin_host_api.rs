@@ -791,7 +791,14 @@ fn raise_notice(state: &GatewayState, code: &str, body: &Value) -> Result<String
     };
     state
         .plugins
-        .plugin_confirm(code, title, body["body"].as_str(), level, &actions, expires_in_s)
+        .plugin_confirm(
+            code,
+            title,
+            body["body"].as_str(),
+            level,
+            &actions,
+            expires_in_s,
+        )
         .map_err(message_refusal)
 }
 
@@ -846,9 +853,9 @@ pub(crate) async fn event(
         return refuse(StatusCode::BAD_REQUEST, "type is required");
     };
     let payload = body.get("payload").cloned().unwrap_or(Value::Null);
-    if serde_json::to_vec(&payload)
-        .map_or(true, |bytes| bytes.len() > crate::plugins::MAX_PLUGIN_MESSAGE_BYTES)
-    {
+    if serde_json::to_vec(&payload).map_or(true, |bytes| {
+        bytes.len() > crate::plugins::MAX_PLUGIN_MESSAGE_BYTES
+    }) {
         return refuse(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large");
     }
     // The notice is checked before anything is sent: a bad one refuses the event.
@@ -1260,7 +1267,10 @@ mod tests {
     async fn mcp_client(
         base: &str,
         query: &str,
-    ) -> (rmcp::service::RunningService<rmcp::RoleClient, Messages>, Messages) {
+    ) -> (
+        rmcp::service::RunningService<rmcp::RoleClient, Messages>,
+        Messages,
+    ) {
         use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
         use rmcp::ServiceExt;
         let messages = Messages::default();
@@ -1288,7 +1298,8 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::ACCEPTED);
-        let expected = json!({"plugin": "chat", "type": "message.received", "payload": {"from": "ana"}});
+        let expected =
+            json!({"plugin": "chat", "type": "message.received", "payload": {"from": "ana"}});
         tokio::time::timeout(Duration::from_secs(10), async {
             while opened_messages.0.lock().unwrap().is_empty() {
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1472,7 +1483,10 @@ mod tests {
             answer_as(&state, None, with_key.clone(), &id, "approve").await,
             StatusCode::FORBIDDEN
         );
-        with_key.insert(crate::auth::INTERNAL_NODE_REQUEST_HEADER, "1".parse().unwrap());
+        with_key.insert(
+            crate::auth::INTERNAL_NODE_REQUEST_HEADER,
+            "1".parse().unwrap(),
+        );
         assert_eq!(
             answer_as(
                 &state,
@@ -1516,7 +1530,10 @@ mod tests {
         let (state, token) = state_with_plugin().await;
         let id = open_confirmation(&state, &token).await;
         let mut signed = HeaderMap::new();
-        signed.insert(crate::auth::CONTROL_SIGNATURE_HEADER, "envelope".parse().unwrap());
+        signed.insert(
+            crate::auth::CONTROL_SIGNATURE_HEADER,
+            "envelope".parse().unwrap(),
+        );
         assert_eq!(
             answer_as(
                 &state,
@@ -1609,10 +1626,19 @@ mod tests {
         assert_eq!(response.status(), StatusCode::ACCEPTED);
         let body = crate::gateway::testkit::body_of(response).await;
         let id = body["notice_id"].as_str().expect("notice id").to_owned();
-        assert_eq!(answer(&fixture.state, &id, "nope").await, StatusCode::BAD_REQUEST);
-        assert_eq!(answer(&fixture.state, "unknown", "send").await, StatusCode::NOT_FOUND);
+        assert_eq!(
+            answer(&fixture.state, &id, "nope").await,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            answer(&fixture.state, "unknown", "send").await,
+            StatusCode::NOT_FOUND
+        );
         assert_eq!(answer(&fixture.state, &id, "send").await, StatusCode::OK);
-        assert_eq!(answer(&fixture.state, &id, "discard").await, StatusCode::CONFLICT);
+        assert_eq!(
+            answer(&fixture.state, &id, "discard").await,
+            StatusCode::CONFLICT
+        );
         let answers = wait_answers(&fixture, 1).await;
         assert_eq!(
             answers,
@@ -1638,7 +1664,10 @@ mod tests {
         let answers = wait_answers(&fixture, 1).await;
         assert_eq!(answers[0]["notice_id"], id.as_str());
         assert_eq!(answers[0]["action"], "expired");
-        assert_eq!(answer(&fixture.state, &id, "approve").await, StatusCode::CONFLICT);
+        assert_eq!(
+            answer(&fixture.state, &id, "approve").await,
+            StatusCode::CONFLICT
+        );
         crate::plugins::tests::plugin_tools_uninstall(&fixture.chat).await;
     }
 
@@ -1844,5 +1873,4 @@ mod tests {
         assert!(plain.get("notice").is_none());
         assert_eq!(with_notice(json!("text"), "n3", &notify), json!("text"));
     }
-
 }

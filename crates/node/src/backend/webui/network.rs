@@ -659,7 +659,10 @@ pub(crate) fn spawn_network_settings_ratchet(state: GatewayState) {
             let config = state.auth.read().await;
             (
                 config.profile,
-                config.memberships.worker().map(|m| m.network.demo_mode_active),
+                config
+                    .memberships
+                    .worker()
+                    .map(|m| m.network.demo_mode_active),
             )
         };
         let own_principal = state
@@ -827,7 +830,8 @@ impl DemoAuthorizer {
                 // Leaving the worker network: the own network decides again,
                 // and a plain member there waits for its principal (false).
                 std::mem::take(&mut self.had_worker).then(|| {
-                    crate::user_session::demo_authorization(env, None, own_principal).unwrap_or(false)
+                    crate::user_session::demo_authorization(env, None, own_principal)
+                        .unwrap_or(false)
                 })
             }
             DemoTick::Answer(allowed) => {
@@ -862,7 +866,10 @@ pub(crate) fn spawn_demo_membership_authorizer(state: GatewayState) {
             tick.tick().await;
             let (profile, worker) = {
                 let config = state.auth.read().await;
-                (config.profile, config.memberships.worker().map(|m| m.network_id.clone()))
+                (
+                    config.profile,
+                    config.memberships.worker().map(|m| m.network_id.clone()),
+                )
             };
             let seen = match &worker {
                 None => DemoTick::NoWorker,
@@ -878,9 +885,11 @@ pub(crate) fn spawn_demo_membership_authorizer(state: GatewayState) {
                 .admin_trust
                 .effective_authority(&state.authority_principal, profile)
                 == Some(crate::admin_trust::EffectiveAuthority::Principal);
-            if let Some(allowed) =
-                authorizer.tick(seen, crate::user_session::demo_mode_active_env(), own_principal)
-            {
+            if let Some(allowed) = authorizer.tick(
+                seen,
+                crate::user_session::demo_mode_active_env(),
+                own_principal,
+            ) {
                 crate::user_session::set_demo_authorized(allowed);
             }
             let (DemoTick::Answer(allowed), Some(id)) = (seen, worker) else {

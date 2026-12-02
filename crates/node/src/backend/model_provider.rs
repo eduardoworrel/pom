@@ -100,9 +100,16 @@ pub(crate) struct DownloadRequest {
 /// weights, the configuration, the tokenizer and the chat template.
 pub(crate) fn is_folder_file(filename: &str) -> bool {
     let lower = filename.to_ascii_lowercase();
-    [".safetensors", ".json", ".jinja", ".txt", ".model", ".tiktoken"]
-        .iter()
-        .any(|extension| lower.ends_with(extension))
+    [
+        ".safetensors",
+        ".json",
+        ".jinja",
+        ".txt",
+        ".model",
+        ".tiktoken",
+    ]
+    .iter()
+    .any(|extension| lower.ends_with(extension))
 }
 
 /// `?node_id=` on the download routes that name a download by id, and on the
@@ -2331,12 +2338,13 @@ mod tests {
             destination: None,
             folder,
         };
-        assert!(request("model-00001-of-00002.safetensors", true).identity().is_ok());
+        assert!(request("model-00001-of-00002.safetensors", true)
+            .identity()
+            .is_ok());
         assert!(request("config.json", true).identity().is_ok());
         assert!(request("chat_template.jinja", true).identity().is_ok());
         assert!(request("pytorch_model.bin", true).identity().is_err());
         assert!(request("model.safetensors", false).identity().is_err());
         assert!(request("model.gguf", false).identity().is_ok());
     }
-
 }

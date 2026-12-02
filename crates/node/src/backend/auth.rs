@@ -587,9 +587,9 @@ where
 /// (`crate::registry`). A test bench that never sets it keeps the
 /// connection key alone.
 pub(crate) fn set_member_oracle(network: std::sync::Arc<crate::network::Network>) {
-    crate::registry::install(std::sync::Arc::new(
-        crate::registry::NetworkRegistry::new(network),
-    ));
+    crate::registry::install(std::sync::Arc::new(crate::registry::NetworkRegistry::new(
+        network,
+    )));
 }
 
 /// The network context a call belongs to. `Ok(None)` when no registry was
@@ -1358,7 +1358,9 @@ where
             Some(principal) => Some(principal),
             None => panel_principal(&gateway, parts).await,
         };
-        if crate::plugins::operator_panel_request(&gateway, principal.as_ref(), &parts.headers).await {
+        if crate::plugins::operator_panel_request(&gateway, principal.as_ref(), &parts.headers)
+            .await
+        {
             return Ok(PluginToolsAuth);
         }
         if candidates.is_empty() {
@@ -1373,7 +1375,14 @@ where
 mod registry_membership_tests {
     use super::*;
 
-    fn trust_of(seed: u8, dir: &std::path::Path) -> (std::sync::Arc<crate::admin_trust::AdminTrust>, String, String) {
+    fn trust_of(
+        seed: u8,
+        dir: &std::path::Path,
+    ) -> (
+        std::sync::Arc<crate::admin_trust::AdminTrust>,
+        String,
+        String,
+    ) {
         let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
         let node_id = crate::identity::NodeId::from_pubkey(&key.verifying_key()).0;
         let principal = crate::admin_trust::AuthorityPrincipal::from_signing_key(
@@ -1392,7 +1401,10 @@ mod registry_membership_tests {
         (std::sync::Arc::new(trust), node_id, pubkey)
     }
 
-    async fn network(node: &str, trust: std::sync::Arc<crate::admin_trust::AdminTrust>) -> std::sync::Arc<crate::network::Network> {
+    async fn network(
+        node: &str,
+        trust: std::sync::Arc<crate::admin_trust::AdminTrust>,
+    ) -> std::sync::Arc<crate::network::Network> {
         let auth: AuthState = std::sync::Arc::new(tokio::sync::RwLock::new(
             serde_json::from_value(serde_json::json!({"profile": "admin"})).unwrap(),
         ));
@@ -1406,28 +1418,33 @@ mod registry_membership_tests {
 
     #[test]
     fn a_call_naming_a_membership_must_carry_that_networks_key() {
-        let mut config: Config =
-            serde_json::from_value(serde_json::json!({"profile": "admin", "connection_key": "own-key"}))
-                .unwrap();
-        config.memberships.remote.push(crate::memberships::RemoteMembership {
-            network_id: crate::memberships::NetworkId::new("b"),
-            display_name: "B".into(),
-            role: crate::memberships::RemoteRole::Visitor,
-            connection_key: "b-key".into(),
-            network: Default::default(),
-            bootstrap_nodes: vec![],
-            relay_peers: vec![],
-            delegated: false,
-            quotas: Default::default(),
-            joined_at: 0,
-            inference_port: None,
-            validator: false,
-        });
+        let mut config: Config = serde_json::from_value(
+            serde_json::json!({"profile": "admin", "connection_key": "own-key"}),
+        )
+        .unwrap();
+        config
+            .memberships
+            .remote
+            .push(crate::memberships::RemoteMembership {
+                network_id: crate::memberships::NetworkId::new("b"),
+                display_name: "B".into(),
+                role: crate::memberships::RemoteRole::Visitor,
+                connection_key: "b-key".into(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: None,
+                validator: false,
+            });
         let b = crate::registry::CallNetwork(crate::memberships::NetworkId::new("b"));
         // A membership runtime's config takes its own network's key.
-        let mut serving: Config =
-            serde_json::from_value(serde_json::json!({"profile": "worker", "connection_key": "b-key"}))
-                .unwrap();
+        let mut serving: Config = serde_json::from_value(
+            serde_json::json!({"profile": "worker", "connection_key": "b-key"}),
+        )
+        .unwrap();
         serving.serving_network = Some(crate::memberships::NetworkId::new("b"));
         assert!(internal_token_for_call(&serving, Some(&b), "b-key"));
         let c = crate::registry::CallNetwork(crate::memberships::NetworkId::new("c"));
@@ -1449,12 +1466,17 @@ mod registry_membership_tests {
         registry.insert(b_id.clone(), network("me", b_trust).await);
 
         let mut extensions = axum::http::Extensions::new();
-        extensions.insert(crate::serve::TransportPeer { node_id: b_admin, pubkey: b_admin_pk });
+        extensions.insert(crate::serve::TransportPeer {
+            node_id: b_admin,
+            pubkey: b_admin_pk,
+        });
         assert!(!caller_is_member_in(Some(&registry), &extensions).await);
         extensions.insert(crate::registry::CallNetwork(b_id));
         assert!(caller_is_member_in(Some(&registry), &extensions).await);
         // A network this node never joined has no members at all.
-        extensions.insert(crate::registry::CallNetwork(crate::memberships::NetworkId::new("c")));
+        extensions.insert(crate::registry::CallNetwork(
+            crate::memberships::NetworkId::new("c"),
+        ));
         assert!(!caller_is_member_in(Some(&registry), &extensions).await);
         let _ = std::fs::remove_dir_all(dir);
     }

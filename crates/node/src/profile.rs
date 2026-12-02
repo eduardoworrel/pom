@@ -88,6 +88,9 @@ mod rename_tests {
     fn profiles_saved_under_the_old_names_still_load() {
         let old: Vec<NodeProfile> = serde_json::from_str(r#"["node","infer"]"#).unwrap();
         assert_eq!(old, vec![NodeProfile::Worker, NodeProfile::Visitor]);
-        assert_eq!(serde_json::to_string(&NodeProfile::Worker).unwrap(), r#""worker""#);
+        assert_eq!(
+            serde_json::to_string(&NodeProfile::Worker).unwrap(),
+            r#""worker""#
+        );
     }
 }

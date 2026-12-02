@@ -468,7 +468,9 @@ plugin (the `/proc`, `/dev/shm` and namespace points are Linux's):
 
 - it reads and writes only its home `<data dir>/<code>/`, the workspace and
   the model folders, and reads the system folders, its install folder and its
-  `read_paths`; the data folder (`pom.json`, the node's keys, `pom.db`) and
+  `read_paths`; a development build also reads its mounted source folder
+  (`plugin_dev::with_source_readable`), where what it prepared (an engine
+  runtime) stays; the data folder (`pom.json`, the node's keys, `pom.db`) and
   every other plugin's home are out of reach;
 - its database moves into its home and a symlink stays at `POM_PLUGIN_DB`
   (SQLite follows it and keeps its `-wal` beside the real file); a plain file

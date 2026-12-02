@@ -1568,6 +1568,9 @@ mod launch_result_tests {
             { "node_id": "m", "dispatched": false, "error": "HTTP 409: serving_elsewhere" },
         ] });
         let message = super::undispatched_targets(&refused).unwrap();
-        assert!(message.contains("m: HTTP 409: serving_elsewhere"), "{message}");
+        assert!(
+            message.contains("m: HTTP 409: serving_elsewhere"),
+            "{message}"
+        );
     }
 }

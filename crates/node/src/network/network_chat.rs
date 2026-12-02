@@ -1317,7 +1317,11 @@ pub(crate) fn remote_chat(id: &crate::memberships::NetworkId) -> Option<Arc<Netw
 pub(crate) fn remote_chats() -> Vec<(crate::memberships::NetworkId, Arc<NetworkChat>)> {
     REMOTE_CHATS
         .read()
-        .map(|map| map.iter().map(|(id, chat)| (id.clone(), chat.clone())).collect())
+        .map(|map| {
+            map.iter()
+                .map(|(id, chat)| (id.clone(), chat.clone()))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1340,11 +1344,15 @@ pub(crate) fn start_membership_chat(
                 Some(sender) => {
                     if let Err(error) = sender.send((network.clone(), outbound)).await {
                         let (_, outbound) = error.0;
-                        let _ = outbound.reply.send(ChatResponse::rejected("endpoint_unavailable"));
+                        let _ = outbound
+                            .reply
+                            .send(ChatResponse::rejected("endpoint_unavailable"));
                     }
                 }
                 None => {
-                    let _ = outbound.reply.send(ChatResponse::rejected("endpoint_unavailable"));
+                    let _ = outbound
+                        .reply
+                        .send(ChatResponse::rejected("endpoint_unavailable"));
                 }
             }
         }
@@ -1377,6 +1385,9 @@ pub(crate) fn insert_remote_chat_for_test(
     auth: Arc<RwLock<crate::config::Config>>,
 ) -> Arc<NetworkChat> {
     let (chat, _queue) = NetworkChat::new(database, auth, true);
-    REMOTE_CHATS.write().unwrap().insert(id.clone(), chat.clone());
+    REMOTE_CHATS
+        .write()
+        .unwrap()
+        .insert(id.clone(), chat.clone());
     chat
 }

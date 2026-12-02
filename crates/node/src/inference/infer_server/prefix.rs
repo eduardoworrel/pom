@@ -1088,9 +1088,15 @@ pub(super) async fn require_inference_auth(
     // On a remote membership's runtime a call naming no network is that
     // network's: its other nodes send no header (plan task 5.0).
     let mut parts = parts;
-    if parts.extensions.get::<crate::registry::CallNetwork>().is_none() {
+    if parts
+        .extensions
+        .get::<crate::registry::CallNetwork>()
+        .is_none()
+    {
         if let Some(network) = config.read().await.serving_network.clone() {
-            parts.extensions.insert(crate::registry::CallNetwork(network));
+            parts
+                .extensions
+                .insert(crate::registry::CallNetwork(network));
         }
     }
     let public_transport = {
@@ -1161,7 +1167,8 @@ async fn run_in_session_network(
         tracing::warn!(session = %wrong.session_id, route = %path, "inference call refused: the session belongs to another network");
         return session_of_another_network();
     }
-    next.run(Request::from_parts(parts, axum::body::Body::from(bytes))).await
+    next.run(Request::from_parts(parts, axum::body::Body::from(bytes)))
+        .await
 }
 
 pub(super) fn session_of_another_network() -> Response {

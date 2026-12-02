@@ -206,13 +206,25 @@ pub(crate) async fn member_layer(
                     .and_then(Value::as_str)
                     .map(str::to_owned);
                 match crate::openai::resolve_target(&state, &requested, hint.as_deref()).await {
-                    Ok(crate::openai::ModelTarget::Remote { network, label, model }) => {
+                    Ok(crate::openai::ModelTarget::Remote {
+                        network,
+                        label,
+                        model,
+                    }) => {
                         client_body["model"] = json!(model);
-                        if let Some(x_pom) = client_body.get_mut("x_pom").and_then(Value::as_object_mut) {
+                        if let Some(x_pom) =
+                            client_body.get_mut("x_pom").and_then(Value::as_object_mut)
+                        {
                             x_pom.remove("network");
                         }
-                        return delegate_to_membership(&state, &network, &label, parts.uri.path(), client_body)
-                            .await;
+                        return delegate_to_membership(
+                            &state,
+                            &network,
+                            &label,
+                            parts.uri.path(),
+                            client_body,
+                        )
+                        .await;
                     }
                     Ok(crate::openai::ModelTarget::Own(_)) => {}
                     Err(refusal) => return refusal.response(),
@@ -256,7 +268,14 @@ pub(crate) async fn member_layer(
         {
             Ok(answer) => {
                 let host = state.admin_trust.document().primary.node_id;
-                return relay(answer, Some(Spend { state: state.clone(), host, model }));
+                return relay(
+                    answer,
+                    Some(Spend {
+                        state: state.clone(),
+                        host,
+                        model,
+                    }),
+                );
             }
             Err(error) => tried.push(json!({ "node": peer.node_id, "error": error.to_string() })),
         }
@@ -350,8 +369,18 @@ async fn delegate_to_membership(
                     .admission_parts()
                     .map(|(_, trust)| trust.document().primary.node_id)
                     .unwrap_or_default();
-                let model = payload["body"]["model"].as_str().unwrap_or_default().to_string();
-                return relay(answer, Some(Spend { state: state.clone(), host, model }));
+                let model = payload["body"]["model"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                return relay(
+                    answer,
+                    Some(Spend {
+                        state: state.clone(),
+                        host,
+                        model,
+                    }),
+                );
             }
             Err(error) => tried.push(json!({ "node": peer.node_id, "error": error.to_string() })),
         }
@@ -1098,20 +1127,26 @@ mod tests {
     #[tokio::test]
     async fn a_membership_model_leaves_for_that_network_and_an_own_one_stays() {
         let state = testkit::state_with("home", vec![]).await;
-        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
-            network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
-            display_name: "B".into(),
-            role: crate::memberships::RemoteRole::Visitor,
-            connection_key: "kb".into(),
-            network: Default::default(),
-            bootstrap_nodes: vec![],
-            relay_peers: vec![],
-            delegated: false,
-            quotas: Default::default(),
-            joined_at: 0,
-            inference_port: None,
-            validator: false,
-        });
+        state
+            .auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(crate::memberships::RemoteMembership {
+                network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
+                display_name: "B".into(),
+                role: crate::memberships::RemoteRole::Visitor,
+                connection_key: "kb".into(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: None,
+                validator: false,
+            });
         state
             .database
             .insert_api_key(&crate::config::ApiKey {
@@ -1152,7 +1187,9 @@ mod tests {
         // A name no membership claims stays with this node, body intact.
         let answer = app.oneshot(ask("local-model")).await.unwrap();
         assert_eq!(answer.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX)
+            .await
+            .unwrap();
         assert!(String::from_utf8_lossy(&bytes).contains("local-model"));
     }
 
@@ -1163,20 +1200,26 @@ mod tests {
     #[tokio::test]
     async fn a_membership_decision_leaves_for_that_network_and_an_own_one_stays() {
         let state = testkit::state_with("home", vec![]).await;
-        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
-            network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
-            display_name: "B".into(),
-            role: crate::memberships::RemoteRole::Worker,
-            connection_key: "kb".into(),
-            network: Default::default(),
-            bootstrap_nodes: vec![],
-            relay_peers: vec![],
-            delegated: false,
-            quotas: Default::default(),
-            joined_at: 0,
-            inference_port: None,
-            validator: false,
-        });
+        state
+            .auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(crate::memberships::RemoteMembership {
+                network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
+                display_name: "B".into(),
+                role: crate::memberships::RemoteRole::Worker,
+                connection_key: "kb".into(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: None,
+                validator: false,
+            });
         state
             .database
             .insert_api_key(&crate::config::ApiKey {
@@ -1193,8 +1236,14 @@ mod tests {
             })
             .unwrap();
         let app = axum::Router::new()
-            .route("/v1/systemone", axum::routing::post(|| async { StatusCode::IM_A_TEAPOT }))
-            .route("/v1/decisions", axum::routing::post(|| async { StatusCode::IM_A_TEAPOT }))
+            .route(
+                "/v1/systemone",
+                axum::routing::post(|| async { StatusCode::IM_A_TEAPOT }),
+            )
+            .route(
+                "/v1/decisions",
+                axum::routing::post(|| async { StatusCode::IM_A_TEAPOT }),
+            )
             .with_state(state.clone())
             .layer(axum::middleware::from_fn_with_state(state, member_layer));
         let ask = |path: &str, model: &str| {
@@ -1208,7 +1257,8 @@ mod tests {
                 .unwrap()
         };
         for path in ["/v1/systemone", "/v1/decisions"] {
-            let (status, body) = code_of(app.clone().oneshot(ask(path, "m@B")).await.unwrap()).await;
+            let (status, body) =
+                code_of(app.clone().oneshot(ask(path, "m@B")).await.unwrap()).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}: {body}");
             assert_eq!(body["error"]["code"], "network_unreachable");
             let answer = app.clone().oneshot(ask(path, "local-model")).await.unwrap();
@@ -1236,20 +1286,26 @@ mod tests {
     #[tokio::test]
     async fn a_delegated_request_cannot_reach_a_membership_but_a_local_one_does() {
         let state = testkit::state_with("home", vec![]).await;
-        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
-            network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
-            display_name: "B".into(),
-            role: crate::memberships::RemoteRole::Visitor,
-            connection_key: "kb".into(),
-            network: Default::default(),
-            bootstrap_nodes: vec![],
-            relay_peers: vec![],
-            delegated: false,
-            quotas: Default::default(),
-            joined_at: 0,
-            inference_port: None,
-            validator: false,
-        });
+        state
+            .auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(crate::memberships::RemoteMembership {
+                network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
+                display_name: "B".into(),
+                role: crate::memberships::RemoteRole::Visitor,
+                connection_key: "kb".into(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: None,
+                validator: false,
+            });
         // An own visitor's request, run here by delegation: `m@B` is refused.
         let refusal = crate::openai::resolve_model_and_head(&state, "m@B".into(), None)
             .await
@@ -1269,20 +1325,26 @@ mod tests {
     #[tokio::test]
     async fn a_delegated_request_passes_the_layer_untouched() {
         let state = testkit::state_with("home", vec![]).await;
-        state.auth.write().await.memberships.remote.push(crate::memberships::RemoteMembership {
-            network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
-            display_name: "B".into(),
-            role: crate::memberships::RemoteRole::Visitor,
-            connection_key: "kb".into(),
-            network: Default::default(),
-            bootstrap_nodes: vec![],
-            relay_peers: vec![],
-            delegated: false,
-            quotas: Default::default(),
-            joined_at: 0,
-            inference_port: None,
-            validator: false,
-        });
+        state
+            .auth
+            .write()
+            .await
+            .memberships
+            .remote
+            .push(crate::memberships::RemoteMembership {
+                network_id: crate::memberships::NetworkId::new("bbbbbbbbbbbb"),
+                display_name: "B".into(),
+                role: crate::memberships::RemoteRole::Visitor,
+                connection_key: "kb".into(),
+                network: Default::default(),
+                bootstrap_nodes: vec![],
+                relay_peers: vec![],
+                delegated: false,
+                quotas: Default::default(),
+                joined_at: 0,
+                inference_port: None,
+                validator: false,
+            });
         let app = axum::Router::new()
             .route(
                 "/v1/chat/completions",

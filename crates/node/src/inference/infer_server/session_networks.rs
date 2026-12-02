@@ -49,7 +49,9 @@ impl SessionNetworks {
         for sid in sessions {
             if let Some((bound, _)) = bindings.get(sid) {
                 if bound != &owner {
-                    return Err(WrongNetwork { session_id: sid.clone() });
+                    return Err(WrongNetwork {
+                        session_id: sid.clone(),
+                    });
                 }
             }
         }
@@ -114,7 +116,10 @@ pub(crate) enum SessionCall {
 pub(crate) fn call_kind(path: &str) -> SessionCall {
     match path {
         "/v1/prefill" => SessionCall::Opens,
-        "/v1/step" | "/v1/step-stream" | "/v1/session/rewind" | "/v1/session/rollback"
+        "/v1/step"
+        | "/v1/step-stream"
+        | "/v1/session/rewind"
+        | "/v1/session/rollback"
         | "/v1/session/slot" => SessionCall::Uses,
         "/v1/session/release" => SessionCall::Releases,
         _ => SessionCall::None,
@@ -144,7 +149,11 @@ pub(crate) fn session_ids(body: &[u8]) -> Vec<String> {
         let len = u32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if let Some(head) = body.get(4..4usize.saturating_add(len)) {
             if let Ok(header) = serde_json::from_slice::<Header>(head) {
-                return header.items.into_iter().map(|item| item.session_id).collect();
+                return header
+                    .items
+                    .into_iter()
+                    .map(|item| item.session_id)
+                    .collect();
             }
             #[derive(serde::Deserialize)]
             struct Single {
@@ -223,7 +232,9 @@ mod tests {
         check_call(&table, "/v1/prefill", None, &frame(&["s"])).unwrap();
         assert_eq!(
             check_call(&table, "/v1/step", b().as_ref(), &frame(&["s"])),
-            Err(WrongNetwork { session_id: "s".into() })
+            Err(WrongNetwork {
+                session_id: "s".into()
+            })
         );
         check_call(&table, "/v1/step", None, &frame(&["s"])).unwrap();
         // Nor reopen it under its own network.
@@ -235,8 +246,20 @@ mod tests {
         let table = SessionNetworks::default();
         check_call(&table, "/v1/prefill", b().as_ref(), &frame(&["s"])).unwrap();
         assert!(check_call(&table, "/v1/session/rewind", None, br#"{"session_id":"s"}"#).is_err());
-        assert!(check_call(&table, "/v1/session/release", None, br#"{"session_id":"s"}"#).is_err());
-        check_call(&table, "/v1/session/release", b().as_ref(), br#"{"session_id":"s"}"#).unwrap();
+        assert!(check_call(
+            &table,
+            "/v1/session/release",
+            None,
+            br#"{"session_id":"s"}"#
+        )
+        .is_err());
+        check_call(
+            &table,
+            "/v1/session/release",
+            b().as_ref(),
+            br#"{"session_id":"s"}"#,
+        )
+        .unwrap();
         assert_eq!(table.len(), 0);
         // Released: the id is free again.
         check_call(&table, "/v1/prefill", None, &frame(&["s"])).unwrap();
