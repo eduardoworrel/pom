@@ -252,15 +252,16 @@ export function closeAgentConnections() {
 /**
  * One turn for an ACP agent: the person's text, images as image blocks,
  * files already inlined as text. The plugins the conversation opened with
- * `@` are named first, so the agent opens them through its `pom` MCP
- * extension (the node's `/mcp`).
+ * `@` are named first, so the agent reaches them through its `pom` MCP
+ * extension (the node's `/mcp`): `pom.plugin_tools` and `pom.call`, which
+ * need no MCP session (Goose speaks the sessionless revision).
  */
 export function agentPrompt(message: ChatMessage, openPlugins: string[]): ContentBlock[] {
   const blocks: ContentBlock[] = [];
   if (openPlugins.length > 0) {
     blocks.push({
       type: "text",
-      text: `[POM plugins opened in this conversation: ${openPlugins.join(", ")}. Before using their tools, open each one with the pom.open_plugin tool of the pom extension.]`,
+      text: `[POM plugins opened in this conversation: ${openPlugins.join(", ")}. Their tools are reached through the pom extension: see a plugin's tools with pom.plugin_tools (code = the plugin), then run one with pom.call (tool = its full name, arguments = its input).]`,
     });
   }
   const content = message.requestContent ?? message.content;

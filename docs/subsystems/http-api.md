@@ -1294,8 +1294,8 @@ another one (a peer's mutual TLS identity, the tunnel, a delegated request, a
 control signature or the node-to-node marker) gets `403
 {"error":"local_only"}`, even with a plugin-tools key; no credential is 401.
 The node's model/chat key remains inference-only. POM separately provisions a
-node-local plugin-tools key for the first-party `harness` and `openmausbot`
-agent integrations, stores each secret in `local_secrets`, and hands it only
+node-local plugin-tools key for the first-party `goose`, `harness` and
+`openmausbot` agent integrations, stores each secret in `local_secrets`, and hands it only
 to the matching plugin host in the optional `host.configure.mcp` object; it is
 never returned by plugin RPC. Other plugins receive no such key. The admin can
 turn an integration off by disabling `plugin_tools` on its managed key; revoking
@@ -1310,7 +1310,11 @@ description, destructive flag and input schema, nothing opened) and
 it, `pom.*` refused; for clients that do not reread the list); opening a plugin adds its tools, named
 `<code>.<name>`, and sends `notifications/tools/list_changed`. `?plugins=a,b`
 on the `initialize` request opens those plugins, and calling a closed plugin's
-tool opens it. A tool's failure, or the node's (no such tool, plugin not
+tool opens it. The sessionless revision (2026-07-28, which Goose speaks) is
+offered too: such a request, like any that arrives without an `initialize`,
+takes the node state from the request itself, opens only the plugins its own
+`?plugins=` names, and `pom.open_plugin` there describes the plugin's tools
+(as `pom.plugin_tools`) for `pom.call` instead of keeping anything open. A tool's failure, or the node's (no such tool, plugin not
 running, timeout), is a result with `isError: true` and the reason as text. A
 plugin's events (`POST /api/plugin-host/event`, `plugins-ui.md`) reach the
 sessions that have it open as `notifications/message` with

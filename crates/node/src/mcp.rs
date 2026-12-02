@@ -59,6 +59,10 @@ struct Session {
     open: Mutex<BTreeSet<String>>,
     peer: Mutex<Option<Peer<RoleServer>>>,
     state: OnceLock<GatewayState>,
+    /// A request of a protocol revision without sessions (2026-07-28 and
+    /// later): no `initialize` came, so nothing opened here outlives the
+    /// request. Its plugins come from `?plugins=` on each request.
+    stateless: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -248,12 +252,62 @@ fn tool_error_text(error: &ToolError) -> String {
     }
 }
 
+/// The node state the route put in the request, and the `?plugins=` it names.
+fn request_state(context: &RequestContext<RoleServer>) -> Option<(GatewayState, Vec<String>)> {
+    let parts = context.extensions.get::<axum::http::request::Parts>()?;
+    let state = parts.extensions.get::<GatewayState>()?.clone();
+    Some((state, wanted_plugins(parts)))
+}
+
+/// `?plugins=a,b` of a request.
+fn wanted_plugins(parts: &axum::http::request::Parts) -> Vec<String> {
+    parts
+        .uri
+        .query()
+        .into_iter()
+        .flat_map(|query| url::form_urlencoded::parse(query.as_bytes()))
+        .filter(|(key, _)| key == "plugins")
+        .flat_map(|(_, value)| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|code| !code.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 impl PomMcp {
-    fn state(&self) -> Result<&GatewayState, ErrorData> {
+    /// The session's node state. A request without a session (a client of
+    /// the sessionless revision, such as Goose) never sent `initialize`: its
+    /// state and `?plugins=` come from the request itself.
+    async fn state(&self, context: &RequestContext<RoleServer>) -> Result<GatewayState, ErrorData> {
+        if let Some(state) = self.session.state.get() {
+            return Ok(state.clone());
+        }
+        let (state, wanted) = request_state(context)
+            .ok_or_else(|| ErrorData::internal_error("the session has no node state", None))?;
+        let offered: BTreeSet<String> = plugin_tools::groups(&state.plugins)
+            .await
+            .into_iter()
+            .map(|group| group.code)
+            .collect();
         self.session
-            .state
-            .get()
-            .ok_or_else(|| ErrorData::internal_error("the session has no node state", None))
+            .open
+            .lock()
+            .expect("mcp open set")
+            .extend(wanted.into_iter().filter(|code| offered.contains(code)));
+        self.session
+            .stateless
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(state)
+    }
+
+    fn stateless(&self) -> bool {
+        self.session
+            .stateless
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Opens `code` when an active plugin offers tools under it. `Ok(true)`
@@ -380,6 +434,26 @@ impl PomMcp {
                 .collect();
             return text_result(blocks.join("\n\n"), false);
         }
+        if name == OPEN_TOOL && self.stateless() {
+            // Nothing opened here outlives this request: the tools are
+            // described instead, to be called through pom.call.
+            let described = Box::pin(self.built_in(state, PLUGIN_TOOLS_TOOL, arguments)).await;
+            if described.is_error == Some(true) {
+                return described;
+            }
+            let text = described
+                .content
+                .iter()
+                .filter_map(|block| block.as_text().map(|text| text.text.clone()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            return text_result(
+                format!(
+                    "This client has no MCP session, so {code} cannot stay open: call its tools with pom.call (tool = the full name below, arguments = its input).\n\n{text}"
+                ),
+                false,
+            );
+        }
         if name == OPEN_TOOL {
             return match self.open(state, code).await {
                 Ok(_) => text_result(format!("{code} is open: its tools are listed."), false),
@@ -407,14 +481,16 @@ impl ServerHandler for PomMcp {
         ))
     }
 
-    /// The open-plugin set lives in the session, so only the protocol versions
-    /// that have one (an `initialize` handshake) are offered.
+    /// The revisions with a session keep an open-plugin set; the sessionless
+    /// one (2026-07-28) opens per request (`?plugins=`) and reaches the rest
+    /// through `pom.plugin_tools` and `pom.call` (`PomMcp::state`).
     fn supported_protocol_versions(&self) -> std::borrow::Cow<'static, [ProtocolVersion]> {
         std::borrow::Cow::Owned(vec![
             ProtocolVersion::V_2024_11_05,
             ProtocolVersion::V_2025_03_26,
             ProtocolVersion::V_2025_06_18,
             ProtocolVersion::V_2025_11_25,
+            ProtocolVersion::V_2026_07_28,
         ])
     }
 
@@ -429,20 +505,7 @@ impl ServerHandler for PomMcp {
             .and_then(|parts| parts.extensions.get::<GatewayState>())
             .cloned()
             .ok_or_else(|| ErrorData::internal_error("the session has no node state", None))?;
-        let wanted: Vec<String> = parts
-            .and_then(|parts| parts.uri.query())
-            .into_iter()
-            .flat_map(|query| url::form_urlencoded::parse(query.as_bytes()))
-            .filter(|(key, _)| key == "plugins")
-            .flat_map(|(_, value)| {
-                value
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|code| !code.is_empty())
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let wanted: Vec<String> = parts.map(wanted_plugins).unwrap_or_default();
         let offered: BTreeSet<String> = plugin_tools::groups(&state.plugins)
             .await
             .into_iter()
@@ -467,9 +530,9 @@ impl ServerHandler for PomMcp {
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let state = self.state()?;
+        let state = self.state(&context).await?;
         let mut tools = built_in_tools();
         for group in plugin_tools::groups(&state.plugins).await {
             if !self.session.is_open(&group.code) {
@@ -491,9 +554,9 @@ impl ServerHandler for PomMcp {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let state = self.state()?.clone();
+        let state = self.state(&context).await?;
         let name = request.name.to_string();
         let arguments = Value::Object(request.arguments.unwrap_or_default());
         if matches!(
@@ -861,6 +924,69 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), 401);
+    }
+
+    /// One request of the sessionless revision (2026-07-28: no `initialize`,
+    /// no session id), as Goose 1.57 sends it.
+    async fn sessionless(fixture: &Fixture, query: &str, mut body: Value) -> String {
+        body["params"]["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        });
+        let method = body["method"].as_str().unwrap_or_default().to_owned();
+        let mut request = reqwest::Client::new()
+            .post(format!("{}/mcp{query}", fixture.base))
+            .bearer_auth(API_KEY)
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2026-07-28")
+            .header("mcp-method", &method);
+        if let Some(name) = body["params"]["name"].as_str() {
+            request = request.header("mcp-name", name);
+        }
+        request
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_client_without_a_session_lists_and_calls_the_tools() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(true).await;
+        let listed = sessionless(
+            &fixture,
+            "",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}),
+        )
+        .await;
+        assert!(!listed.contains("no node state"), "{listed}");
+        assert!(listed.contains(PLUGINS_TOOL), "{listed}");
+        assert!(!listed.contains("chat."), "no plugin is open: {listed}");
+        let opened = sessionless(
+            &fixture,
+            "?plugins=chat",
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+        )
+        .await;
+        assert!(
+            opened.contains("chat."),
+            "?plugins= opens per request: {opened}"
+        );
+        let open = sessionless(
+            &fixture,
+            "",
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": OPEN_TOOL, "arguments": {"code": "chat"}}}),
+        )
+        .await;
+        assert!(
+            open.contains("pom.call") && open.contains("chat."),
+            "{open}"
+        );
     }
 
     /// `POST /mcp initialize` straight through the routes, so a test can put

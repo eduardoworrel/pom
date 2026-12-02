@@ -1354,8 +1354,8 @@ What the turn sends (`agentPrompt`): the text, images as image blocks, files
 already inlined as text, and - when the conversation opened plugins with `@` - a
 first text block naming them. The agent reaches those plugins' tools through
 its own MCP connection to the node's `/mcp` (the Goose plugin registers it as the
-`pom` extension with the node's per-plugin MCP key), opening each with
-`pom.open_plugin`. The Chat's model is set as the agent's model when the agent
+`pom` extension with the node's per-plugin MCP key): `pom.plugin_tools` and
+`pom.call`, which need no MCP session (Goose speaks the sessionless revision). The Chat's model is set as the agent's model when the agent
 offers it (`configOptions`, category `model`), and Think maps to a
 `thought_level` option when the agent offers one.
 
