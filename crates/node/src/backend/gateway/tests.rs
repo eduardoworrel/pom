@@ -3420,6 +3420,9 @@ mod remote_stream_selection_tests {
                 inference_frame_capabilities: capabilities,
                 endpoint_id: None,
                 endpoint_addr_candidates: Vec::new(),
+                pubkey: Default::default(),
+                route: None,
+                route_remaining: 0,
             }],
             edges: Vec::new(),
         }
@@ -3464,6 +3467,9 @@ mod remote_stream_selection_tests {
             inference_frame_capabilities: Vec::new(),
             endpoint_id: None,
             endpoint_addr_candidates: Vec::new(),
+            pubkey: Default::default(),
+            route: None,
+            route_remaining: 0,
         });
         assert!(remote_stream_capable(&multi, "local", true));
     }
@@ -3493,6 +3499,9 @@ mod remote_stream_selection_tests {
             inference_frame_capabilities: mtp_capabilities(),
             endpoint_id: None,
             endpoint_addr_candidates: Vec::new(),
+            pubkey: Default::default(),
+            route: None,
+            route_remaining: 0,
         });
 
         let speculate = remote_stream_speculation(
@@ -3547,6 +3556,9 @@ mod remote_stream_selection_tests {
             inference_frame_capabilities: mtp_capabilities(),
             endpoint_id: None,
             endpoint_addr_candidates: Vec::new(),
+            pubkey: Default::default(),
+            route: None,
+            route_remaining: 0,
         });
         multi
     }
@@ -3617,6 +3629,9 @@ mod remote_stream_selection_tests {
             inference_frame_capabilities: Vec::new(),
             endpoint_id: None,
             endpoint_addr_candidates: Vec::new(),
+            pubkey: Default::default(),
+            route: None,
+            route_remaining: 0,
         });
 
         assert_eq!(

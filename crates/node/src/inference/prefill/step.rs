@@ -147,10 +147,10 @@ pub(super) async fn step_ring(
         "pipeline_session": true,
         "is_last": next_hops.is_empty(),
         "token_id": token_id,
-        "next_hops": next_hops,
         "exec_start": head.exec_start,
         "exec_end": head.exec_end,
     });
+    crate::onion::put_route(&mut body_meta, &plan.steps)?;
     if let Some(spec) = &speculate {
         body_meta["speculate"] = spec.to_meta();
     }
@@ -222,11 +222,11 @@ pub(super) async fn step_direct(
         "pipeline_session": true,
         "is_last": next_hops.is_empty(),
         "token_id": token_id,
-        "next_hops": next_hops,
         "reply_to": direct.reply_to(ticket.id()),
         "exec_start": head.exec_start,
         "exec_end": head.exec_end,
     });
+    crate::onion::put_route(&mut body_meta, &plan.steps)?;
     if let Some(spec) = &speculate {
         body_meta["speculate"] = spec.to_meta();
     }
@@ -497,16 +497,17 @@ pub(crate) async fn step_stream(
         "session_id": session_id,
         "trace_id": request_trace_id,
         "request_id": session_id,
-        "pipeline_id": plan.hop_chain(),
+        // Opaque: the hops never read the chain (`onion.rs`).
+        "pipeline_id": crate::onion::opaque_pipeline_id(&plan.hop_chain()),
         "is_last": next_hops.is_empty(),
         "remote_stream": true,
         "token_id": token_id,
         "telemetry_token_index": token_index,
-        "next_hops": next_hops,
         "reply_to": direct.stream_reply_to(ticket.id()),
         "exec_start": head.exec_start,
         "exec_end": head.exec_end,
     });
+    crate::onion::put_route(&mut meta, &plan.steps)?;
     if let Some(speculate) = speculate {
         meta["speculate"] = speculate.to_meta();
     }
@@ -557,7 +558,7 @@ pub(crate) async fn step_stream(
     let callback_deadline = crate::relay::frame_deadline_for(
         &json!({
             "speculate": meta.get("speculate").cloned().unwrap_or(serde_json::Value::Null),
-            "next_hops": vec![serde_json::Value::Null; plan.steps.len().saturating_sub(1)],
+            "hops_left": plan.steps.len(),
         }),
         None,
     );
@@ -746,13 +747,13 @@ pub(super) async fn step_speculative_ring(
         "is_last": next_hops.is_empty(),
         "token_id": token_id,
         "speculate": {"k": k, "m": m, "source": source.wire()},
-        "next_hops": next_hops,
         "exec_start": head.exec_start,
         "exec_end": head.exec_end,
     });
     if let Some(trace_id) = trace_id {
         head_meta["trace_id"] = json!(trace_id);
     }
+    crate::onion::put_route(&mut head_meta, &plan.steps)?;
 
     let sent = crate::relay::send_frame_or_tunnel(
         http,

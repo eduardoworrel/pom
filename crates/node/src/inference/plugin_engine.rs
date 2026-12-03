@@ -2448,6 +2448,9 @@ mod tests {
             inference_frame_capabilities: caps.to_vec(),
             endpoint_id: None,
             endpoint_addr_candidates: Vec::new(),
+            pubkey: Default::default(),
+            route: None,
+            route_remaining: 0,
         }
     }
 
