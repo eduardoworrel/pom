@@ -791,8 +791,12 @@ The mechanism lives in `docs/subsystems/plugins-ui.md`; these are the files that
   router read (`setPluginUi`, `resolvePluginRoute`, `pluginRouteProfiles`, `pluginMenuItems`,
   `pluginLabel`, `pluginAssetUrl`, `pluginSlot`). It knows no specific plugin.
 - `pluginHost.ts` - the SDK on `globalThis.__POM_HOST__` (React, React Query, the design kit, i18n,
-  theme, `api.get`, `api.post` from version 8, `components.Terminal` from version 9...) that plugin
+  theme, `api.get`, `api.post` from version 8, `components.Terminal` from version 9, `plugin(code).window.setActions` from version 10...) that plugin
   screens use instead of packaging their own copies. Its version history is in `plugins-ui.md`.
+- `windowActions.ts` - the icon buttons a screen puts on the right of its window title bar
+  (host version 10): a store keyed by app (`plugin:<code>`), offered by the top window to the
+  dock windows' frames (`__pomSetWindowActions`); `WindowActionButtons` in
+  `components/pieces/windows.tsx` draws them, also in the top bar (`TopbarWindowControls`).
 - `logsHub.ts` - the Logs screen's tabs and routes: `logSources` (llama.cpp on every machine that
   may hold a model, plus each plugin service with `logs` or of kind `inference`), `logNodes` (this
   machine, or every peer for an admin), `logsTabs`, `logsHome` (where `/logs` lands without the

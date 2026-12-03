@@ -9,7 +9,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useI18n } from "../../i18n/provider";
 import { setActiveApp, useActiveApp } from "../../lib/activeApp";
 import { PIECES_ROUTE, SystemAppIcon, isInApp, systemApps, useMenuSections } from "./systemApps";
-import { PieceControls, useWindows } from "./windows";
+import { PieceControls, WindowActionButtons, useWindows } from "./windows";
 
 export function TopbarWindowControls() {
   const windows = useWindows();
@@ -18,10 +18,14 @@ export function TopbarWindowControls() {
   const { t } = useI18n();
   const activeApp = useActiveApp();
   const apps = systemApps(useMenuSections());
-  if (!windows || windows.mode !== "full" || windows.narrow || pathname === PIECES_ROUTE) return null;
+  if (pathname === PIECES_ROUTE) return null;
   const app = apps.find((candidate) => isInApp(candidate, pathname));
   const key = app ? `system:${app.key}` : activeApp?.startsWith("plugin:") ? activeApp : null;
-  if (!key) return null;
+  // A plugin page reached by its address: its routes live under `/<plugin_code>/`.
+  if (!key) return pathname.split("/")[1] ? <WindowActionButtons appKey={`plugin:${pathname.split("/")[1]}`} className="ml-1" /> : null;
+  // A phone, or a shell without windows, has no pieces here; a screen's
+  // title bar buttons still need a place.
+  if (!windows || windows.mode !== "full" || windows.narrow) return <WindowActionButtons appKey={key} className="ml-1" />;
   const title = app ? t(app.labelKey) : key.slice("plugin:".length);
   const path = `${pathname}${search}`;
   const toWindows = () => {
@@ -47,6 +51,7 @@ export function TopbarWindowControls() {
         }}
         onZoom={toWindows}
       />
+      <WindowActionButtons appKey={key} className="ml-2" />
     </span>
   );
 }
