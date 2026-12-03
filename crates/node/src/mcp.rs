@@ -4,7 +4,7 @@
 //!
 //! The context rule: a new session sees only the built-in tools
 //! (`pom.plugins`, `pom.open_plugin`, `pom.close_plugin`, `pom.plugin_tools`,
-//! `pom.call`). Opening a plugin
+//! `pom.call`, `pom.read_file`, `pom.edit_file`). Opening a plugin
 //! (the tool, `?plugins=a,b` on the `initialize` request, or calling one of its
 //! tools) adds its tools to that session and sends
 //! `notifications/tools/list_changed`. Sessions expire after 30 minutes idle.
@@ -36,6 +36,8 @@ const OPEN_TOOL: &str = "pom.open_plugin";
 const CLOSE_TOOL: &str = "pom.close_plugin";
 const PLUGIN_TOOLS_TOOL: &str = "pom.plugin_tools";
 const CALL_TOOL: &str = "pom.call";
+const READ_FILE_TOOL: &str = "pom.read_file";
+const EDIT_FILE_TOOL: &str = "pom.edit_file";
 /// A session nobody used for this long is closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
@@ -232,6 +234,35 @@ fn built_in_tools() -> Vec<Value> {
             }),
             true,
         ),
+        tool(
+            READ_FILE_TOOL,
+            "Reads a text file of this node's workspace, whole or a range of lines, each line numbered. The path is relative to the workspace (or absolute inside it); .. and secrets (.env, keys, certificates, credentials) are refused.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "The file, relative to the workspace" },
+                    "start_line": { "type": "integer", "minimum": 1, "description": "First line (1-based); the first line when left out" },
+                    "end_line": { "type": "integer", "minimum": 1, "description": "Last line, included; the last line when left out" },
+                },
+                "required": ["path"],
+            }),
+            false,
+        ),
+        tool(
+            EDIT_FILE_TOOL,
+            "Edits a text file of this node's workspace: replaces old_string by new_string. old_string must occur exactly once (include surrounding lines) unless replace_all is true; read the file first with pom.read_file and copy the text exactly, without the line numbers. Same path rules as pom.read_file.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "The file, relative to the workspace" },
+                    "old_string": { "type": "string", "description": "The exact text to replace" },
+                    "new_string": { "type": "string", "description": "The text in its place (empty deletes it)" },
+                    "replace_all": { "type": "boolean", "description": "Replace every occurrence; false when left out" },
+                },
+                "required": ["path", "old_string", "new_string"],
+            }),
+            true,
+        ),
     ]
 }
 
@@ -388,6 +419,50 @@ impl PomMcp {
                 })
                 .collect();
             return text_result(lines.join("\n"), false);
+        }
+        if name == READ_FILE_TOOL {
+            let Some(path) = arguments.get("path").and_then(Value::as_str) else {
+                return text_result("path is required", true);
+            };
+            let line = |key: &str| arguments.get(key).and_then(Value::as_u64);
+            let (path, start, end) = (path.to_owned(), line("start_line"), line("end_line"));
+            let root = state.auth.read().await.workspace_root_path();
+            let read = tokio::task::spawn_blocking(move || {
+                crate::workspace_files::read(&root, &path, start, end)
+            })
+            .await
+            .unwrap_or_else(|_| Err("the read failed".into()));
+            return match read {
+                Ok(text) => text_result(text, false),
+                Err(reason) => text_result(reason, true),
+            };
+        }
+        if name == EDIT_FILE_TOOL {
+            let text = |key: &str| {
+                arguments
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            };
+            let (Some(path), Some(old), Some(new)) =
+                (text("path"), text("old_string"), text("new_string"))
+            else {
+                return text_result("path, old_string and new_string are required", true);
+            };
+            let all = arguments
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let root = state.auth.read().await.workspace_root_path();
+            let edited = tokio::task::spawn_blocking(move || {
+                crate::workspace_files::edit(&root, &path, &old, &new, all)
+            })
+            .await
+            .unwrap_or_else(|_| Err("the edit failed".into()));
+            return match edited {
+                Ok(text) => text_result(text, false),
+                Err(reason) => text_result(reason, true),
+            };
         }
         if name == CALL_TOOL {
             let Some(target) = arguments.get("tool").and_then(Value::as_str) else {
@@ -561,7 +636,13 @@ impl ServerHandler for PomMcp {
         let arguments = Value::Object(request.arguments.unwrap_or_default());
         if matches!(
             name.as_str(),
-            PLUGINS_TOOL | OPEN_TOOL | CLOSE_TOOL | PLUGIN_TOOLS_TOOL | CALL_TOOL
+            PLUGINS_TOOL
+                | OPEN_TOOL
+                | CLOSE_TOOL
+                | PLUGIN_TOOLS_TOOL
+                | CALL_TOOL
+                | READ_FILE_TOOL
+                | EDIT_FILE_TOOL
         ) {
             return Ok(self.built_in(&state, &name, &arguments).await.into());
         }
@@ -758,12 +839,14 @@ mod tests {
             .to_owned()
     }
 
-    const BUILT_IN: [&str; 5] = [
+    const BUILT_IN: [&str; 7] = [
         PLUGINS_TOOL,
         OPEN_TOOL,
         CLOSE_TOOL,
         PLUGIN_TOOLS_TOOL,
         CALL_TOOL,
+        READ_FILE_TOOL,
+        EDIT_FILE_TOOL,
     ];
 
     #[tokio::test]
@@ -811,6 +894,8 @@ mod tests {
                 CLOSE_TOOL,
                 PLUGIN_TOOLS_TOOL,
                 CALL_TOOL,
+                READ_FILE_TOOL,
+                EDIT_FILE_TOOL,
                 "chat.send_message",
                 "chat.failing",
                 "chat.big_reply"
@@ -882,7 +967,7 @@ mod tests {
         let fixture = fixture(true).await;
         let (client, _) = connect(&fixture, "?plugins=chat,nope").await;
         let listed = names(&client).await;
-        assert_eq!(listed.len(), 8, "{listed:?}");
+        assert_eq!(listed.len(), 10, "{listed:?}");
         assert!(listed.contains(&"chat.send_message".to_owned()));
         plugin_tools_uninstall(&fixture.chat).await;
     }
@@ -1194,7 +1279,7 @@ mod tests {
         let _serial = REAL_HOST.lock().await;
         let fixture = fixture(true).await;
         let (client, recorder) = connect(&fixture, "?plugins=chat").await;
-        assert_eq!(names(&client).await.len(), 8);
+        assert_eq!(names(&client).await.len(), 10);
         plugin_tools_uninstall(&fixture.chat).await;
         recorder.wait_changed(1).await;
         assert_eq!(names(&client).await, BUILT_IN);

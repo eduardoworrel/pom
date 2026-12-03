@@ -590,7 +590,14 @@ session lists only `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`,
 `pom.plugin_tools {code}` (describes a plugin's tools and schemas, opens
 nothing) and `pom.call {tool, arguments}` (runs `<code>.<name>` through the
 same `run_plugin_tool` as a direct call, without opening the plugin; `pom.*`
-refused), for clients that do not refresh tools on `list_changed`. The built-in
+refused), for clients that do not refresh tools on `list_changed`, and
+`pom.read_file {path, start_line?, end_line?}`, which reads a text file of
+`workspace_root` through `src/workspace_files.rs` (`resolve`: relative or
+absolute inside the workspace, no `..`, canonicalized and still inside, no
+secret-looking component; `read`: no binary, 16 MiB cap, numbered lines,
+256 KiB per answer); `edit`, behind `pom.edit_file`: the same
+rules, then a string replaced once - it must be unique - or everywhere with
+`replace_all`). The built-in
 tool descriptions guide clients from `pom.plugins` to either `pom.open_plugin`
 (for clients that refresh) or `pom.plugin_tools` + `pom.call` (any client).
 Opening a plugin (the tool, `?plugins=a,b` on `initialize`, or calling one of

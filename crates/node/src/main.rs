@@ -152,6 +152,7 @@ mod local_discovery_tests;
 #[cfg(target_os = "macos")]
 mod macos_status;
 mod mcp;
+mod workspace_files;
 mod membership;
 mod memberships;
 #[path = "backend/messages.rs"]

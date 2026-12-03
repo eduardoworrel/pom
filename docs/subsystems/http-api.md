@@ -1307,7 +1307,17 @@ code, summary, tool count), `pom.open_plugin {code}`,
 `pom.close_plugin {code}`, `pom.plugin_tools {code}` (the plugin's tools with
 description, destructive flag and input schema, nothing opened) and
 `pom.call {tool, arguments}` (runs a plugin tool by full name without opening
-it, `pom.*` refused; for clients that do not reread the list); opening a plugin adds its tools, named
+it, `pom.*` refused; for clients that do not reread the list) and
+`pom.read_file {path, start_line?, end_line?}` (a text file of the node's
+`workspace_root`, each line numbered, at most 256 KiB per answer with the
+line to continue from; a path with `..`, one that resolves outside the
+workspace through a symlink, a binary, a file over 16 MiB and anything that
+may hold a secret - `.env`, keys, certificates, `.ssh`, cloud credentials, the
+node's config - are refused, `src/workspace_files.rs`) and
+`pom.edit_file {path, old_string, new_string, replace_all?}` (destructive:
+replaces a string that must occur once unless `replace_all`, in a UTF-8 text
+file under the same rules, and answers how many replacements and the first
+line); opening a plugin adds its tools, named
 `<code>.<name>`, and sends `notifications/tools/list_changed`. `?plugins=a,b`
 on the `initialize` request opens those plugins, and calling a closed plugin's
 tool opens it. The sessionless revision (2026-07-28, which Goose speaks) is
