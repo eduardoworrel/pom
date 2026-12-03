@@ -5,22 +5,31 @@ use super::{Providers, PROVIDERS};
 use std::time::Instant;
 
 impl Providers {
-    /// The ids `<model>@<code>` of every provider this owner has a key for.
+    /// The ids `<model>@<code>` of every provider this owner has a key for,
+    /// the providers asked together.
     pub(crate) async fn models(&self, owner: &str) -> Vec<String> {
-        let mut ids = Vec::new();
-        for info in PROVIDERS {
-            let Some(key) = self.store.key(owner, info.code) else {
-                continue;
-            };
-            for model in self.provider_models(owner, info, &key).await {
-                ids.push(format!("{model}@{}", info.code));
-            }
-        }
-        ids
+        let keyed: Vec<_> = PROVIDERS
+            .iter()
+            .filter_map(|info| self.store.key(owner, info.code).map(|key| (info, key)))
+            .collect();
+        let lists = futures::future::join_all(
+            keyed
+                .iter()
+                .map(|(info, key)| self.provider_models(owner, info, key)),
+        )
+        .await;
+        keyed
+            .iter()
+            .zip(lists)
+            .flat_map(|((info, _), list)| {
+                list.into_iter().map(move |m| format!("{m}@{}", info.code))
+            })
+            .collect()
     }
 
-    /// One provider's model names: the cache while fresh, else a fetch; a
-    /// failed fetch keeps the last list it had.
+    /// One provider's model names: the cache while it holds, else a fetch.
+    /// A failed fetch keeps the last list it had and is remembered for
+    /// `FAILED_TTL`, so a provider that is down is not asked on every call.
     pub(crate) async fn provider_models(
         &self,
         owner: &str,
@@ -29,26 +38,28 @@ impl Providers {
     ) -> Vec<String> {
         let slot = (owner.to_owned(), info.code);
         let cached = self.cache.lock().ok().and_then(|c| c.get(&slot).cloned());
-        if let Some((at, list)) = &cached {
-            if at.elapsed() < self.ttl {
+        if let Some((until, list)) = &cached {
+            if Instant::now() < *until {
                 return list.clone();
             }
         }
-        match self.fetch_models(info, key).await {
-            Ok(list) => {
-                if let Ok(mut cache) = self.cache.lock() {
-                    cache.insert(slot, (Instant::now(), list.clone()));
-                }
-                list
-            }
+        let (list, holds) = match self.fetch_models(info, key).await {
+            Ok(list) => (list, self.ttl),
             Err(error) => {
                 tracing::warn!(
                     provider = info.code,
                     "could not list the provider's models: {error}"
                 );
-                cached.map(|(_, list)| list).unwrap_or_default()
+                (
+                    cached.map(|(_, list)| list).unwrap_or_default(),
+                    super::FAILED_TTL,
+                )
             }
+        };
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.insert(slot, (Instant::now() + holds, list.clone()));
         }
+        list
     }
 
     /// `GET <base>/models` with the key. The error says only the status,
@@ -62,7 +73,7 @@ impl Providers {
             .http
             .get(format!("{}/models", self.base_url(info)))
             .bearer_auth(key)
-            .timeout(std::time::Duration::from_secs(15))
+            .timeout(self.list_timeout)
             .send()
             .await
             .map_err(|_| "unreachable".to_owned())?;
@@ -209,5 +220,52 @@ pub(crate) mod tests {
         fake.ok.store(false, Ordering::SeqCst);
         assert_eq!(providers.models("").await, ["m@groq"]);
         assert_eq!(fake.calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// A server that accepts connections and never answers.
+    pub(crate) async fn silent_server() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_failing_provider_is_not_asked_again_right_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = providers(&dir);
+        let fake = fake_models(&["m"]).await;
+        fake.ok.store(false, Ordering::SeqCst);
+        providers.override_base_url("groq", &fake.url);
+        providers.store.save("", "groq", "k").unwrap();
+        assert!(providers.models("").await.is_empty());
+        assert!(providers.models("").await.is_empty());
+        assert_eq!(
+            fake.calls.load(Ordering::SeqCst),
+            1,
+            "a failure is remembered for a while"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hanging_provider_does_not_hold_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut providers = providers(&dir);
+        providers.list_timeout = std::time::Duration::from_millis(200);
+        providers.override_base_url("groq", &silent_server().await);
+        providers.override_base_url("openai", &silent_server().await);
+        providers.store.save("", "groq", "k").unwrap();
+        providers.store.save("", "openai", "k").unwrap();
+        let started = std::time::Instant::now();
+        assert!(providers.models("").await.is_empty());
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(350),
+            "providers are asked together, briefly"
+        );
     }
 }

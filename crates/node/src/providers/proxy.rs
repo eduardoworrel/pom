@@ -74,7 +74,15 @@ impl Providers {
                 .or_else(|| detail["message"].as_str())
                 .map(str::to_owned)
                 .unwrap_or_else(|| status.canonical_reason().unwrap_or("error").to_owned());
-            return provider_error(status, format!("provider_{}", status.as_u16()), message);
+            // A provider's 401/403 is about the provider key, not the
+            // caller's POM key: OpenAI clients read a 401 as their own key
+            // refused, so it reaches them as a bad gateway.
+            let shown = if matches!(status.as_u16(), 401 | 403) {
+                StatusCode::BAD_GATEWAY
+            } else {
+                status
+            };
+            return provider_error(shown, format!("provider_{}", status.as_u16()), message);
         }
         let content_type = upstream
             .headers()
@@ -203,7 +211,8 @@ pub(crate) mod tests {
         let response = providers
             .forward("", openai(), "gpt-5", serde_json::json!({"messages": []}))
             .await;
-        assert_eq!(response.status(), 401);
+        // Never a 401 on POM's /v1: clients would think their POM key is wrong.
+        assert_eq!(response.status(), 502);
         let error: serde_json::Value = serde_json::from_str(&bytes_of(response).await).unwrap();
         assert_eq!(error["error"]["code"], "provider_401");
         assert_eq!(error["error"]["message"], "bad key");
@@ -281,5 +290,36 @@ pub(crate) mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         panic!("the upstream kept streaming after the client left");
+    }
+
+    #[tokio::test]
+    async fn other_upstream_statuses_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = super::super::models::tests::providers(&dir);
+        let fake = fake_chat(429).await;
+        providers.override_base_url("openai", &fake.url);
+        providers.store.save("", "openai", "k").unwrap();
+        let response = providers
+            .forward("", openai(), "gpt-5", serde_json::json!({"messages": []}))
+            .await;
+        assert_eq!(response.status(), 429);
+    }
+
+    #[tokio::test]
+    async fn a_stalled_provider_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = super::super::models::tests::providers(&dir)
+            .with_read_timeout(std::time::Duration::from_millis(200));
+        providers.override_base_url(
+            "openai",
+            &super::super::models::tests::silent_server().await,
+        );
+        providers.store.save("", "openai", "k").unwrap();
+        let started = std::time::Instant::now();
+        let response = providers
+            .forward("", openai(), "gpt-5", serde_json::json!({"messages": []}))
+            .await;
+        assert_eq!(response.status(), 502);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }

@@ -11,9 +11,11 @@ models everywhere POM lists models. Spec:
 - `crates/node/src/provider_secrets.rs` - seals and opens keys.
 - `crates/node/src/providers/` - `catalog.rs` (the twelve providers and their
   OpenAI-compatible base URLs), `store.rs` (keys and the fallback in
-  `pom.db`), `models.rs` (model lists, cached ten minutes per owner and
-  provider; a failed fetch keeps the last list), `proxy.rs` (sending a chat
-  request), `mod.rs` (`Providers`, `owner_of`, `split_id`, `fallback_for`).
+  `pom.db`), `models.rs` (model lists, asked of every provider together with
+  a 3 s limit, cached ten minutes per owner and provider; a failed fetch
+  keeps the last list and is not retried for a minute), `proxy.rs` (sending a
+  chat request; 120 s at most without a byte from the provider), `mod.rs`
+  (`Providers`, `owner_of`, `split_id`, `fallback_for`).
 - `crates/node/src/backend/provider_settings.rs` - `/api/ui/providers*`.
 - `openai::list_models` and `openai::chat_completions_entry` - the `/v1`
   side.
@@ -47,8 +49,9 @@ open (another identity, a moved or altered row) lists as
 rewritten and `x_pom` removed, before anything is planned or recorded: no
 `reqlog` entry, nothing for the logs plugin, telemetry or credits. The
 answer comes back unchanged (JSON or SSE); provider errors keep their
-status as `provider_<status>`, an unreachable provider is `502
-provider_unreachable`. Tracing records only the provider code and status of
+status with the code `provider_<status>`, except a 401/403 (the provider
+refused the key), which is a 502 so clients do not take it for their own POM
+key; an unreachable or stalled provider is `502 provider_unreachable`. Tracing records only the provider code and status of
 a failure. `/v1/messages` does not serve provider models yet
 (`backend/AGENTS.md`, open items).
 

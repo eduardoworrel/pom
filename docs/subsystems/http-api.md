@@ -1065,8 +1065,10 @@ another node sees none. `POST /v1/chat/completions` for such an id
 (`openai::chat_completions_entry`) is sent from this node straight to the
 provider with that key, before anything is planned: the provider's JSON or
 SSE comes back unchanged, its errors keep their status with
-`{"error": {"type": "provider_error", "code": "provider_<status>"}}`, and
-an unreachable provider is a `502 provider_unreachable`. The request is
+`{"error": {"type": "provider_error", "code": "provider_<status>"}}` (a
+provider's 401/403 becomes a 502, so a client does not read it as its own POM
+key refused), and an unreachable or stalled provider is a
+`502 provider_unreachable`. The request is
 never recorded (`reqlog`, the logs plugin, telemetry, credits).
 
 **Fallback.** When the own network and every membership list no model at

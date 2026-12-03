@@ -18,16 +18,32 @@ use std::time::{Duration, Instant};
 
 /// How long a provider's model list is reused.
 const MODELS_TTL: Duration = Duration::from_secs(10 * 60);
+/// How long a failed listing is remembered before the provider is asked again.
+pub(crate) const FAILED_TTL: Duration = Duration::from_secs(60);
+/// The longest a model listing may take: `/v1/models` waits for it.
+const LIST_TIMEOUT: Duration = Duration::from_secs(3);
+/// The longest silence from a provider while it answers a chat request.
+const READ_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn http_client(read_timeout: Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(read_timeout)
+        .build()
+        .unwrap_or_default()
+}
 
 /// The node's providers: the store, the HTTP client and the model cache.
 pub(crate) struct Providers {
     pub(crate) store: ProviderStore,
     pub(crate) http: reqwest::Client,
-    /// `(owner, code)` -> when fetched and the provider's model names.
-    cache: Mutex<HashMap<(String, &'static str), (Instant, Vec<String>)>>,
+    /// `(owner, code)` -> until when the entry holds and the provider's
+    /// model names (after a failure: the last list it had).
+    pub(crate) cache: Mutex<HashMap<(String, &'static str), (Instant, Vec<String>)>>,
     /// Tests point a provider at a fake server.
     base_overrides: Mutex<HashMap<&'static str, String>>,
     pub(crate) ttl: Duration,
+    pub(crate) list_timeout: Duration,
 }
 
 impl Providers {
@@ -36,14 +52,19 @@ impl Providers {
         let secrets = crate::provider_secrets::ProviderSecrets::from_seed(&node_key.to_bytes());
         Self {
             store: ProviderStore::new(db, secrets),
-            http: reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(10))
-                .build()
-                .unwrap_or_default(),
+            http: http_client(READ_TIMEOUT),
             cache: Mutex::new(HashMap::new()),
             base_overrides: Mutex::new(HashMap::new()),
             ttl: MODELS_TTL,
+            list_timeout: LIST_TIMEOUT,
         }
+    }
+
+    /// The same, with another chat read timeout (tests).
+    #[cfg(test)]
+    pub(crate) fn with_read_timeout(mut self, timeout: Duration) -> Self {
+        self.http = http_client(timeout);
+        self
     }
 
     /// The provider's API base, or a test's fake server.
