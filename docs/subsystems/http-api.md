@@ -1054,6 +1054,29 @@ alternative route blocks neither the catalog nor admission. A planned non-idle
 peer without that confirmation keeps the model pending, instead of falling back
 to the local capacity and hiding an old stage.
 
+#### Provider models (`<model>@<provider>`)
+
+`GET /v1/models` also lists, for the caller's owner, the models of every
+provider that owner holds a key for (`crate::providers`): `{"id":
+"gpt-5@openai", "owned_by": "openai", "pom": {"kind": "provider",
+"provider": "openai"}}`. The owner is the business pack user of the key
+(`Caller.user_id`), otherwise the node itself; a request delegated by
+another node sees none. `POST /v1/chat/completions` for such an id
+(`openai::chat_completions_entry`) is sent from this node straight to the
+provider with that key, before anything is planned: the provider's JSON or
+SSE comes back unchanged, its errors keep their status with
+`{"error": {"type": "provider_error", "code": "provider_<status>"}}`, and
+an unreachable provider is a `502 provider_unreachable`. The request is
+never recorded (`reqlog`, the logs plugin, telemetry, credits).
+
+**Fallback.** When the own network and every membership list no model at
+all, a request for a POM model (or for none) goes to the owner's fallback
+model, if its provider still has a key, with the header
+`x-pom-fallback: <id>`. While POM serves any model nothing changes.
+
+`/v1/messages` does not serve provider models yet (`backend/AGENTS.md`,
+open items).
+
 ### Anthropic (`/v1/messages`)
 
 Same generation path, its own `render_prompt` (separate
@@ -1767,6 +1790,16 @@ means the first folder. The free-space check uses the chosen folder's disk;
 `{ node_id }`) walks the models folders again at once, for a file placed by
 hand, and answers `{ node_id, rescanning: true }` before the walk ends; with
 another machine's id it is forwarded the same way.
+**Providers settings** (`provider_settings.rs`, `LocalOnly`). `GET
+/api/ui/providers` gives `{providers: [{code, name, keys_url, configured,
+last4, needs_reentry, updated_at}], fallback_model, models}` for the
+operator (the node's keys) or a signed-in business pack user (their own).
+`PUT /api/ui/providers/:code {api_key}` checks the key with the provider's
+`GET /models` (a refusal is `400` with the provider's status, nothing
+stored), seals and saves it and answers the listing; `DELETE` removes it.
+`PUT /api/ui/providers-fallback {model: "<id>" | null}` takes one of the
+owner's provider models or clears it. No answer ever carries a key.
+
 **`GET /api/ui/model-provider/status`** requires `ConnectionAuth` and returns
 `{ cli: { installed, version, authenticated, username } }`: a missing CLI is a
 structured state, while login required and an authenticated session stay

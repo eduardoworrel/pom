@@ -291,6 +291,18 @@ const ROUTE_RULES: &[RouteRule] = &[
         method: None,
         scope: RouteScope::LocalOnly,
     },
+    // Provider API keys (`crate::provider_settings`): this node's own, never
+    // another node's to read or set.
+    RouteRule {
+        prefix: "/api/ui/providers",
+        method: None,
+        scope: RouteScope::LocalOnly,
+    },
+    RouteRule {
+        prefix: "/api/ui/providers-fallback",
+        method: None,
+        scope: RouteScope::LocalOnly,
+    },
     RouteRule {
         prefix: "/api/ui/chat-key",
         method: None,

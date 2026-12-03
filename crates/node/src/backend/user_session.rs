@@ -1047,6 +1047,15 @@ pub fn user_may_call(method: &Method, path: &str, demo: bool) -> bool {
     if !demo && path == "/api/ui/my-keys" && (get || post) {
         return true;
     }
+    // A business pack user's own provider keys (`crate::provider_settings`).
+    if !demo
+        && ((get && path == "/api/ui/providers")
+            || (method == Method::PUT && path == "/api/ui/providers-fallback")
+            || ((method == Method::PUT || method == Method::DELETE)
+                && path.starts_with("/api/ui/providers/")))
+    {
+        return true;
+    }
     if !demo && method == Method::DELETE && path.starts_with("/api/ui/my-keys/") {
         return true;
     }
@@ -1557,6 +1566,9 @@ pub(crate) async fn after_gate(
     }
     if path.starts_with("/api/ui/my-keys") {
         return crate::user_keys::handle(state, user, request).await;
+    }
+    if !demo && path.starts_with("/api/ui/providers") {
+        return crate::provider_settings::handle_user(state, user, request).await;
     }
     if demo && path == "/api/ui/network-chat" && method == Method::POST {
         return demo_network_chat_post(state, request).await;

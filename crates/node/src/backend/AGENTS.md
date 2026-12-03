@@ -763,6 +763,13 @@ boundary.
   `user_may_call`); see
   `security-model.md`. `user_keys.rs` serves a person's own `/api/ui/my-keys`. See
   `security-model.md`.
+- `provider_settings.rs` - the Providers settings (`/api/ui/providers`,
+  `/api/ui/providers/:code`, `/api/ui/providers-fallback`, all `LocalOnly`):
+  `routes` for the operator (the node's keys, owner `""`, `ConnectionAuth`),
+  `handle_user` for a signed-in business pack user (their own, reached through
+  `user_session`, never in demo mode). A key is checked against the
+  provider's `/models` before it is saved; no answer carries a key, only
+  `last4`. The keys themselves live in `crate::providers`.
 - `quota.rs` - token budgets before the pipeline: `admit` asks the local logs
   plugin, then each live admin (`peer.quota.check` over the signed peer call),
   and the inference handlers answer its `Denial` with 429 + `Retry-After` and
