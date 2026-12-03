@@ -1211,10 +1211,14 @@ impl PluginRuntime {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone()
                     .unwrap_or_default();
+                // The model folders, and the folder the node hands an
+                // inference service for its sessions (`session_dir`, under
+                // the KV snapshots), are written by the plugin.
                 let model_dirs: Vec<String> = context["model_dirs"]
                     .as_array()
                     .into_iter()
                     .flatten()
+                    .chain(std::iter::once(&context["session_dir"]))
                     .filter_map(|dir| dir.as_str().map(str::to_owned))
                     .collect();
                 sandbox_launch(
@@ -4859,6 +4863,16 @@ fn plugin_model_dirs(dirs: &[std::path::PathBuf]) -> Vec<String> {
         .collect()
 }
 
+/// The folder an inference service keeps its conversation sessions in
+/// (`plugin_engine` hands it as `session_dir`): under the KV snapshots, so the
+/// KV cache clear empties it. Created here, because a sandbox grants only a
+/// folder that exists.
+fn plugin_session_dir(slot_save_path: Option<String>) -> Option<String> {
+    let dir = std::path::Path::new(&slot_save_path?).join(crate::plugin_session::SESSIONS_SUBDIR);
+    let _ = std::fs::create_dir_all(&dir);
+    Some(dir.to_string_lossy().into_owned())
+}
+
 pub(crate) async fn refresh_host_context(
     state: &crate::gateway::GatewayState,
 ) -> anyhow::Result<()> {
@@ -4866,25 +4880,27 @@ pub(crate) async fn refresh_host_context(
     let workspace_root = state.auth.read().await.workspace_root_path();
     let workspace_root = workspace_root.to_string_lossy();
     let model_dirs = plugin_model_dirs(&state.model_dirs().await);
+    let session_dir = plugin_session_dir(state.auth.read().await.slot_save_path_effective());
     let mut plugin_mcp_keys = HashMap::new();
     for plugin_code in MCP_AGENT_PLUGIN_CODES {
         if let Some(key) = crate::admin::plugin_mcp_key(state, plugin_code).await? {
             plugin_mcp_keys.insert((*plugin_code).to_owned(), key.secret);
         }
     }
-    state
-        .plugins
-        .set_host_context(host_context_payload(
-            state.gateway_port,
-            &key.secret,
-            &workspace_root,
-            &model_dirs,
-            &plugin_mcp_keys,
-            crate::plugin_host_api::unix_socket()
-                .map(|path| path.to_string_lossy())
-                .as_deref(),
-        ))
-        .await;
+    let mut context = host_context_payload(
+        state.gateway_port,
+        &key.secret,
+        &workspace_root,
+        &model_dirs,
+        &plugin_mcp_keys,
+        crate::plugin_host_api::unix_socket()
+            .map(|path| path.to_string_lossy())
+            .as_deref(),
+    );
+    if let Some(dir) = session_dir {
+        context["session_dir"] = serde_json::Value::String(dir);
+    }
+    state.plugins.set_host_context(context).await;
     Ok(())
 }
 

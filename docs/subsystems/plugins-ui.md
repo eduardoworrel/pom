@@ -466,8 +466,10 @@ namespace; a `TMPDIR` too long for engine sockets moves to
 `/private/tmp/pom-<code>` instead of `/dev/shm`). What changes for a sandboxed
 plugin (the `/proc`, `/dev/shm` and namespace points are Linux's):
 
-- it reads and writes only its home `<data dir>/<code>/`, the workspace and
-  the model folders, and reads the system folders, its install folder and its
+- it reads and writes only its home `<data dir>/<code>/`, the workspace,
+  the model folders and the inference sessions folder (`strata-sessions`
+  under the KV snapshots, the `session_dir` an inference service is handed;
+  `plugins::plugin_session_dir`), and reads the system folders, its install folder and its
   `read_paths`; a development build also reads its mounted source folder
   (`plugin_dev::with_source_readable`), where what it prepared (an engine
   runtime) stays; the data folder (`pom.json`, the node's keys, `pom.db`) and
