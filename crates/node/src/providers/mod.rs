@@ -64,6 +64,14 @@ impl Providers {
             .insert(info.code, url.to_owned());
     }
 
+    /// The owner's fallback model, only while its provider still has a key.
+    pub(crate) fn fallback_for(&self, owner: &str) -> Option<(String, &'static ProviderInfo)> {
+        let id = self.store.fallback(owner)?;
+        let (model, info) = split_id(&id)?;
+        self.store.key(owner, info.code)?;
+        Some((model.to_owned(), info))
+    }
+
     /// Drops the cached list, after a key is saved or removed.
     pub(crate) fn forget(&self, owner: &str, code: &str) {
         if let Some(info) = provider(code) {

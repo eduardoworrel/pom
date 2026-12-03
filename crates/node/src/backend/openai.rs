@@ -939,9 +939,26 @@ async fn chat_completions_entry(
                 let model = model.to_owned();
                 return state.providers.forward(&owner, info, &model, body).await;
             }
+        } else if let Some((model, info)) = state.providers.fallback_for(&owner) {
+            // The fallback answers only while the POM network serves no
+            // model at all; a missing model beside served ones is still refused.
+            if pom_serves_nothing(&state).await {
+                let id = format!("{model}@{}", info.code);
+                let mut response = state.providers.forward(&owner, info, &model, body).await;
+                if let Ok(value) = axum::http::HeaderValue::from_str(&id) {
+                    response.headers_mut().insert("x-pom-fallback", value);
+                }
+                return response;
+            }
         }
     }
     chat_completions(auth, State(state), Json(body)).await
+}
+
+/// No model of the own network or of a remote membership is listed.
+async fn pom_serves_nothing(state: &GatewayState) -> bool {
+    model_ids_from_peers(&state.all_peers().await).is_empty()
+        && remote_model_objects(state, 0).await.is_empty()
 }
 
 async fn chat_completions(
@@ -2806,6 +2823,79 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         assert!(fake.seen.lock().unwrap().is_none(), "nothing reached the provider");
+    }
+
+    async fn fallback_state(
+        peers: Vec<crate::network::PeerInfo>,
+    ) -> (GatewayState, crate::providers::proxy::tests::FakeChat) {
+        let state = crate::gateway::testkit::state_with("eu", peers).await;
+        let fake = crate::providers::proxy::tests::fake_chat(200).await;
+        state.providers.override_base_url("openai", &fake.url);
+        state.providers.store.save("", "openai", "k").unwrap();
+        state.providers.store.set_fallback("", Some("gpt-5@openai")).unwrap();
+        (state, fake)
+    }
+
+    async fn ask(state: &GatewayState, model: Option<&str>, delegated: bool) -> Response {
+        let mut body = json!({"messages": [{"role": "user", "content": "Oi"}]});
+        if let Some(model) = model {
+            body["model"] = json!(model);
+        }
+        chat_completions_entry(
+            ApiKeyAuth::for_test(crate::reqlog::Caller::operator()),
+            delegated.then(|| {
+                axum::Extension(crate::delegation::Delegated {
+                    caller: crate::reqlog::Caller::operator(),
+                })
+            }),
+            State(state.clone()),
+            Json(body),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn with_no_pom_model_a_request_goes_to_the_fallback() {
+        let (state, fake) = fallback_state(vec![]).await;
+        for model in [Some("qwen"), None] {
+            let response = ask(&state, model, false).await;
+            assert_eq!(response.status(), StatusCode::OK, "{model:?}");
+            assert_eq!(response.headers()["x-pom-fallback"], "gpt-5@openai");
+            assert_eq!(fake.seen.lock().unwrap().take().unwrap().0["model"], "gpt-5");
+        }
+    }
+
+    #[tokio::test]
+    async fn with_a_pom_model_served_nothing_changes() {
+        let mut peer = crate::gateway::testkit::peer("head", "head", 8080);
+        peer.model = "lab".into();
+        peer.start_layer = 0;
+        peer.end_layer = 0;
+        peer.total_layers = 1;
+        let (state, fake) = fallback_state(vec![peer]).await;
+        assert!(!model_ids_from_peers(&state.all_peers().await).is_empty(), "the test needs a served model");
+        let response = ask(&state, Some("missing"), false).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert!(response.headers().get("x-pom-fallback").is_none());
+        assert!(fake.seen.lock().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_fallback_without_its_key_is_ignored() {
+        let (state, fake) = fallback_state(vec![]).await;
+        state.providers.store.remove("", "openai").unwrap();
+        let response = ask(&state, Some("qwen"), false).await;
+        assert!(response.headers().get("x-pom-fallback").is_none());
+        assert_ne!(response.status(), StatusCode::OK);
+        assert!(fake.seen.lock().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn delegated_requests_never_fall_back() {
+        let (state, fake) = fallback_state(vec![]).await;
+        let response = ask(&state, Some("qwen"), true).await;
+        assert!(response.headers().get("x-pom-fallback").is_none());
+        assert!(fake.seen.lock().unwrap().is_none());
     }
 
     // ── render_prompt ────────────────────────────────────────────────────────
