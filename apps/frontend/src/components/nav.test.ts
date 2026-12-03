@@ -146,6 +146,7 @@ describe("navForProfile", () => {
     ]);
     expect(settings?.children?.map((child) => child.to)).toEqual([
       "/config/preferences",
+      "/config/providers",
       "/config/storage",
       "/config/appearance",
       "/config/preferences/admin",

@@ -955,6 +955,12 @@ other Chat test files mock `McpClient.connect` to fail at once.
   `fingerprint_mismatch`, `install_failed`) so the screen translates the refusal
   instead of repeating the server's text. It lives outside the profile gate - see
   the file's header and `lib/access.ts`. Test: `TrustAnchor.test.tsx`.
+- `Providers.tsx` - Settings -> Providers (`/config/providers`): one card per
+  commercial model provider (key input, Save, "Get a key" link to its
+  `keys_url`; once saved only `•••• last4`, Change, Remove; `needs_reentry`
+  asks to paste again) and the fallback model select over the owner's
+  `<model>@<provider>` ids. Reads and writes `/api/ui/providers*`, which scope
+  everything to the node or to the signed-in user. Test: `Providers.test.tsx`.
 - `Preferences.tsx` - Local settings screen under Settings (`Configurações`): owns the
   administrative exposure mode and gateway port (`POST /api/ui/access`, the
   principal's; the panel hides where the node refuses it), and refuses the

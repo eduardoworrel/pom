@@ -69,6 +69,8 @@ const INFER_ROUTES = [
   "/pieces",
   "/config/network",
   "/config/my-machine",
+  // Its own provider keys: every machine's operator has them.
+  "/config/providers",
   // Its own token usage and budget: every profile that runs inference has one.
   "/config/usage",
   "/config/budget",
@@ -124,6 +126,8 @@ export function canAccessRoute(path: string, profile: Profile): boolean {
   // node lists to them only the plugins that offer sign-in.
   if (isUserSession()) {
     if (isUnder(path, "/config/my-keys")) return sessionInfo()?.can_mint_keys === true;
+    // Their own provider keys; never on a demonstration node.
+    if (isUnder(path, "/config/providers")) return sessionInfo()?.demo_mode !== true;
     if (pluginRouteProfiles(path)) return true;
     if (isDemoUser()) {
       const pathname = path.split(/[?#]/, 1)[0];

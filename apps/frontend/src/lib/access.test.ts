@@ -134,8 +134,10 @@ describe("signed-in person (user session)", () => {
       expect(canAccessRoute("/deployments/logs", "admin")).toBe(false);
       expect(canAccessRoute("/config/keys/api", "admin")).toBe(false);
       expect(canAccessRoute("/config/my-keys", "admin")).toBe(false);
+      expect(canAccessRoute("/config/providers", "admin")).toBe(false);
       session.setSessionInfo({ kind: "user", demo_mode: false, can_mint_keys: true });
       expect(canAccessRoute("/config/my-keys", "visitor")).toBe(true);
+      expect(canAccessRoute("/config/providers", "visitor")).toBe(true);
     } finally {
       session.setSessionInfo(null);
     }

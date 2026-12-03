@@ -4010,3 +4010,28 @@ chat.calmOff,"Show thinking, tool calls, events and telemetry again","Mostrar de
 chatPlugins.asks,{name} asks,{name} pergunta
 chatPlugins.answered,Answered: {option},Respondido: {option}
 chatPlugins.answerClosed,This question no longer takes an answer (answered elsewhere or expired).,Esta pergunta não aceita mais resposta (respondida em outro lugar ou expirou).
+nav.providers,Providers,Provedores
+providers.title,AI providers,Provedores de IA
+providers.subtitle,"Keys for the models you use in POM. Only this node uses them, and requests to providers are never logged.","Chaves para os modelos que você usa no POM. Só este nó usa estas chaves, e as requisições aos provedores nunca são registradas."
+providers.paste,Paste your key,Cole sua chave
+providers.getKey,Get a key,Obter uma chave
+providers.save,Save,Salvar
+providers.change,Change,Trocar
+providers.remove,Remove,Remover
+providers.reentry,Paste the key again,Cole a chave de novo
+providers.failed,Could not save. Try again.,Não foi possível salvar. Tente de novo.
+providers.fallback,Fallback model,Modelo de fallback
+providers.fallbackHint,Used when the POM network serves no model.,Usado quando a rede POM não serve nenhum modelo.
+providers.none,None,Nenhum
+providers.desc.openai,"OpenAI models, response reading and live calls","Modelos da OpenAI, leitura das respostas e chamadas ao vivo"
+providers.desc.anthropic,"Claude models, billed per token","Modelos do Claude, cobrados por token"
+providers.desc.xai,Grok models and xAI images,Modelos do Grok e imagens da xAI
+providers.desc.openrouter,Hundreds of models with one key,Centenas de modelos com uma só chave
+providers.desc.mistral,Models served by Mistral AI,Modelos fornecidos pela Mistral AI
+providers.desc.cerebras,Open models on very fast chips,Modelos abertos em chips muito rápidos
+providers.desc.groq,Open models at Groq's speed,Modelos abertos com a velocidade da Groq
+providers.desc.greenference,Open models running on solar power in Europe,Modelos abertos que rodam com energia solar na Europa
+providers.desc.modelgo,"One API key, every model","Uma chave de API, todos os modelos"
+providers.desc.meta,Meta's Muse models,Modelos Muse da Meta
+providers.desc.deepseek,DeepSeek models,Modelos da DeepSeek
+providers.desc.opencode,OpenCode Zen and Go,OpenCode Zen e Go

@@ -130,6 +130,8 @@ export const NAV: NavSection[] = [
     footerTo: "/config/preferences",
     children: [
       { labelKey: "nav.preferences", to: "/config/preferences", icon: SlidersHorizontal },
+      // Commercial model providers' API keys and the fallback model.
+      { labelKey: "nav.providers", to: "/config/providers", icon: KeyRound },
       { labelKey: "nav.storage", to: "/config/storage", icon: FolderTree },
       // The Pieces wallpaper, kept in this browser (`routes/Appearance.tsx`).
       { labelKey: "nav.appearance", to: "/config/appearance", icon: Palette },

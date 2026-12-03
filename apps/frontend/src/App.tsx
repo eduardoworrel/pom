@@ -312,6 +312,7 @@ export const routeLoaders = {
   payments: () => import("./routes/Payments").then(({ Payments }) => Payments),
   myBudget: () => import("./routes/MyBudget").then(({ MyBudget }) => MyBudget),
   myKeys: () => import("./routes/MyKeys").then(({ MyKeys }) => MyKeys),
+  providers: () => import("./routes/Providers").then(({ Providers }) => Providers),
   adminAuthority: () => import("./routes/AdminAuthority").then(({ AdminAuthority }) => AdminAuthority),
   trustAnchor: () => import("./routes/TrustAnchor").then(({ TrustAnchor }) => TrustAnchor),
   networkSharing: () => import("./routes/NetworkSharing").then(({ NetworkSharing }) => NetworkSharing),
@@ -337,6 +338,7 @@ function lazyRoute<T extends React.ComponentType<any>>(loader: () => Promise<T>)
 const PublicNetworks = lazyRoute(routeLoaders.publicNetworks);
 const Chat = lazyRoute(routeLoaders.chat);
 const MyKeys = lazyRoute(routeLoaders.myKeys);
+const Providers = lazyRoute(routeLoaders.providers);
 const Dashboard = lazyRoute(routeLoaders.dashboard);
 const LogsConsole = lazyRoute(routeLoaders.logsConsole);
 const Pieces = lazyRoute(routeLoaders.pieces);
@@ -586,6 +588,7 @@ function RouteContent() {
                 <Route path="/config/payments" element={<Page><DevOnly><Payments /></DevOnly></Page>} />
                 <Route path="/config/usage" element={<Page><MyBudget /></Page>} />
                 <Route path="/config/my-keys" element={<Page><MyKeys /></Page>} />
+                <Route path="/config/providers" element={<Page><Providers /></Page>} />
                 <Route path="/config/budget" element={<Navigate to="/config/usage" replace />} />
                 <Route path="/config/administration" element={<Page><AdminAuthority /></Page>} />
                 <Route path="/config/sharing" element={<Page><NetworkSharing /></Page>} />

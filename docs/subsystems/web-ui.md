@@ -572,7 +572,9 @@ local-only notice. Routes:
   "First access wizard" below.
 - `/config/network` -> NetworkSettings; `/config/network/participants` -> the
   participant list for `admin` and `worker`; `/config/preferences` ->
-  Preferences; `/config/preferences/admin` -> administrative preferences;
+  Preferences; `/config/providers` -> Providers (`routes/Providers.tsx`: the
+  commercial model providers' API keys and the fallback model, open to every
+  profile and to a signed-in user outside demo mode, `crate::providers`); `/config/preferences/admin` -> administrative preferences;
   `/config/about` -> About, the last item of Settings, with links to the
   repository's MIT `LICENSE` and the Open Source Initiative page, an LGPD
   privacy/security notice and site links, a contact form
