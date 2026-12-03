@@ -634,7 +634,11 @@ boundary.
   reuse the question's KV. See `docs/subsystems/inference.md` 3.9.
 - `openai.rs` - OpenAI-compatible `/v1/*` on top of the generation path;
   `max_tokens` of the request is `min(requested, n_ctx remaining)`, with
-  `DEFAULT_MAX_TOKENS=512` only as the default of whoever does not ask. The
+  a request that names no ceiling (`max_tokens`/`max_completion_tokens`
+  absent, also in `/v1/messages`) asks `UNBOUNDED_MAX_TOKENS`, which
+  `output_token_limit` turns into the context left, as OpenAI does;
+  `DEFAULT_MAX_TOKENS=512` stays only for `/api/generate` and for an
+  unknown context. The
   deployment's `max_new_tokens` does **not** enter that arithmetic: it is the ceiling of one
   **leg** of the continuation loop (see `gateway/` below). The reduction is
   recorded and returned in `x_pom.output_limits`

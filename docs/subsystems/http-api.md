@@ -779,7 +779,11 @@ prefix of the next one's, without which the prefix cache would never hit on the
 `POST /api/generate` deliver. `usage.prompt_tokens_details.cached_tokens`
 reports how many prompt tokens the pipeline did not reprocess; it measures what
 ran, not the cache choice (see `inference.md`, section 3.1).
-`DEFAULT_MAX_TOKENS` 512 is only the default when the client sends no budget.
+A chat request that sends no budget (`/v1/chat/completions` without
+`max_tokens`/`max_completion_tokens`, `/v1/completions`, `/v1/messages`)
+asks for the whole context left, as OpenAI does (`UNBOUNDED_MAX_TOKENS`);
+`DEFAULT_MAX_TOKENS` 512 stands in only while the context is unknown and for
+`/api/generate`.
 There is no artificial ceiling in the adapter: the request's **total** budget
 is the smaller of the client's request and the `n_ctx` space left after the
 prompt. The deployment's `max_new_tokens` does **not** enter that math: it is

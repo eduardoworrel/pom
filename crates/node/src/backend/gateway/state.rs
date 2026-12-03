@@ -4,6 +4,10 @@ use axum::http::Method;
 
 /// Tokens `/api/generate` will produce before stopping on its own.
 pub const DEFAULT_MAX_TOKENS: u32 = 512;
+/// What a `/v1` chat request that names no output ceiling asks for: "as much
+/// as the context leaves", as OpenAI does. `output_token_limit` turns it into
+/// the context left, or into `DEFAULT_MAX_TOKENS` while the context is unknown.
+pub const UNBOUNDED_MAX_TOKENS: u32 = u32::MAX;
 /// A peer that cannot answer its inference health endpoint is not eligible for
 /// a new pipeline. UDP discovery is deliberately lightweight and may still
 /// hear an isolated or old node, so it is not sufficient proof of a usable hop.

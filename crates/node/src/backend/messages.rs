@@ -35,7 +35,7 @@
 use crate::auth::ApiKeyAuth;
 use crate::gateway::{
     log_output_limit, GatewayState, GenEvent, GenSummary, GenerationInput, OutputTokenLimit,
-    DEFAULT_MAX_TOKENS,
+    UNBOUNDED_MAX_TOKENS,
 };
 use crate::openai::{approx_tokens, cors_headers, preflight};
 use crate::tool_call::{
@@ -371,7 +371,7 @@ pub fn task_budget_marker(budget: &TaskBudget) -> String {
 }
 
 fn default_max_tokens() -> u32 {
-    DEFAULT_MAX_TOKENS
+    UNBOUNDED_MAX_TOKENS
 }
 
 impl MessagesRequest {
@@ -1776,7 +1776,7 @@ mod tests {
             mk(r#"{"messages":[],"max_tokens":999999}"#).requested_max_tokens(),
             999999
         );
-        assert_eq!(mk(r#"{"messages":[]}"#).max_tokens, DEFAULT_MAX_TOKENS);
+        assert_eq!(mk(r#"{"messages":[]}"#).max_tokens, UNBOUNDED_MAX_TOKENS);
     }
 
     #[test]

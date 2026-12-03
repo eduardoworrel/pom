@@ -14,7 +14,7 @@
 use crate::auth::ApiKeyAuth;
 use crate::gateway::{
     log_output_limit, GatewayState, GenEvent, GenerationInput, OutputTokenLimit, StopInput,
-    DEFAULT_MAX_TOKENS,
+    UNBOUNDED_MAX_TOKENS,
 };
 use crate::tool_call::{
     parse_output_truncated_with_tools, parse_output_with_tools, render_tool_call,
@@ -333,7 +333,7 @@ impl ChatRequest {
     fn max_tokens(&self) -> u32 {
         self.max_tokens
             .or(self.max_completion_tokens)
-            .unwrap_or(DEFAULT_MAX_TOKENS)
+            .unwrap_or(UNBOUNDED_MAX_TOKENS)
             .max(1)
     }
 }
@@ -1132,7 +1132,7 @@ async fn completions(
         }
         _ => (state.active_model().await, None),
     };
-    let requested_max_tokens = req.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS).max(1);
+    let requested_max_tokens = req.max_tokens.unwrap_or(UNBOUNDED_MAX_TOKENS).max(1);
     let request_details = serde_json::to_value(&req).unwrap_or_else(|_| json!({}));
     let stops = req.stop.map(StopInput::into_vec).unwrap_or_default();
     let prompt_tokens = approx_tokens(&req.prompt);
@@ -3417,7 +3417,7 @@ mod tests {
     #[test]
     fn max_tokens_is_defaulted_without_an_artificial_upper_bound() {
         let mk = |json: &str| -> ChatRequest { serde_json::from_str(json).unwrap() };
-        assert_eq!(mk(r#"{"messages":[]}"#).max_tokens(), DEFAULT_MAX_TOKENS);
+        assert_eq!(mk(r#"{"messages":[]}"#).max_tokens(), UNBOUNDED_MAX_TOKENS);
         assert_eq!(mk(r#"{"messages":[],"max_tokens":10}"#).max_tokens(), 10);
         assert_eq!(
             mk(r#"{"messages":[],"max_tokens":2048}"#).max_tokens(),
