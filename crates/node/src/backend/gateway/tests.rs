@@ -4744,6 +4744,10 @@ pub(crate) mod testkit {
             plugins,
             mcp: Default::default(),
             pom_core_update,
+            providers: Arc::new(crate::providers::Providers::new(
+                database.clone(),
+                &authority_signing_key,
+            )),
             database,
             gateway_port: 8080,
             auth,

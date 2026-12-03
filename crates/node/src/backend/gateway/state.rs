@@ -484,6 +484,9 @@ pub struct GatewayState {
     pub(crate) pom_core_update: Arc<crate::pom_core_update::PomCoreUpdater>,
     /// Single durable store for local operational state.
     pub database: Arc<crate::db::PomDb>,
+    /// Model providers with the owner's own API keys (`crate::providers`):
+    /// local to this node, never announced, never logged.
+    pub(crate) providers: Arc<crate::providers::Providers>,
     /// HTTP port this node serves the API and UI on.
     pub gateway_port: u16,
     /// Setup-level configuration (profile, connection key, bootstrap nodes).

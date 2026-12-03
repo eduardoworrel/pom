@@ -2249,6 +2249,10 @@ async fn start_node(
         plugins: plugins.clone(),
         mcp: Default::default(),
         pom_core_update: pom_core_update.clone(),
+        providers: Arc::new(crate::providers::Providers::new(
+            database.clone(),
+            &authority_signing_key,
+        )),
         database: database.clone(),
         gateway_port,
         auth: auth_state,

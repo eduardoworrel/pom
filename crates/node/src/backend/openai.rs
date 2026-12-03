@@ -813,7 +813,11 @@ pub(crate) async fn model_ids(state: &GatewayState) -> Vec<String> {
     model_ids_from_peers(&peers)
 }
 
-async fn list_models(_auth: ApiKeyAuth, State(state): State<GatewayState>) -> impl IntoResponse {
+async fn list_models(
+    auth: ApiKeyAuth,
+    delegated: Option<axum::Extension<crate::delegation::Delegated>>,
+    State(state): State<GatewayState>,
+) -> impl IntoResponse {
     let created = chrono::Utc::now().timestamp();
     let peers = state.all_peers().await;
     let settings = crate::payments::runtime::settings(&state).await;
@@ -831,9 +835,29 @@ async fn list_models(_auth: ApiKeyAuth, State(state): State<GatewayState>) -> im
         data.push(model);
     }
     data.extend(remote_model_objects(&state, created).await);
+    let mut data: Vec<serde_json::Value> = data
+        .into_iter()
+        .filter_map(|model| serde_json::to_value(model).ok())
+        .collect();
+    // The caller's own provider models (`crate::providers`); none for a
+    // request delegated by another node.
+    if let Some(owner) = crate::providers::owner_of(auth.caller(), delegated.is_some()) {
+        for id in state.providers.models(&owner).await {
+            let code = id.rsplit_once('@').map(|(_, code)| code).unwrap_or_default();
+            data.push(json!({
+                "id": id,
+                "object": "model",
+                "created": created,
+                "owned_by": code,
+                "display_name": id,
+                "type": "model",
+                "pom": {"kind": "provider", "provider": code},
+            }));
+        }
+    }
 
-    let first_id = data.first().map(|model| model.id.clone());
-    let last_id = data.last().map(|model| model.id.clone());
+    let first_id = data.first().and_then(|model| model["id"].as_str().map(str::to_owned));
+    let last_id = data.last().and_then(|model| model["id"].as_str().map(str::to_owned));
     (
         cors_headers(),
         Json(json!({
@@ -2690,6 +2714,40 @@ mod tests {
             .await
             .expect_err("unknown model must be refused");
         assert!(error.message.contains("modelo-que-nao-existe"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn v1_models_includes_provider_models_for_local_callers_only() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        let fake = crate::providers::models::tests::fake_models(&["gpt-5"]).await;
+        state.providers.override_base_url("openai", &fake.url);
+        state.providers.store.save("", "openai", "k").unwrap();
+
+        let local = list_models(
+            ApiKeyAuth::for_test(crate::reqlog::Caller::operator()),
+            None,
+            State(state.clone()),
+        )
+        .await
+        .into_response();
+        let body = crate::gateway::testkit::body_of(local).await;
+        let ids: Vec<&str> = body["data"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        assert!(ids.contains(&"gpt-5@openai"), "{ids:?}");
+        let entry = body["data"].as_array().unwrap().iter().find(|m| m["id"] == "gpt-5@openai").unwrap();
+        assert_eq!(entry["owned_by"], "openai");
+        assert_eq!(entry["pom"]["kind"], "provider");
+
+        let delegated = list_models(
+            ApiKeyAuth::for_test(crate::reqlog::Caller::operator()),
+            Some(axum::Extension(crate::delegation::Delegated {
+                caller: crate::reqlog::Caller::operator(),
+            })),
+            State(state),
+        )
+        .await
+        .into_response();
+        let body = crate::gateway::testkit::body_of(delegated).await;
+        assert!(!body.to_string().contains("@openai"), "a delegated request sees no provider");
     }
 
     // ── render_prompt ────────────────────────────────────────────────────────
