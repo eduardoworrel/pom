@@ -185,6 +185,16 @@ console and the Logs screen draw): `lines` are strings or
 follows the bottom while the reader stays there and copies the last lines. A
 plugin that shows its engine's or service's output draws it with this instead
 of a terminal of its own, falling back to its own markup on an older host.
+Version 10 added `plugin(code).window.setActions(actions, onAction)`: up to
+four icon buttons `{id, label, icon?, active?}` (`icon` one of `settings`,
+`sliders`, `pencil`, `server`, `plug`, `phone`, `smartphone`, `key`, `info`,
+else the settings icon) on the right of the screen's window title bar, of the
+top bar in full screen mode, and of the top bar on a phone. `onAction(id)`
+runs on a click; the call returns the function that removes the buttons
+(only if no newer call replaced them), which the screen calls on unmount.
+A screen in a dock window's iframe registers through the top window's store
+(`lib/windowActions.ts`). A screen's preferences go there instead of floating
+over its content; on an older host it keeps its own buttons.
 The plugin's CSS uses the same color tokens (CSS variables) as POM.
 
 ## A plugin's log on the Logs screen

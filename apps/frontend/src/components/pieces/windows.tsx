@@ -22,7 +22,8 @@
 import clsx from "clsx";
 import { useNavigate } from "react-router-dom";
 import { setActiveApp } from "../../lib/activeApp";
-import { Maximize2, Minimize2, Minus, X } from "lucide-react";
+import { Info, KeyRound, Maximize2, Minimize2, Minus, Pencil, Plug, Server, Settings, SlidersHorizontal, Smartphone, X } from "lucide-react";
+import { useWindowActions } from "../../lib/windowActions";
 import {
   createContext,
   useCallback,
@@ -535,6 +536,7 @@ function Window({ window: w, renderInline }: { window: AppWindow; renderInline?:
           <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded [&_*]:!h-3.5 [&_*]:!w-3.5">{w.icon}</span>
           <span className="truncate">{w.title}</span>
         </div>
+        <WindowActionButtons appKey={w.key} className="ml-auto" />
       </header>
       <div
         ref={lights}
@@ -577,6 +579,52 @@ function Window({ window: w, renderInline }: { window: AppWindow; renderInline?:
           />
         ))}
     </section>
+  );
+}
+
+const ACTION_ICONS: Record<string, typeof Settings> = {
+  settings: Settings,
+  sliders: SlidersHorizontal,
+  pencil: Pencil,
+  server: Server,
+  plug: Plug,
+  phone: Smartphone,
+  smartphone: Smartphone,
+  key: KeyRound,
+  info: Info,
+};
+
+/**
+ * The buttons a screen asked for on the right of its title bar
+ * (`lib/windowActions.ts`); also drawn in the top bar in full screen mode.
+ * They stop the pointer so a click never starts a drag of the window.
+ */
+export function WindowActionButtons({ appKey, className }: { appKey: string | null; className?: string }) {
+  const entry = useWindowActions(appKey);
+  if (!entry || entry.actions.length === 0) return null;
+  return (
+    <span className={clsx("relative z-10 flex items-center gap-0.5", className)} data-testid={`window-actions-${appKey}`}>
+      {entry.actions.map((action) => {
+        const Icon = ACTION_ICONS[action.icon ?? ""] ?? Settings;
+        return (
+          <button
+            key={action.id}
+            type="button"
+            title={action.label}
+            aria-label={action.label}
+            aria-pressed={action.active || undefined}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => entry.run(action.id)}
+            className={clsx(
+              "flex h-5 w-5 items-center justify-center rounded text-fg/70 transition-colors hover:bg-white/10 hover:text-fg",
+              action.active && "bg-white/10 text-fg",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        );
+      })}
+    </span>
   );
 }
 
