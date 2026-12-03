@@ -99,7 +99,30 @@ export function Dock() {
       else if (plugin) windows.setIcon(key, <AppIcon plugin={plugin} engine={engines.has(plugin.code)} dim={false} small storeIcon={entryOf(plugin.code)?.icon_url} />);
     }
   });
-  if (docked.length === 0 && system.length === 0 && !pinnedOpen) return null;
+  const gone = docked.length === 0 && system.length === 0 && !pinnedOpen;
+  const visible = !dockHidden && !gone;
+
+  // The room the dock takes over the bottom of the screens
+  // (`--pom-dock-space`), so a screen with a bar at its foot (the Chat's
+  // composer) keeps that bar above it; 0 while hidden or gone. Before the
+  // early return below, so the hooks run in the same order every render.
+  useEffect(() => {
+    const root = document.documentElement;
+    const dock = dockRef.current;
+    const set = () => {
+      const space = visible && dock ? Math.ceil(dock.getBoundingClientRect().height) + 16 : 0;
+      root.style.setProperty("--pom-dock-space", `${space}px`);
+    };
+    set();
+    const observer = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(set) : undefined;
+    if (dock) observer?.observe(dock);
+    return () => {
+      observer?.disconnect();
+      root.style.setProperty("--pom-dock-space", "0px");
+    };
+  }, [visible]);
+
+  if (gone) return null;
   const pinned = inOrder(docked.filter((plugin) => !plugin.on_demand), (plugin) => `plugin:${plugin.code}`, order);
   const closable = inOrder(docked.filter((plugin) => plugin.on_demand), (plugin) => `plugin:${plugin.code}`, order);
   const groups = [system.map((app) => `system:${app.key}`), pinned.map((p) => `plugin:${p.code}`), closable.map((p) => `plugin:${p.code}`)];
@@ -137,26 +160,6 @@ export function Dock() {
       if (event.clientY > 0 && event.clientY < top - 48) removeFromDock(key);
     },
   });
-  const visible = !dockHidden;
-
-  // The room the dock takes over the bottom of the screens
-  // (`--pom-dock-space`), so a screen with a bar at its foot (the Chat's
-  // composer) keeps that bar above it; 0 while hidden or gone.
-  useEffect(() => {
-    const root = document.documentElement;
-    const dock = dockRef.current;
-    const set = () => {
-      const space = visible && dock ? Math.ceil(dock.getBoundingClientRect().height) + 16 : 0;
-      root.style.setProperty("--pom-dock-space", `${space}px`);
-    };
-    set();
-    const observer = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(set) : undefined;
-    if (dock) observer?.observe(dock);
-    return () => {
-      observer?.disconnect();
-      root.style.setProperty("--pom-dock-space", "0px");
-    };
-  }, [visible]);
 
   const systemTile = (app: SystemApp) => {
     const name = t(app.labelKey);
