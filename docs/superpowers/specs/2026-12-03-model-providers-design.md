@@ -53,6 +53,7 @@ provider keys.
 - Silently replacing a POM model while the network serves models (the
   fallback is only for "no POM model at all").
 - A key ever returned by an API, written to a log, or readable by a plugin.
+- A key stored in clear text, or a provider request recorded anywhere.
 
 ## Constraints found in the code
 
@@ -106,9 +107,23 @@ Anthropic path can come later.
 `pom.db`, new table `provider_keys(owner TEXT, provider TEXT, api_key TEXT,
 updated_at TEXT, PRIMARY KEY(owner, provider))` and
 `provider_settings(owner TEXT PRIMARY KEY, fallback_model TEXT)`. `owner` is
-`""` for the node owner, the `user_id` for a business pack user. Stored as
-the Hugging Face token is (plain in `pom.db`, out of plugins' reach); never
-returned: reads give `{provider, configured, last4, updated_at}`.
+`""` for the node owner, the `user_id` for a business pack user. Never
+returned: reads give `{provider, configured, last4, updated_at}` (`last4`
+stored beside the ciphertext so listing never decrypts).
+
+**Encryption with the node's own key** (`crates/node/src/provider_secrets.rs`):
+
+- Key: `SHA-256("pom/provider-keys/v1" || node Ed25519 seed)` from
+  `.pom-node.key` (the seed is 32 uniform bytes, so a domain-separated hash
+  is enough; no new dependency). Derived once at start, kept in memory only.
+- Cipher: XChaCha20-Poly1305 (`chacha20poly1305`, already a dependency),
+  random 24-byte nonce per write, associated data `owner \0 provider` so a
+  ciphertext copied to another row or owner fails to open.
+- Stored text: `v1:` + base64(nonce || ciphertext). The prefix leaves room
+  for a later scheme.
+- A key that fails to open (the node's identity was replaced, the row was
+  tampered with) reads as not configured with `needs_reentry: true`; the
+  screen asks to paste it again. Never an error that stops the node.
 
 ### Who a request belongs to
 
@@ -149,8 +164,12 @@ builder's call, noted.
 if its compatibility layer needs them), POST to `<base>/chat/completions`,
 stream the body back unchanged (SSE), map the upstream status and error
 into POM's error shape. Strip POM-only fields (`x_pom`). Timeouts as for POM
-backends. The request log (`reqlog`) records it with `provider` and no
-tokens priced in credits.
+backends.
+
+**Not logged.** A provider request never enters the request log (`reqlog`),
+the logs plugin's API, telemetry or credits: no prompt, no answer, no
+record of the call. Only failures to reach the provider are logged by the
+node's tracing, with the provider code and status, never the key or body.
 
 ### Fallback (option 1)
 
@@ -200,11 +219,10 @@ key (owner `""`). Verify the `/model` list shows `@<provider>` ids.
 - Fallback and provider keys are per owner (node, or business pack user).
 - A network whose label equals a provider code stays reachable by its
   disambiguated label; provider codes win for `<model>@<code>`.
-- Keys stored like the Hugging Face token (plain in `pom.db`), never returned.
+- Keys encrypted with a key derived from the node's identity key.
 - Saving a key checks it against the provider's `/models` first.
 - Model lists cached 10 minutes per owner and provider.
 - Anthropic through its OpenAI compatibility layer in this first version.
-- Provider usage is logged but not priced in POM credits.
 
 ## Left to the builder
 
