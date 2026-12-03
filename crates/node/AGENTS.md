@@ -576,6 +576,13 @@ reply that is not `{content}` becomes one text block). `call` returns a
 timeout, failed. `PluginManager::tools_changed()` fires on activation,
 deactivation, update, installation and a failed heartbeat (which may stop the host).
 
+`src/providers/` and `src/provider_secrets.rs` are the commercial model
+providers: per-owner API keys sealed with a key derived from the node
+identity, `<model>@<provider>` entries in `/v1/models`, chat requests sent
+from this node only and never logged, and the fallback model for when POM
+serves nothing; `GatewayState.providers` holds them. See
+`docs/subsystems/providers.md`.
+
 `src/mcp.rs` is the node's MCP server at `/mcp` (`GET`/`POST`/`DELETE`, merged
 in `gateway/http.rs`), built on the official Rust SDK `rmcp` (streamable HTTP,
 `LocalSessionManager`, 30 min idle expiry). `mcp_route` checks
