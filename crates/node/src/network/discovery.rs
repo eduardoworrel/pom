@@ -141,8 +141,10 @@ async fn membership_of_announce(own: &Arc<Network>, data: &[u8]) -> Option<Arc<N
     }
     let message = serde_json::from_slice::<P2PMessage>(data).ok()?;
     let unspecified = std::net::SocketAddr::from(([0, 0, 0, 0], 0));
-    let context = registry.context_for_message(&message, unspecified).await;
-    (!Arc::ptr_eq(&context, own)).then_some(context)
+    let context = registry
+        .context_for_message(&message, unspecified, None)
+        .await;
+    (!Arc::ptr_eq(&context.network, own)).then_some(context.network)
 }
 
 /// Where a remote membership's announce goes directly: the peers that
@@ -1450,7 +1452,10 @@ async fn handle_announce(ctx: &Ctx, sealed: &[u8]) {
     let routed = match crate::registry::get() {
         Some(registry) if Arc::ptr_eq(registry.own(), &ctx.network) => {
             let unspecified = std::net::SocketAddr::from(([0, 0, 0, 0], 0));
-            registry.context_for_message(&message, unspecified).await
+            registry
+                .context_for_message(&message, unspecified, None)
+                .await
+                .network
         }
         _ => ctx.network.clone(),
     };

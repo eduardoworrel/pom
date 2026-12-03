@@ -1807,11 +1807,17 @@ with no restart.
 **A node's own network is always on.** The network a node created at first
 launch is inherent to it and keeps serving while the node is a visitor or
 worker elsewhere (spec 2026-11-28). Each membership is a `Network` attached to
-the own one's socket and key, with its own peers, admission and profile; the
-own receive loop hands it the messages of its network
-(`registry::context_for_message`). `leave_network_and_reset` ends one
-membership (`lifecycle::end_membership`: out of `pom.json`, out of the
-registry, its loops stopped) and refuses (`409 own_network`) the own network.
+the own one's socket and key, with its own peers, admission, profile and
+assignment; the own receive loop hands it the messages of its network
+(`registry::context_for_message`). It dispatches the context and assignment as
+one pair: an immediate Announce answering a `PeerRequest` in a membership uses
+that membership's runtime assignment (or no assignment for a non-serving role),
+never the own network's. Otherwise an admin's empty own-network assignment can
+be announced under the worker membership's cluster id as `0-0`, temporarily
+removing that worker from the serving map until its next correct announcement.
+`leave_network_and_reset` ends one membership (`lifecycle::end_membership`:
+out of `pom.json`, out of the registry, its loops stopped) and refuses
+(`409 own_network`) the own network.
 A worker membership serves its own slice: the membership has its own
 `NodeRuntime` and inference server on its own port
 (`RemoteMembership.inference_port`), announced by that network's context,

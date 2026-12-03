@@ -178,8 +178,11 @@ dedicated or member, with iroh's hole punching), are in
   `auth::internal_token_for_call` wants that membership's connection key,
   never the own one.
   Remote contexts share the machine: `Network::attach` builds one on the own
-  network's key, ports and UDP socket with its own peers table, admission and
-  profile, and `start_attached` runs every loop but the receive loop.
+  network's key, ports and UDP socket with its own peers table, admission,
+  profile and assignment; `start_attached` runs every loop but the receive loop.
+  `context_for_message` dispatches the network and its assignment together. A
+  `PeerRequest` answered in a membership must announce that membership's runtime
+  assignment (empty for non-serving roles), never the own network's assignment.
   `start_membership` also runs `main::spawn_pkarr_bootstrap` for the
   context, over its own trust chain, through the endpoint's dial channel
   (`install_dialer`): the membership's `bootstrap_nodes` stays empty and the
@@ -216,8 +219,10 @@ dedicated or member, with iroh's hole punching), are in
   announces) hand each message to `registry::context_for_message`: an
   announce goes by the `cluster_id` it claims, a peer request or heartbeat to
   the context that knows the sender, a peer list to the one that knows its
-  address, everything else to the own network. `main.rs`'s gossip ticker also
-  publishes each remote context's announce. The tunnel carries the network
+  address, everything else to the own network. UDP dispatch returns that context
+  with its assignment, so a membership cannot announce the own network's empty
+  assignment as a remote worker's `0-0`. `main.rs`'s gossip ticker also publishes
+  each remote context's announce. The tunnel carries the network
   header to loopback, so a tunneled call is checked in the network it names.
   The lobby, logs and audit protocols stay the own network's by design: a
   node hosts a lobby and receives logs only where it is an admin, and it is
@@ -482,8 +487,9 @@ dedicated or member, with iroh's hole punching), are in
   warning and a rate limit so the log is not flooded if the panic repeats.
 - `Network::handle_message` - Announce (rewrites `0.0.0.0` with the source address
   and calls `merge_observed` only when there are no explicit candidates), PeerRequest
-  (answers an immediate Announce + a chunked `PeerList` from `peer_list_for`,
-  which names visitors only to a known admin or worker), PeerList, Heartbeat,
+  (answers an immediate Announce using the selected context's assignment + a
+  chunked `PeerList` from `peer_list_for`, which names visitors only to a known
+  admin or worker), PeerList, Heartbeat,
   LocalDiscover. The `PeerList` also
   updates an already known peer when the snapshot is newer, preserving the local
   verification state and the address candidates **this node has not yet proven

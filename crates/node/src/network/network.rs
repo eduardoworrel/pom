@@ -4071,19 +4071,27 @@ impl Network {
                         };
                         let context = message_context(&msg);
                         // The message belongs to the own network or to one of
-                        // the remote memberships sharing this socket.
-                        let net = match crate::registry::get() {
+                        // the remote memberships sharing this socket. Dispatch
+                        // its assignment with its context: a remote membership
+                        // must never announce the own network's slice (or lack
+                        // of one).
+                        let (net, message_assignment) = match crate::registry::get() {
                             Some(registry) if Arc::ptr_eq(registry.own(), self) => {
-                                registry.context_for_message(&msg, src).await
+                                let context = registry
+                                    .context_for_message(&msg, src, Some(&assignment))
+                                    .await;
+                                let message_assignment = context
+                                    .assignment
+                                    .expect("receive loop supplies the own assignment");
+                                (context.network, message_assignment)
                             }
-                            _ => Arc::clone(self),
+                            _ => (Arc::clone(self), assignment.clone()),
                         };
-                        let assignment = assignment.clone();
                         let panic_log = panic_log.clone();
                         tokio::spawn(async move {
                             let _permit = permit;
                             if let Err(payload) =
-                                AssertUnwindSafe(net.handle_message(msg, src, &assignment))
+                                AssertUnwindSafe(net.handle_message(msg, src, &message_assignment))
                                     .catch_unwind()
                                     .await
                             {

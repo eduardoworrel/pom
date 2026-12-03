@@ -11,9 +11,27 @@
 //! it belongs to a single network.
 
 use crate::memberships::NetworkId;
+use crate::model::LayerAssignment;
 use crate::network::Network;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
+
+pub(crate) type RuntimeAssignment = Arc<tokio::sync::RwLock<Option<LayerAssignment>>>;
+
+#[derive(Clone)]
+struct RemoteContext {
+    network: Arc<Network>,
+    assignment: RuntimeAssignment,
+}
+
+/// A UDP message's network context and the assignment that context announces.
+pub(crate) struct UdpMessageContext {
+    pub(crate) network: Arc<Network>,
+    /// `None` only when a caller needs routing without handling the message.
+    /// Remote contexts always carry their own assignment, which may itself be
+    /// empty for a membership that does not serve a slice.
+    pub(crate) assignment: Option<RuntimeAssignment>,
+}
 
 /// The network a request names. Absent from the extensions means the own
 /// network.
@@ -23,7 +41,7 @@ pub(crate) struct CallNetwork(pub NetworkId);
 /// The live network contexts of this process.
 pub(crate) struct NetworkRegistry {
     own: Arc<Network>,
-    remote: RwLock<HashMap<NetworkId, Arc<Network>>>,
+    remote: RwLock<HashMap<NetworkId, RemoteContext>>,
     /// Each membership's runtime: its slice, its inference server (plan 5.0).
     runtimes: RwLock<HashMap<NetworkId, Arc<crate::runtime::NodeRuntime>>>,
 }
@@ -41,12 +59,27 @@ impl NetworkRegistry {
         &self.own
     }
 
-    /// Adds (or replaces) a remote membership's context.
+    /// Test helper for a remote context without a serving assignment.
+    #[cfg(test)]
     pub(crate) fn insert(&self, id: NetworkId, network: Arc<Network>) {
-        self.remote
-            .write()
-            .expect("registry lock")
-            .insert(id, network);
+        self.insert_with_assignment(id, network, Arc::new(tokio::sync::RwLock::new(None)));
+    }
+
+    /// Adds (or replaces) a remote context and the assignment it announces.
+    /// The same assignment is shared with its runtime when it serves a slice.
+    pub(crate) fn insert_with_assignment(
+        &self,
+        id: NetworkId,
+        network: Arc<Network>,
+        assignment: RuntimeAssignment,
+    ) {
+        self.remote.write().expect("registry lock").insert(
+            id,
+            RemoteContext {
+                network,
+                assignment,
+            },
+        );
     }
 
     /// Removes a remote membership's context; returns it so the caller can
@@ -77,11 +110,19 @@ impl NetworkRegistry {
     }
 
     pub(crate) fn remove(&self, id: &NetworkId) -> Option<Arc<Network>> {
-        self.remote.write().expect("registry lock").remove(id)
+        self.remote
+            .write()
+            .expect("registry lock")
+            .remove(id)
+            .map(|context| context.network)
     }
 
     pub(crate) fn get(&self, id: &NetworkId) -> Option<Arc<Network>> {
-        self.remote.read().expect("registry lock").get(id).cloned()
+        self.remote
+            .read()
+            .expect("registry lock")
+            .get(id)
+            .map(|context| context.network.clone())
     }
 
     pub(crate) fn remote_ids(&self) -> Vec<NetworkId> {
@@ -116,8 +157,9 @@ impl NetworkRegistry {
             .map(|(_, trust)| NetworkId::of_document(&trust.document()))
     }
 
-    /// The context a UDP message belongs to. The own network's receive loop
-    /// reads the shared socket and asks this for every message:
+    /// The network context and assignment a UDP message belongs to. The
+    /// receive loop shares one socket across contexts, so dispatching only the
+    /// network would let a membership answer with the own network's assignment.
     ///
     /// - an announce goes to the remote membership whose trust anchors the
     ///   `cluster_id` it claims; admission then checks it as always;
@@ -126,13 +168,19 @@ impl NetworkRegistry {
     /// - a peer list goes to the context that knows the address it came from;
     /// - anything else (first-access LAN bootstrap) and every message no
     ///   remote context claims belongs to the own network.
+    ///
+    /// `own_assignment` is optional for callers that only need the selected
+    /// network (for example, gossip routing). The receive loop always supplies
+    /// it; attached contexts always return their own assignment, including an
+    /// empty assignment for a non-serving membership.
     pub(crate) async fn context_for_message(
         &self,
         message: &crate::network::P2PMessage,
         src: std::net::SocketAddr,
-    ) -> Arc<Network> {
+        own_assignment: Option<&RuntimeAssignment>,
+    ) -> UdpMessageContext {
         use crate::network::P2PMessage;
-        let remote: Vec<Arc<Network>> = self
+        let remote: Vec<RemoteContext> = self
             .remote
             .read()
             .expect("registry lock")
@@ -140,7 +188,10 @@ impl NetworkRegistry {
             .cloned()
             .collect();
         if remote.is_empty() {
-            return self.own.clone();
+            return UdpMessageContext {
+                network: self.own.clone(),
+                assignment: own_assignment.cloned(),
+            };
         }
         match message {
             P2PMessage::Announce {
@@ -148,42 +199,61 @@ impl NetworkRegistry {
                 ..
             } => {
                 if self.own.cluster_id().as_deref() == Some(cluster.as_str()) {
-                    return self.own.clone();
+                    return UdpMessageContext {
+                        network: self.own.clone(),
+                        assignment: own_assignment.cloned(),
+                    };
                 }
-                for network in remote {
-                    if network.cluster_id().as_deref() == Some(cluster.as_str()) {
-                        return network;
+                for context in &remote {
+                    if context.network.cluster_id().as_deref() == Some(cluster.as_str()) {
+                        return UdpMessageContext {
+                            network: context.network.clone(),
+                            assignment: Some(context.assignment.clone()),
+                        };
                     }
                 }
             }
             P2PMessage::PeerRequest { from: node }
             | P2PMessage::Heartbeat { node_id: node, .. } => {
                 if self.own.peers.read().await.contains_key(node) {
-                    return self.own.clone();
+                    return UdpMessageContext {
+                        network: self.own.clone(),
+                        assignment: own_assignment.cloned(),
+                    };
                 }
-                for network in remote {
-                    if network.peers.read().await.contains_key(node) {
-                        return network;
+                for context in &remote {
+                    if context.network.peers.read().await.contains_key(node) {
+                        return UdpMessageContext {
+                            network: context.network.clone(),
+                            assignment: Some(context.assignment.clone()),
+                        };
                     }
                 }
             }
             P2PMessage::PeerList { .. } => {
                 let from = src.to_string();
-                for network in remote {
-                    if network
+                for context in &remote {
+                    if context
+                        .network
                         .peers
                         .read()
                         .await
                         .values()
                         .any(|peer| peer.addr == from)
                     {
-                        return network;
+                        return UdpMessageContext {
+                            network: context.network.clone(),
+                            assignment: Some(context.assignment.clone()),
+                        };
                     }
                 }
             }
             _ => {}
         }
-        self.own.clone()
+        UdpMessageContext {
+            network: self.own.clone(),
+            assignment: own_assignment.cloned(),
+        }
     }
 
     /// The network a call with no network header belongs to, by its caller
@@ -200,7 +270,7 @@ impl NetworkRegistry {
             .read()
             .expect("registry lock")
             .iter()
-            .map(|(id, network)| (id.clone(), network.clone()))
+            .map(|(id, context)| (id.clone(), context.network.clone()))
             .collect();
         let mut found = None;
         for (id, network) in &remote {
@@ -418,7 +488,11 @@ pub(crate) async fn start_membership(
     // The assignment this context announces is its runtime's (plan task 5.0).
     let assignment = Arc::new(tokio::sync::RwLock::new(None));
     context.clone().start_attached(assignment.clone()).await?;
-    registry.insert(membership.network_id.clone(), context.clone());
+    registry.insert_with_assignment(
+        membership.network_id.clone(),
+        context.clone(),
+        assignment.clone(),
+    );
     // Only the network this machine works for gets a runtime (single-network
     // workers spec, section 2): visitors and validators serve no slice.
     let serves = membership.role == crate::memberships::RemoteRole::Worker && !membership.validator;
@@ -548,8 +622,22 @@ mod tests {
         message
     }
 
+    fn assignment(model: &str) -> LayerAssignment {
+        LayerAssignment {
+            model: model.into(),
+            deploy_id: format!("deploy-{model}"),
+            deployment_name: model.into(),
+            total_layers: 48,
+            start_layer: 0,
+            end_layer: 47,
+            layers_count: 48,
+            memory_used_mb: 1.0,
+            memory_allocated_mb: 1.0,
+        }
+    }
+
     #[tokio::test]
-    async fn udp_messages_reach_the_context_of_their_network() {
+    async fn udp_messages_keep_the_selected_networks_assignment() {
         let own = Arc::new(
             Network::testkit("me".into(), "me-pk".into(), vec![], None, None)
                 .await
@@ -557,50 +645,161 @@ mod tests {
                 .with_admission(auth(), trust("own-net", 1)),
         );
         let b = Arc::new(own.attach().with_admission(auth(), trust("b-net", 2)));
+        let c = Arc::new(own.attach().with_admission(auth(), trust("c-net", 3)));
+        let own_assignment = Arc::new(tokio::sync::RwLock::new(Some(assignment("own-model"))));
+        let b_assignment = Arc::new(tokio::sync::RwLock::new(Some(assignment("b-model"))));
         let registry = NetworkRegistry::new(own.clone());
         let src: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
         // With no remote membership everything is the own network's.
-        assert!(Arc::ptr_eq(
-            &registry
-                .context_for_message(&announce(Some("b-net")).await, src)
-                .await,
-            &own
-        ));
-        registry.insert(NetworkId::new("b"), b.clone());
+        let context = registry
+            .context_for_message(&announce(Some("b-net")).await, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &own));
+        assert_eq!(
+            context
+                .assignment
+                .as_ref()
+                .unwrap()
+                .read()
+                .await
+                .as_ref()
+                .unwrap()
+                .model,
+            "own-model"
+        );
+        registry.insert_with_assignment(NetworkId::new("b"), b.clone(), b_assignment);
+        // This remote membership has no runtime and therefore no assignment.
+        registry.insert(NetworkId::new("c"), c.clone());
 
-        assert!(Arc::ptr_eq(
-            &registry
-                .context_for_message(&announce(Some("b-net")).await, src)
-                .await,
-            &b
-        ));
-        assert!(Arc::ptr_eq(
-            &registry
-                .context_for_message(&announce(Some("own-net")).await, src)
-                .await,
-            &own
-        ));
-        assert!(Arc::ptr_eq(
-            &registry
-                .context_for_message(&announce(Some("other")).await, src)
-                .await,
-            &own
-        ));
-        assert!(Arc::ptr_eq(
-            &registry
-                .context_for_message(&announce(None).await, src)
-                .await,
-            &own
-        ));
+        let context = registry
+            .context_for_message(&announce(Some("b-net")).await, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &b));
+        assert_eq!(
+            context
+                .assignment
+                .as_ref()
+                .unwrap()
+                .read()
+                .await
+                .as_ref()
+                .unwrap()
+                .model,
+            "b-model"
+        );
+        let context = registry
+            .context_for_message(&announce(Some("own-net")).await, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &own));
+        assert_eq!(
+            context
+                .assignment
+                .as_ref()
+                .unwrap()
+                .read()
+                .await
+                .as_ref()
+                .unwrap()
+                .model,
+            "own-model"
+        );
+        let context = registry
+            .context_for_message(&announce(Some("other")).await, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &own));
+        assert_eq!(
+            context
+                .assignment
+                .as_ref()
+                .unwrap()
+                .read()
+                .await
+                .as_ref()
+                .unwrap()
+                .model,
+            "own-model"
+        );
+        let context = registry
+            .context_for_message(&announce(None).await, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &own));
+        assert_eq!(
+            context
+                .assignment
+                .as_ref()
+                .unwrap()
+                .read()
+                .await
+                .as_ref()
+                .unwrap()
+                .model,
+            "own-model"
+        );
+
+        // A known remote member's PeerRequest carries that membership's
+        // assignment; a non-serving context must not borrow the own one.
+        let b_member = crate::gateway::testkit::peer("member-in-b", "member-in-b", 1);
+        b.peers
+            .write()
+            .await
+            .insert(b_member.node_id.clone(), b_member);
+        let b_request = crate::network::P2PMessage::PeerRequest {
+            from: "member-in-b".into(),
+        };
+        let context = registry
+            .context_for_message(&b_request, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &b));
+        let assignment = context.assignment.as_ref().unwrap().read().await;
+        match context.network.self_announce(assignment.as_ref()) {
+            crate::network::P2PMessage::Announce {
+                cluster_id,
+                model,
+                start_layer,
+                end_layer,
+                ..
+            } => {
+                assert_eq!(cluster_id.as_deref(), Some("b-net"));
+                assert_eq!(model, "b-model");
+                assert_eq!((start_layer, end_layer), (0, 47));
+            }
+            other => panic!("expected the membership announce, got {other:?}"),
+        }
+
+        let c_member = crate::gateway::testkit::peer("member-in-c", "member-in-c", 1);
+        c.peers
+            .write()
+            .await
+            .insert(c_member.node_id.clone(), c_member);
+        let c_request = crate::network::P2PMessage::PeerRequest {
+            from: "member-in-c".into(),
+        };
+        let context = registry
+            .context_for_message(&c_request, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &c));
+        assert!(context.assignment.as_ref().unwrap().read().await.is_none());
 
         // A stranger's peer request is the own network's to answer (or not).
         let request = crate::network::P2PMessage::PeerRequest {
             from: "stranger".into(),
         };
-        assert!(Arc::ptr_eq(
-            &registry.context_for_message(&request, src).await,
-            &own
-        ));
+        let context = registry
+            .context_for_message(&request, src, Some(&own_assignment))
+            .await;
+        assert!(Arc::ptr_eq(&context.network, &own));
+        assert_eq!(
+            context
+                .assignment
+                .as_ref()
+                .unwrap()
+                .read()
+                .await
+                .as_ref()
+                .unwrap()
+                .model,
+            "own-model"
+        );
     }
 
     #[tokio::test]
