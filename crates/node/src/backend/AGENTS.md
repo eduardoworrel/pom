@@ -1251,6 +1251,12 @@ kill-switch before rendering the template) is `docs/subsystems/web-ui.md` and
 
 ## Open items
 
+- **Providers on `/v1/messages`.** `openai::chat_completions_entry` sends a
+  `<model>@<provider>` request to the provider (`crate::providers`), but
+  `messages::messages` resolves its model on its own and does not: a
+  provider model there is `model_not_found`. Serving it needs the Anthropic
+  request turned into a chat completion and the answer back (spec
+  `2026-12-03-model-providers-design.md`).
 - A remote membership's `NetworkSettings` are the snapshot taken at
   admission (`registry::membership_config`) and are never re-synced from that
   network's principal; only a demonstration's `demo_mode_active` is polled

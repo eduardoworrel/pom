@@ -47,7 +47,7 @@ pub fn routes() -> Router<GatewayState> {
         .route("/v1/models/:id", get(get_model))
         .route(
             "/v1/chat/completions",
-            post(chat_completions).layer(DefaultBodyLimit::max(PROMPT_BODY_LIMIT)),
+            post(chat_completions_entry).layer(DefaultBodyLimit::max(PROMPT_BODY_LIMIT)),
         )
         .route(
             "/v1/completions",
@@ -923,6 +923,26 @@ async fn get_model(
 }
 
 // ── Chat completions ─────────────────────────────────────────────────────────
+
+/// `/v1/chat/completions`: a `<model>@<provider>` the caller's owner has a
+/// key for goes to that provider from this node (`crate::providers`), before
+/// anything is logged or planned; every other request is the POM pipeline's.
+async fn chat_completions_entry(
+    auth: ApiKeyAuth,
+    delegated: Option<axum::Extension<crate::delegation::Delegated>>,
+    State(state): State<GatewayState>,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    if let Some(owner) = crate::providers::owner_of(auth.caller(), delegated.is_some()) {
+        if let Some((model, info)) = body["model"].as_str().and_then(crate::providers::split_id) {
+            if state.providers.store.key(&owner, info.code).is_some() {
+                let model = model.to_owned();
+                return state.providers.forward(&owner, info, &model, body).await;
+            }
+        }
+    }
+    chat_completions(auth, State(state), Json(body)).await
+}
 
 async fn chat_completions(
     auth: ApiKeyAuth,
@@ -2748,6 +2768,44 @@ mod tests {
         .into_response();
         let body = crate::gateway::testkit::body_of(delegated).await;
         assert!(!body.to_string().contains("@openai"), "a delegated request sees no provider");
+    }
+
+    #[tokio::test]
+    async fn a_provider_model_goes_to_the_provider_and_is_not_logged() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        let fake = crate::providers::proxy::tests::fake_chat(200).await;
+        state.providers.override_base_url("openai", &fake.url);
+        state.providers.store.save("", "openai", "k").unwrap();
+        let response = chat_completions_entry(
+            ApiKeyAuth::for_test(crate::reqlog::Caller::operator()),
+            None,
+            State(state.clone()),
+            Json(json!({"model": "gpt-5@openai", "messages": [{"role": "user", "content": "Oi"}]})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(fake.seen.lock().unwrap().as_ref().unwrap().0["model"], "gpt-5");
+        let logged = state.audit.list(Default::default()).await.unwrap();
+        assert_eq!(logged.total, 0, "a provider request is never logged");
+    }
+
+    #[tokio::test]
+    async fn a_delegated_request_cannot_use_providers() {
+        let state = crate::gateway::testkit::state_with("eu", vec![]).await;
+        let fake = crate::providers::proxy::tests::fake_chat(200).await;
+        state.providers.override_base_url("openai", &fake.url);
+        state.providers.store.save("", "openai", "k").unwrap();
+        let response = chat_completions_entry(
+            ApiKeyAuth::for_test(crate::reqlog::Caller::operator()),
+            Some(axum::Extension(crate::delegation::Delegated {
+                caller: crate::reqlog::Caller::operator(),
+            })),
+            State(state),
+            Json(json!({"model": "gpt-5@openai", "messages": [{"role": "user", "content": "Oi"}]})),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert!(fake.seen.lock().unwrap().is_none(), "nothing reached the provider");
     }
 
     // ── render_prompt ────────────────────────────────────────────────────────

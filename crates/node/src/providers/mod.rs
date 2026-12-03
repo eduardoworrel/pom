@@ -6,6 +6,7 @@
 
 pub(crate) mod catalog;
 pub(crate) mod models;
+pub(crate) mod proxy;
 pub(crate) mod store;
 
 pub(crate) use catalog::{provider, ProviderInfo, PROVIDERS};
