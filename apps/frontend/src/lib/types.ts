@@ -395,6 +395,8 @@ export interface PluginSandbox {
   listen: "loopback" | "network";
   gpu: boolean;
   read_paths?: string[];
+  /** Read and write in the machine's temporary folder (`/tmp`). */
+  tmp?: boolean;
 }
 
 /**

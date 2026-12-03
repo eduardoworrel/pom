@@ -6311,8 +6311,11 @@ const MAX_PLUGIN_TMPDIR: usize = 60;
 ///   plugin knows (`POM_PLUGIN_DB`): SQLite follows the link and keeps its
 ///   `-wal` beside the real file, inside the home, while the data folder,
 ///   which holds `pom.json` and the node's keys, stays out of reach;
-/// - read and write: the home, the workspace, the model folders; read only:
-///   the install folder and the manifest's `read_paths` (`~/` from `user_home`).
+/// - read and write: the home, the workspace, the model folders, and `/tmp`
+///   when the manifest asks for it (`tmp`; Seatbelt resolves it to
+///   `/private/tmp`, under the Linux extra layer it is the plugin's own);
+///   read only: the install folder and the manifest's `read_paths` (`~/` from
+///   `user_home`).
 ///
 /// `None` on a system without a sandbox yet (Windows). On macOS the long
 /// `TMPDIR` falls back to `/private/tmp/pom-<code>` (there is no `/dev/shm`)
@@ -6352,6 +6355,9 @@ pub(crate) fn sandbox_launch(
     }
     read_write.extend(workspace.filter(|path| !path.is_empty()).map(str::to_owned));
     read_write.extend(model_dirs.iter().cloned());
+    if sandbox.tmp {
+        read_write.push("/tmp".to_owned());
+    }
     let mut read_only: Vec<String> = artifact
         .parent()
         .map(|dir| dir.to_string_lossy().into_owned())
@@ -7570,6 +7576,18 @@ pub(crate) mod tests {
         // Again, as on every start: nothing to move.
         launch(&sandbox).unwrap();
         assert_eq!(std::fs::read(&database).unwrap(), b"main");
+
+        // Asking for the temporary folder adds `/tmp`, after the rest.
+        let with_tmp = enterprise_protocol::PluginSandbox {
+            tmp: true,
+            ..sandbox.clone()
+        };
+        let mut expected_with_tmp = expected_read_write.clone();
+        expected_with_tmp.push("/tmp".to_owned());
+        assert_eq!(
+            launch(&with_tmp).unwrap().unwrap().policy.read_write,
+            expected_with_tmp
+        );
 
         // A plain file back at the old path beside the moved one: no guessing.
         std::fs::remove_file(&database).unwrap();

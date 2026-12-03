@@ -448,7 +448,10 @@ opening the plugin). Code: `crates/node/src/plugin_tools.rs`, `mcp.rs`.
 The same release manifest may carry a `sandbox` section
 (`PluginManifest.sandbox`, `enterprise_protocol::sandbox`): `network`
 (`loopback` default, `internet`), `listen` (`loopback` default, `network`),
-`gpu` and `read_paths` (absolute or `~/`, no `..`, at most 16). Absent, the
+`gpu`, `read_paths` (absolute or `~/`, no `..`, at most 16) and `tmp` (read
+and write in `/tmp`: the plugin's own under the Linux extra layer, the
+machine's shared one on the baseline, `/private/tmp` on macOS; for programs
+that write there whatever `TMPDIR` says). Absent, the
 plugin is a legacy plugin and runs as it always did, with no sandbox; that is
 the compatibility rule of the plugin sandbox
 (`docs/superpowers/specs/2026-11-27-plugin-sandbox-design.md`). Unknown fields
@@ -477,7 +480,7 @@ namespace; a `TMPDIR` too long for engine sockets moves to
 plugin (the `/proc`, `/dev/shm` and namespace points are Linux's):
 
 - it reads and writes only its home `<data dir>/<code>/`, the workspace,
-  the model folders and the inference sessions folder (`strata-sessions`
+  the model folders, `/tmp` when the manifest sets `tmp`, and the inference sessions folder (`strata-sessions`
   under the KV snapshots, the `session_dir` an inference service is handed;
   `plugins::plugin_session_dir`), and reads the system folders, its install folder and its
   `read_paths`; a development build also reads its mounted source folder
