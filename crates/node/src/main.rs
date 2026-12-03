@@ -152,6 +152,8 @@ mod local_discovery_tests;
 #[cfg(target_os = "macos")]
 mod macos_status;
 mod mcp;
+mod provider_secrets;
+mod providers;
 mod workspace_files;
 mod membership;
 mod memberships;

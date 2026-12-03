@@ -1846,6 +1846,19 @@ fn ensure_schema(connection: &Connection) -> Result<()> {
             secret_key TEXT PRIMARY KEY,
             value_text TEXT
         );
+        -- Model providers (`crate::providers`): keys sealed with the node key.
+        CREATE TABLE IF NOT EXISTS provider_keys (
+            owner TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            sealed TEXT NOT NULL,
+            last4 TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (owner, provider)
+        );
+        CREATE TABLE IF NOT EXISTS provider_settings (
+            owner TEXT PRIMARY KEY,
+            fallback_model TEXT
+        );
         CREATE TABLE IF NOT EXISTS chat_conversations (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
