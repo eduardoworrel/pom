@@ -185,7 +185,9 @@ Per-file list:
   `docs/subsystems/web-ui.md`, "Talking to an ACP agent").
 - `PluginMention.tsx` - the `@` list: the arrow keys move the highlight
   (`active`), Enter or Tab picks it, Esc closes it; `mentionMatches` is the
-  order shown.
+  order shown. Picking completes the typed `@word` to `@code ` (`withMention`):
+  the mention stays in the message, and `MentionText` draws each `@code` of a
+  user message in the history as a chip.
 
 - `ChatNoticeQuestion.tsx` - a plugin's question in the Chat (`noticeOf` reads `payload.notice`): the question and one button per action, answering the bell's notice from the conversation.
 - `Markdown.tsx` - a memoized assistant-answer renderer: `ReactMarkdown` with
@@ -590,7 +592,10 @@ Per-file list:
   them until answered (`POST /api/ui/notifications/:id/answer`; a 409 means
   another tab answered or it expired) or expired, then "Answered: <label>" or
   "No longer takes an answer" (`PluginBridge` marks the notice answered when
-  the node's `notification.answer` arrives). It also carries the default-password
+  the node's `notification.answer` arrives). Its footer has icons for Transfers and, with the
+  Hugging Face plugin, its Downloads tab (`?tab=downloads`), and "Clear all",
+  which dismisses what needs no answer (finished jobs, plugin notices, ended
+  memberships, the default-password notice). It also carries the default-password
   notice (once per start of the node, `lib/defaultPasswordNotice.ts`; it
   replaced the fixed `DefaultPasswordNotice` banner), counts running slicing jobs
   (`useJobs`), transfers worth notifying (`useTransfers` +

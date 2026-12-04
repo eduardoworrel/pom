@@ -42,7 +42,7 @@ import { eventBelongsTo, eventTurnText } from "../lib/chatEvents";
 import { ChatNoticeQuestion, noticeOf } from "../components/ChatNoticeQuestion";
 import { storageKey } from "../lib/brand";
 import { useWindowFrame } from "../lib/inlineWindow";
-import { PluginChips, PluginMentionList, mentionMatches, mentionQuery, withoutMention } from "../components/PluginMention";
+import { MentionText, PluginChips, PluginMentionList, mentionMatches, mentionQuery, withMention } from "../components/PluginMention";
 import { Confirm } from "../components/Confirm";
 import { useChatMcp } from "../lib/chatMcp";
 import { CLOSE_TOOL, OPEN_TOOL, openAiTools, type McpTool, type PluginEvent } from "../lib/mcpClient";
@@ -503,7 +503,7 @@ export function Bubble({
         <div className="max-w-[min(42rem,85%)] rounded-2xl rounded-br-md border border-line bg-raised px-4 py-2.5">
           {message.content && (
             <p className="whitespace-pre-wrap text-[0.9rem] leading-relaxed text-fg">
-              {message.content}
+              <MentionText text={message.content} />
             </p>
           )}
           {message.attachments?.map((attachment) => attachment.kind === "image" ? (
@@ -1273,7 +1273,8 @@ function ChatScreen() {
     if (mentionOpen) refreshMcp();
   }, [mentionOpen, refreshMcp]);
   function pickPlugin(code: string) {
-    setDraft(withoutMention(draft));
+    // The `@code` stays in the text, so the message says which plugin it called.
+    setDraft(withMention(draft, code));
     const open = session.openPlugins ?? [];
     if (!open.includes(code)) changeOpenPlugins({ open: [code] });
     composer.current?.focus();

@@ -17,6 +17,7 @@ import { reloadPanel } from "../lib/windowFrame";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowLeftRight,
   Bell,
   Blocks,
   Check,
@@ -24,6 +25,7 @@ import {
   Download,
   Inbox,
   Info,
+  ListX,
   Scissors,
   ShieldAlert,
   Upload,
@@ -64,6 +66,7 @@ import {
   type PluginNotice,
 } from "../lib/pluginInbox";
 import { pluginDisplayName } from "../lib/pluginUi";
+import { modelSearchRoute } from "../lib/modelSearch";
 import { useI18n } from "../i18n/provider";
 
 /** What an admin needs to decide on a candidate, in one line. */
@@ -356,6 +359,25 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
       toast.fromError(t("notifications.offerFailed"), e);
     }
   }
+
+  // What can go without an answer: finished jobs, plugin notices, ended
+  // memberships and the default-password notice. Offers, questions,
+  // admissions and running work stay until they are answered or end.
+  const clearable = finished.length + pluginNotices.length + endedMemberships.length + (passwordNotice ? 1 : 0);
+  const clearAll = () => {
+    let dismissed: ReadonlySet<string> = dismissedJobs;
+    for (const job of finished) dismissed = dismissJob(job.id);
+    setDismissedJobs(dismissed);
+    for (const notice of pluginNotices) dismissPluginNotice(notice.id);
+    if (passwordNotice) dismissDefaultPasswordNotice(bootId);
+    for (const ended of endedMemberships) void dismissEnded(ended.network_id);
+  };
+  const downloadsRoute = modelSearchRoute();
+  const go = (path: string) => {
+    setOpen(false);
+    navigate(path);
+  };
+  const footerIcon = "flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-line/40 hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent";
 
   const content = (
     <>
@@ -746,15 +768,32 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
               })}
             </div>
 
-            <button
-              onClick={() => {
-                setOpen(false);
-                navigate(authorityOffers.length > 0 ? "/config/administration" : "/transfers");
-              }}
-              className="w-full border-t border-line px-4 py-2.5 text-center text-[0.8rem] text-muted transition-colors hover:bg-line/40 hover:text-fg"
-            >
-              {t(authorityOffers.length > 0 ? "notifications.viewAdministration" : "notifications.allTransfers")}
-            </button>
+            <div className="flex items-center gap-1 border-t border-line px-2 py-1.5">
+              {authorityOffers.length > 0 && (
+                <button onClick={() => go("/config/administration")} className="rounded-md px-2 py-1 text-[0.8rem] text-muted transition-colors hover:bg-line/40 hover:text-fg">
+                  {t("notifications.viewAdministration")}
+                </button>
+              )}
+              <button type="button" className={footerIcon} onClick={() => go("/transfers")} aria-label={t("notifications.allTransfers")} title={t("notifications.allTransfers")}>
+                <ArrowLeftRight className="h-4 w-4" />
+              </button>
+              {downloadsRoute && (
+                <button type="button" className={footerIcon} onClick={() => go(`${downloadsRoute}?tab=downloads`)} aria-label={t("notifications.downloads")} title={t("notifications.downloads")}>
+                  <Download className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="notifications-clear-all"
+                className={clsx(footerIcon, "ml-auto")}
+                disabled={clearable === 0}
+                onClick={clearAll}
+                aria-label={t("notifications.clearAll")}
+                title={t("notifications.clearAll")}
+              >
+                <ListX className="h-4 w-4" />
+              </button>
+            </div>
     </>
   );
 

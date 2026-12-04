@@ -2529,6 +2529,8 @@ notifications.admissionRejected,Admission declined,Admissão recusada
 notifications.admissionTalk,Open the conversation,Abrir a conversa
 notifications.admissionTitle,{name} asks to join this network,{name} pede para entrar nesta rede
 notifications.allTransfers,View all transfers,Ver todas as transferências
+notifications.clearAll,Clear all notifications,Limpar todas as notificações
+notifications.downloads,Model downloads,Downloads de modelos
 notifications.defaultPasswordTitle,Default administrative password,Senha administrativa padrão
 notifications.downloadProgress,"{done} of {total} · {rate}{__truthy_remaining, select, false {} other { · {remaining} remaining}}","{done} de {total} · {rate}{__truthy_remaining, select, false {} other { · faltam {remaining}}}"
 notifications.empty,Nothing happening,Nada acontecendo

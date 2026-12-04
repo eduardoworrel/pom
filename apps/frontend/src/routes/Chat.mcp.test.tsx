@@ -258,9 +258,11 @@ describe("Chat with plugin tools", () => {
     mountChat();
     await screen.findByRole("textbox");
     await pickHarness();
-    expect(screen.getByRole("textbox")).toHaveProperty("value", "");
-    await sendText("oi");
+    // The mention stays in the text, and the sent message shows it as a chip.
+    expect(screen.getByRole("textbox")).toHaveProperty("value", "@harness ");
+    await sendText("@harness oi");
     await screen.findByText("pronto");
+    expect((await screen.findAllByTestId("mention-chip")).map((chip) => chip.textContent)).toContain("@harness");
     expect(toolNames(stream.bodies[0])).toContain("harness__send_message");
     const saved = JSON.parse(window.localStorage.getItem(Object.keys(window.localStorage).find((key) => key.endsWith("chat.sessions"))!)!);
     expect(saved[0].openPlugins).toEqual(["harness"]);
