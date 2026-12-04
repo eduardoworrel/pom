@@ -148,12 +148,14 @@ impl DownloadRequest {
                 message: "only GGUF files can be added to the catalog".into(),
             });
         }
+        // Only a label (the job's name); a repository's folder quantizations
+        // read like `IQ2_XXS/QWEN4`.
         if let Some(quantization) = self.quantization.as_deref() {
             if quantization.is_empty()
                 || quantization.len() > 64
                 || !quantization
                     .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
             {
                 return Err(HfError::InvalidInput {
                     field: "quantization".into(),
