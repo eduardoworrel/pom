@@ -1394,7 +1394,9 @@ function ChatScreen() {
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   }, []);
 
-  const visionAvailable = chatCapabilities.data?.vision === "supported";
+  // A provider's model reads the images itself (OpenAI's `image_url` parts);
+  // a model that cannot see them is refused by the provider, with its message.
+  const visionAvailable = providers.has(model) || chatCapabilities.data?.vision === "supported";
   const thinkingAvailable = chatCapabilities.data?.thinking === "supported";
   const thinkingEnabled = session.thinkingEnabled ?? thinkingAvailable;
   // The switch only exists while the network has a RAG server; without one
