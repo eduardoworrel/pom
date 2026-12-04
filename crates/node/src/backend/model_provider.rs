@@ -1545,7 +1545,7 @@ async fn remove_cancellation(service: &ModelService, id: &str) {
 }
 
 fn provider_error(error: HfError) -> Response {
-    let (status, code) = match error {
+    let (status, code) = match &error {
         HfError::HfAuthenticationRequired => (StatusCode::UNAUTHORIZED, "authentication_required"),
         HfError::HfRepositoryNotFound => (StatusCode::NOT_FOUND, "repository_not_found"),
         HfError::HfFileNotFound => (StatusCode::NOT_FOUND, "file_not_found"),
@@ -1557,7 +1557,16 @@ fn provider_error(error: HfError) -> Response {
         HfError::HfInvalidResponse { .. } => (StatusCode::BAD_GATEWAY, "invalid_response"),
         HfError::Io { .. } => (StatusCode::INTERNAL_SERVER_ERROR, "io_error"),
     };
-    let message = public_error_message_code(code);
+    // A local failure (a folder, a bad request) carries its own detail, which
+    // holds no token: say it, instead of the generic line nobody can act on.
+    let message = match &error {
+        HfError::Io { message } => format!("{}: {message}", public_error_message_code(code)),
+        HfError::InvalidInput { field, message } => {
+            format!("{} ({field}): {message}", public_error_message_code(code))
+        }
+        _ => public_error_message_code(code).to_string(),
+    };
+    tracing::warn!("model provider: {code}: {message}");
     (
         status,
         Json(json!({ "error": { "code": code, "message": message } })),
@@ -1613,6 +1622,8 @@ fn public_error_message_code(code: &str) -> &'static str {
         "model_installed" => "this model is already installed",
         "destination_unavailable" => "no models folder is available",
         "download_failed" => "could not complete the download; check the connection and try again",
+        "io_error" => "could not write the model on this machine",
+        "invalid_input" => "the download request is not valid",
         "invalid_response" => {
             "Hugging Face did not answer correctly; check the connection and try again"
         }
