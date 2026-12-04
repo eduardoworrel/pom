@@ -4769,14 +4769,16 @@ pub(crate) fn adopt_installs(
             adopted += 1;
         }
     }
-    // The services an on-demand plugin announced when it last ran: without
-    // them an instance whose engine is at rest announces no inference service,
-    // and the deploy screen does not offer this machine for it.
+    // The operator's lifecycle choice (always on / on demand) and the services
+    // an on-demand plugin announced when it last ran: without them an instance
+    // whose engine is at rest announces no inference service, and the deploy
+    // screen does not offer this machine for it.
     for prefix in [
         UI_MANIFEST_SETTING_PREFIX,
         PREFERENCES_SETTING_PREFIX,
         GITHUB_REPOSITORIES_SETTING,
         INFERENCE_SERVICES_SETTING_PREFIX,
+        LIFECYCLE_SETTING_PREFIX,
     ] {
         for key in host.local_setting_keys_with_prefix(prefix)? {
             if let Some(text) = host.local_setting_json(&key)? {
@@ -7095,7 +7097,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_instance_adopts_the_inference_services_an_on_demand_plugin_saved() {
+    fn an_instance_adopts_the_lifecycle_and_saved_inference_services_of_the_host() {
         let directory = tempfile::tempdir().expect("tempdir");
         let host = crate::db::PomDb::open(directory.path().join("host.db")).expect("host db");
         let instance =
@@ -7103,8 +7105,12 @@ pub(crate) mod tests {
         let key = format!("{INFERENCE_SERVICES_SETTING_PREFIX}vllm");
         let services = serde_json::json!([{"id": "vllm", "kind": "inference", "name": "vLLM"}]);
         host.save_local_setting(&key, &services).unwrap();
+        let lifecycle = format!("{LIFECYCLE_SETTING_PREFIX}vllm");
+        host.save_local_setting(&lifecycle, &serde_json::json!("resident")).unwrap();
 
         adopt_installs(&host, &instance, "instance-node").unwrap();
+
+        assert_eq!(instance.local_setting_json(&lifecycle).unwrap().as_deref(), Some("\"resident\""));
 
         let adopted: serde_json::Value =
             serde_json::from_str(&instance.local_setting_json(&key).unwrap().unwrap()).unwrap();
