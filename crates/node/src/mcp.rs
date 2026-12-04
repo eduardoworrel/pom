@@ -4,7 +4,7 @@
 //!
 //! The context rule: a new session sees only the built-in tools
 //! (`pom.plugins`, `pom.open_plugin`, `pom.close_plugin`, `pom.plugin_tools`,
-//! `pom.call`, `pom.read_file`, `pom.edit_file`). Opening a plugin
+//! `pom.call`, `pom.read_file`, `pom.edit_file`, `pom.list_models`). Opening a plugin
 //! (the tool, `?plugins=a,b` on the `initialize` request, or calling one of its
 //! tools) adds its tools to that session and sends
 //! `notifications/tools/list_changed`. Sessions expire after 30 minutes idle.
@@ -38,6 +38,7 @@ const PLUGIN_TOOLS_TOOL: &str = "pom.plugin_tools";
 const CALL_TOOL: &str = "pom.call";
 const READ_FILE_TOOL: &str = "pom.read_file";
 const EDIT_FILE_TOOL: &str = "pom.edit_file";
+const LIST_MODELS_TOOL: &str = "pom.list_models";
 /// A session nobody used for this long is closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
@@ -195,8 +196,46 @@ fn code_schema() -> Value {
     })
 }
 
+/// `pom.list_models`: the node's `/v1/models` rows, one per line, with the
+/// providers of the node's own keys (an MCP key has no user of its own).
+async fn models_text(state: &GatewayState) -> String {
+    let rows = crate::openai::model_rows(state, Some(""), 0).await;
+    if rows.is_empty() {
+        return "This node serves no model right now.".to_owned();
+    }
+    rows.iter()
+        .filter_map(|row| {
+            let id = row["id"].as_str()?;
+            let mut parts = vec![id.to_owned()];
+            if let Some(kind) = row["pom"]["kind"].as_str() {
+                parts.push(kind.to_owned());
+            }
+            let context = row["context_length"]
+                .as_u64()
+                .or_else(|| row["max_input_tokens"].as_u64());
+            if let Some(context) = context {
+                parts.push(format!("context {context}"));
+            }
+            if let Some(output) = row["max_tokens"].as_u64() {
+                parts.push(format!("output {output}"));
+            }
+            if row["capabilities"]["vision"] == true {
+                parts.push("vision".to_owned());
+            }
+            Some(parts.join(" - "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn built_in_tools() -> Vec<Value> {
     vec![
+        tool(
+            LIST_MODELS_TOOL,
+            "Lists the models this POM node serves at /v1: its network's deployments, models other networks share, and model@provider ids of the configured providers. Each line: id, context length, output limit, whether it reads images.",
+            json!({ "type": "object", "properties": {} }),
+            false,
+        ),
         tool(
             PLUGINS_TOOL,
             "Lists the plugins of this node that offer tools. Then pom.open_plugin (clients that refresh tools) or pom.plugin_tools + pom.call (any client).",
@@ -397,6 +436,9 @@ impl PomMcp {
         name: &str,
         arguments: &Value,
     ) -> CallToolResult {
+        if name == LIST_MODELS_TOOL {
+            return text_result(models_text(state).await, false);
+        }
         if name == PLUGINS_TOOL {
             let groups = plugin_tools::groups(&state.plugins).await;
             if groups.is_empty() {
@@ -643,6 +685,7 @@ impl ServerHandler for PomMcp {
                 | CALL_TOOL
                 | READ_FILE_TOOL
                 | EDIT_FILE_TOOL
+                | LIST_MODELS_TOOL
         ) {
             return Ok(self.built_in(&state, &name, &arguments).await.into());
         }
@@ -839,7 +882,8 @@ mod tests {
             .to_owned()
     }
 
-    const BUILT_IN: [&str; 7] = [
+    const BUILT_IN: [&str; 8] = [
+        LIST_MODELS_TOOL,
         PLUGINS_TOOL,
         OPEN_TOOL,
         CLOSE_TOOL,
@@ -865,6 +909,8 @@ mod tests {
         let fixture = fixture(true).await;
         let (client, _) = connect(&fixture, "").await;
         assert_eq!(names(&client).await, BUILT_IN);
+        let models = call(&client, LIST_MODELS_TOOL, json!({})).await;
+        assert_eq!(models.is_error, Some(false), "{}", text(&models));
         plugin_tools_uninstall(&fixture.chat).await;
     }
 
@@ -889,6 +935,7 @@ mod tests {
         assert_eq!(
             names(&client).await,
             [
+                LIST_MODELS_TOOL,
                 PLUGINS_TOOL,
                 OPEN_TOOL,
                 CLOSE_TOOL,
@@ -967,7 +1014,7 @@ mod tests {
         let fixture = fixture(true).await;
         let (client, _) = connect(&fixture, "?plugins=chat,nope").await;
         let listed = names(&client).await;
-        assert_eq!(listed.len(), 10, "{listed:?}");
+        assert_eq!(listed.len(), 11, "{listed:?}");
         assert!(listed.contains(&"chat.send_message".to_owned()));
         plugin_tools_uninstall(&fixture.chat).await;
     }
@@ -1279,7 +1326,7 @@ mod tests {
         let _serial = REAL_HOST.lock().await;
         let fixture = fixture(true).await;
         let (client, recorder) = connect(&fixture, "?plugins=chat").await;
-        assert_eq!(names(&client).await.len(), 10);
+        assert_eq!(names(&client).await.len(), 11);
         plugin_tools_uninstall(&fixture.chat).await;
         recorder.wait_changed(1).await;
         assert_eq!(names(&client).await, BUILT_IN);

@@ -1346,7 +1346,7 @@ node's config - are refused, `src/workspace_files.rs`) and
 `pom.edit_file {path, old_string, new_string, replace_all?}` (destructive:
 replaces a string that must occur once unless `replace_all`, in a UTF-8 text
 file under the same rules, and answers how many replacements and the first
-line); opening a plugin adds its tools, named
+line), and `pom.list_models` (the `/v1/models` rows one per line - id, `provider` for `model@provider`, context, output limit, vision - with the providers of the node's own keys, `backend/openai.rs` `model_rows`); opening a plugin adds its tools, named
 `<code>.<name>`, and sends `notifications/tools/list_changed`. `?plugins=a,b`
 on the `initialize` request opens those plugins, and calling a closed plugin's
 tool opens it. The sessionless revision (2026-07-28, which Goose speaks) is

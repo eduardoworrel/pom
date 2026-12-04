@@ -819,8 +819,37 @@ async fn list_models(
     State(state): State<GatewayState>,
 ) -> impl IntoResponse {
     let created = chrono::Utc::now().timestamp();
+    // The caller's own provider models (`crate::providers`); none for a
+    // request delegated by another node.
+    let owner = crate::providers::owner_of(auth.caller(), delegated.is_some());
+    let data = model_rows(&state, owner.as_deref(), created).await;
+    let first_id = data
+        .first()
+        .and_then(|model| model["id"].as_str().map(str::to_owned));
+    let last_id = data
+        .last()
+        .and_then(|model| model["id"].as_str().map(str::to_owned));
+    (
+        cors_headers(),
+        Json(json!({
+            "object": "list",
+            "data": data,
+            "first_id": first_id,
+            "has_more": false,
+            "last_id": last_id,
+        })),
+    )
+}
+
+/// The `/v1/models` rows: this network's deployments, the models other
+/// networks share, and `owner`'s provider models (`model@provider`).
+pub(crate) async fn model_rows(
+    state: &GatewayState,
+    owner: Option<&str>,
+    created: i64,
+) -> Vec<serde_json::Value> {
     let peers = state.all_peers().await;
-    let settings = crate::payments::runtime::settings(&state).await;
+    let settings = crate::payments::runtime::settings(state).await;
     let mut data = Vec::new();
     for id in model_ids_from_peers(&peers) {
         // A deployment name stands for `<model>@<deploy_id>`, which the lookups read.
@@ -829,21 +858,22 @@ async fn list_models(
         let (context_length, max_completion_tokens) = state
             .advertised_output_limits_from_peers(&peers, Some(&target))
             .await;
-        let vision = crate::webui::model_vision_supported(&state, &target).await;
+        let vision = crate::webui::model_vision_supported(state, &target).await;
         let mut model = model_object(id, created, context_length, max_completion_tokens, vision);
         model.pricing = pricing;
         data.push(model);
     }
-    data.extend(remote_model_objects(&state, created).await);
+    data.extend(remote_model_objects(state, created).await);
     let mut data: Vec<serde_json::Value> = data
         .into_iter()
         .filter_map(|model| serde_json::to_value(model).ok())
         .collect();
-    // The caller's own provider models (`crate::providers`); none for a
-    // request delegated by another node.
-    if let Some(owner) = crate::providers::owner_of(auth.caller(), delegated.is_some()) {
-        for id in state.providers.models(&owner).await {
-            let code = id.rsplit_once('@').map(|(_, code)| code).unwrap_or_default();
+    if let Some(owner) = owner {
+        for id in state.providers.models(owner).await {
+            let code = id
+                .rsplit_once('@')
+                .map(|(_, code)| code)
+                .unwrap_or_default();
             data.push(json!({
                 "id": id,
                 "object": "model",
@@ -856,18 +886,7 @@ async fn list_models(
         }
     }
 
-    let first_id = data.first().and_then(|model| model["id"].as_str().map(str::to_owned));
-    let last_id = data.last().and_then(|model| model["id"].as_str().map(str::to_owned));
-    (
-        cors_headers(),
-        Json(json!({
-            "object": "list",
-            "data": data,
-            "first_id": first_id,
-            "has_more": false,
-            "last_id": last_id,
-        })),
-    )
+    data
 }
 
 /// The id the capacity, vision and price lookups read: a deployment name (or
@@ -2768,9 +2787,19 @@ mod tests {
         .await
         .into_response();
         let body = crate::gateway::testkit::body_of(local).await;
-        let ids: Vec<&str> = body["data"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        let ids: Vec<&str> = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["id"].as_str())
+            .collect();
         assert!(ids.contains(&"gpt-5@openai"), "{ids:?}");
-        let entry = body["data"].as_array().unwrap().iter().find(|m| m["id"] == "gpt-5@openai").unwrap();
+        let entry = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == "gpt-5@openai")
+            .unwrap();
         assert_eq!(entry["owned_by"], "openai");
         assert_eq!(entry["pom"]["kind"], "provider");
 
@@ -2784,7 +2813,10 @@ mod tests {
         .await
         .into_response();
         let body = crate::gateway::testkit::body_of(delegated).await;
-        assert!(!body.to_string().contains("@openai"), "a delegated request sees no provider");
+        assert!(
+            !body.to_string().contains("@openai"),
+            "a delegated request sees no provider"
+        );
     }
 
     #[tokio::test]
@@ -2801,7 +2833,10 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(fake.seen.lock().unwrap().as_ref().unwrap().0["model"], "gpt-5");
+        assert_eq!(
+            fake.seen.lock().unwrap().as_ref().unwrap().0["model"],
+            "gpt-5"
+        );
         let logged = state.audit.list(Default::default()).await.unwrap();
         assert_eq!(logged.total, 0, "a provider request is never logged");
     }
@@ -2822,7 +2857,10 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert!(fake.seen.lock().unwrap().is_none(), "nothing reached the provider");
+        assert!(
+            fake.seen.lock().unwrap().is_none(),
+            "nothing reached the provider"
+        );
     }
 
     async fn fallback_state(
@@ -2832,7 +2870,11 @@ mod tests {
         let fake = crate::providers::proxy::tests::fake_chat(200).await;
         state.providers.override_base_url("openai", &fake.url);
         state.providers.store.save("", "openai", "k").unwrap();
-        state.providers.store.set_fallback("", Some("gpt-5@openai")).unwrap();
+        state
+            .providers
+            .store
+            .set_fallback("", Some("gpt-5@openai"))
+            .unwrap();
         (state, fake)
     }
 
@@ -2861,7 +2903,10 @@ mod tests {
             let response = ask(&state, model, false).await;
             assert_eq!(response.status(), StatusCode::OK, "{model:?}");
             assert_eq!(response.headers()["x-pom-fallback"], "gpt-5@openai");
-            assert_eq!(fake.seen.lock().unwrap().take().unwrap().0["model"], "gpt-5");
+            assert_eq!(
+                fake.seen.lock().unwrap().take().unwrap().0["model"],
+                "gpt-5"
+            );
         }
     }
 
@@ -2873,7 +2918,10 @@ mod tests {
         peer.end_layer = 0;
         peer.total_layers = 1;
         let (state, fake) = fallback_state(vec![peer]).await;
-        assert!(!model_ids_from_peers(&state.all_peers().await).is_empty(), "the test needs a served model");
+        assert!(
+            !model_ids_from_peers(&state.all_peers().await).is_empty(),
+            "the test needs a served model"
+        );
         let response = ask(&state, Some("missing"), false).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         assert!(response.headers().get("x-pom-fallback").is_none());

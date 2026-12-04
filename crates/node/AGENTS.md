@@ -604,7 +604,8 @@ absolute inside the workspace, no `..`, canonicalized and still inside, no
 secret-looking component; `read`: no binary, 16 MiB cap, numbered lines,
 256 KiB per answer); `edit`, behind `pom.edit_file`: the same
 rules, then a string replaced once - it must be unique - or everywhere with
-`replace_all`). The built-in
+`replace_all`), and `pom.list_models`, the `/v1/models` rows from
+`openai::model_rows` as text lines). The built-in
 tool descriptions guide clients from `pom.plugins` to either `pom.open_plugin`
 (for clients that refresh) or `pom.plugin_tools` + `pom.call` (any client).
 Opening a plugin (the tool, `?plugins=a,b` on `initialize`, or calling one of
