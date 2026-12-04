@@ -4,6 +4,7 @@ import { MemoryRouter, Link, Route, Routes, useLocation } from "react-router-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../../i18n/provider";
 import { WindowLayer, WindowsProvider, useWindows, MIN_WIDTH, DOCK_SPACE, drawsInline, tile, type AppWindow } from "./windows";
+import { storageKey } from "../../lib/brand";
 
 beforeAll(() => {
   // jsdom has no PointerEvent: a MouseEvent carries the coordinates.
@@ -22,6 +23,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 /** What a window draws: its own address, and a link that moves it. */
@@ -201,6 +203,45 @@ describe("windows", () => {
     first.unmount();
     mount();
     expect(screen.getByTestId("window-frame-a").getAttribute("src")).toBe("/admin-ui/models?pom-window=1&pom-app=a");
+  });
+
+  it("keeps each browser tab's windows apart across a reload", () => {
+    const first = mount();
+    fireEvent.click(screen.getByText("open a"));
+    first.unmount();
+    // Another tab saved its own desktop last; this tab's reload keeps its own.
+    localStorage.setItem(storageKey("windows"), "[]");
+    mount();
+    expect(screen.queryByTestId("window-a")).not.toBeNull();
+  });
+
+  it("opens each window in custom mode over the whole layer above the dock, on top", () => {
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe() {
+        this.callback([], this as unknown as ResizeObserver);
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    try {
+      sessionStorage.setItem(storageKey("desktop-mode"), "custom");
+      mount();
+      fireEvent.click(screen.getByText("open a"));
+      fireEvent.click(screen.getByText("open b"));
+      for (const key of ["a", "b"]) {
+        const style = screen.getByTestId(`window-${key}`).style;
+        expect([style.left, style.top, style.width, style.height]).toEqual(["8px", "8px", "1184px", `${800 - DOCK_SPACE - 16}px`]);
+      }
+      expect(z("b")).toBeGreaterThan(z("a"));
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+      globalThis.ResizeObserver = original;
+    }
   });
 
 describe("reopening a window", () => {

@@ -8,8 +8,10 @@
  * ones in the layer: one fills it, two share it half and half, and from three
  * on they go two per row with an odd last one taking the whole bottom row.
  * A window dragged or resized afterwards keeps its place until the next tiling.
- * The open windows are kept in this browser (`localStorage`, best effort), so
- * a reload brings them back where they were; their icons, which cannot be
+ * The open windows are kept per browser tab (`sessionStorage`, seeding a new
+ * tab from `localStorage`, best effort), so a reload brings back that tab's
+ * windows where they were; in the custom mode a new window opens on the whole
+ * layer above the dock, over the others; their icons, which cannot be
  * stored, come back from the dock (`setIcon`).
  *
  * What a window draws is the screen of a route, in an iframe of this same
@@ -42,10 +44,35 @@ import { storageKey } from "../../lib/brand";
 
 const STORE = storageKey("windows");
 
-/** The windows saved by the last visit, without their icons; none when storage fails. */
+/**
+ * Each browser tab keeps its own desktop: `sessionStorage` (per tab, kept by a
+ * reload) wins, and `localStorage` - the tab touched last - only seeds a new tab.
+ */
+function readStored(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key) ?? localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // Blocked storage: this tab's desktop does not survive a reload.
+  }
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // A new tab just starts empty.
+  }
+}
+
+/** The windows saved by this tab (or, in a new tab, the last one), without their icons; none when storage fails. */
 function loadWindows(): AppWindow[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORE) ?? "[]");
+    const saved: unknown = JSON.parse(readStored(STORE) ?? "[]");
     if (!Array.isArray(saved)) return [];
     return saved
       .filter((w) => w && typeof w.key === "string" && typeof w.path === "string")
@@ -56,12 +83,8 @@ function loadWindows(): AppWindow[] {
 }
 
 function saveWindows(all: AppWindow[]) {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    localStorage.setItem(STORE, JSON.stringify(all.map(({ icon, ...rest }) => rest)));
-  } catch {
-    // A private window or blocked storage: the windows just do not survive a reload.
-  }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  writeStored(STORE, JSON.stringify(all.map(({ icon, ...rest }) => rest)));
 }
 
 export interface AppWindow {
@@ -96,12 +119,8 @@ export type DesktopMode = "full" | "tiled" | "custom";
 const MODE_STORE = storageKey("desktop-mode");
 
 function loadMode(): DesktopMode {
-  try {
-    const saved = localStorage.getItem(MODE_STORE);
-    return saved === "full" || saved === "custom" ? saved : "tiled";
-  } catch {
-    return "tiled";
-  }
+  const saved = readStored(MODE_STORE);
+  return saved === "full" || saved === "custom" ? saved : "tiled";
 }
 
 interface WindowsValue {
@@ -200,11 +219,7 @@ export function WindowsProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback((next: DesktopMode) => {
     modeRef.current = next;
     setModeState(next);
-    try {
-      localStorage.setItem(MODE_STORE, next);
-    } catch {
-      // Blocked storage: the mode lasts until the page reloads.
-    }
+    writeStored(MODE_STORE, next);
     if (next === "tiled") setWindows((all) => tile(all, area.current));
   }, []);
 
@@ -228,16 +243,18 @@ export function WindowsProvider({ children }: { children: ReactNode }) {
         const raised = all.map((w) => (w.key === next.key ? { ...w, path: next.path, z: top.current, minimized: false } : w));
         return existing.minimized ? retile(raised) : raised;
       }
+      // A new window takes the whole layer above the dock, over the others:
+      // every one lands on the same frame, and moving or resizing is the person's.
       const step = all.length % 8;
+      const known = area.current.width > 0 && area.current.height > 0;
       return retile([
         ...all,
         {
           ...next,
-          x: 32 + step * CASCADE,
-          y: 24 + step * CASCADE,
-          width: area.current.width > 0 ? Math.max(MIN_WIDTH, Math.min(DEFAULT_WIDTH, area.current.width - 32 - step * CASCADE - GAP)) : DEFAULT_WIDTH,
-          // A new window stops above the dock.
-          height: area.current.height > 0 ? Math.max(MIN_HEIGHT, Math.min(DEFAULT_HEIGHT, area.current.height - DOCK_SPACE - 24 - step * CASCADE)) : DEFAULT_HEIGHT,
+          x: known ? GAP : 32 + step * CASCADE,
+          y: known ? GAP : 24 + step * CASCADE,
+          width: known ? Math.max(MIN_WIDTH, area.current.width - GAP * 2) : DEFAULT_WIDTH,
+          height: known ? Math.max(MIN_HEIGHT, area.current.height - DOCK_SPACE - GAP * 2) : DEFAULT_HEIGHT,
           z: top.current,
           minimized: false,
           maximized: false,
