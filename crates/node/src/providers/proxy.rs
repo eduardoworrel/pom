@@ -12,6 +12,39 @@ use axum::{
 };
 use serde_json::json;
 
+/// The request fields of OpenAI's Chat Completions that a provider is sent.
+/// Every other field of the request is POM's and stays on this node.
+const CHAT_COMPLETIONS_PARAMETERS: &[&str] = &[
+    "model",
+    "messages",
+    "stream",
+    "stream_options",
+    "temperature",
+    "top_p",
+    "n",
+    "stop",
+    "max_tokens",
+    "max_completion_tokens",
+    "presence_penalty",
+    "frequency_penalty",
+    "logit_bias",
+    "logprobs",
+    "top_logprobs",
+    "seed",
+    "user",
+    "tools",
+    "tool_choice",
+    "parallel_tool_calls",
+    "response_format",
+    "reasoning_effort",
+    "modalities",
+    "audio",
+    "prediction",
+    "service_tier",
+    "verbosity",
+    "web_search_options",
+];
+
 /// POM's error shape for a provider failure.
 fn provider_error(status: StatusCode, code: String, message: String) -> Response {
     (
@@ -39,8 +72,11 @@ impl Providers {
             );
         };
         if let Some(fields) = body.as_object_mut() {
+            // Only the Chat Completions parameters: POM's own fields (`session`,
+            // `thinking_enabled`, `x_pom`...) are refused by the providers as
+            // unknown arguments.
+            fields.retain(|name, _| CHAT_COMPLETIONS_PARAMETERS.contains(&name.as_str()));
             fields.insert("model".into(), json!(model));
-            fields.remove("x_pom");
         }
         let sent = self
             .http
@@ -186,6 +222,29 @@ pub(crate) mod tests {
         assert_eq!(sent["model"], "gpt-5");
         assert!(sent.get("x_pom").is_none());
         assert_eq!(bearer.as_deref(), Some("Bearer k"));
+    }
+
+    #[tokio::test]
+    async fn the_poms_own_fields_are_not_sent_to_the_provider() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = super::super::models::tests::providers(&dir);
+        let fake = fake_chat(200).await;
+        providers.override_base_url("openai", &fake.url);
+        providers.store.save("", "openai", "k").unwrap();
+        let body = serde_json::json!({
+            "model": "gpt-4o@openai",
+            "messages": [{"role": "user", "content": "Oi"}],
+            "temperature": 0.2,
+            "max_tokens": 64,
+            "session": "s-1",
+            "thinking_enabled": true,
+        });
+        let response = providers.forward("", openai(), "gpt-4o", body).await;
+        assert_eq!(response.status(), 200);
+        let (sent, _) = fake.seen.lock().unwrap().clone().unwrap();
+        let mut names: Vec<&str> = sent.as_object().unwrap().keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["max_tokens", "messages", "model", "temperature"]);
     }
 
     #[tokio::test]
