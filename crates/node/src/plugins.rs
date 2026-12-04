@@ -4769,10 +4769,14 @@ pub(crate) fn adopt_installs(
             adopted += 1;
         }
     }
+    // The services an on-demand plugin announced when it last ran: without
+    // them an instance whose engine is at rest announces no inference service,
+    // and the deploy screen does not offer this machine for it.
     for prefix in [
         UI_MANIFEST_SETTING_PREFIX,
         PREFERENCES_SETTING_PREFIX,
         GITHUB_REPOSITORIES_SETTING,
+        INFERENCE_SERVICES_SETTING_PREFIX,
     ] {
         for key in host.local_setting_keys_with_prefix(prefix)? {
             if let Some(text) = host.local_setting_json(&key)? {
@@ -7088,6 +7092,23 @@ pub(crate) mod tests {
             .local_setting_json(&format!("{PERSISTED_SETTING_PREFIX}logs"))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn an_instance_adopts_the_inference_services_an_on_demand_plugin_saved() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let host = crate::db::PomDb::open(directory.path().join("host.db")).expect("host db");
+        let instance =
+            crate::db::PomDb::open(directory.path().join("instance.db")).expect("instance db");
+        let key = format!("{INFERENCE_SERVICES_SETTING_PREFIX}vllm");
+        let services = serde_json::json!([{"id": "vllm", "kind": "inference", "name": "vLLM"}]);
+        host.save_local_setting(&key, &services).unwrap();
+
+        adopt_installs(&host, &instance, "instance-node").unwrap();
+
+        let adopted: serde_json::Value =
+            serde_json::from_str(&instance.local_setting_json(&key).unwrap().unwrap()).unwrap();
+        assert_eq!(adopted, services);
     }
     use super::*;
     use enterprise_protocol::{ActivationResponse, Grant, LicenseErrorCode, PluginManifest};
