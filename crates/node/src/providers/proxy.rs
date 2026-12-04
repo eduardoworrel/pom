@@ -77,6 +77,14 @@ impl Providers {
             // unknown arguments.
             fields.retain(|name, _| CHAT_COMPLETIONS_PARAMETERS.contains(&name.as_str()));
             fields.insert("model".into(), json!(model));
+            // OpenAI refuses `max_tokens` on its newer models ("Use
+            // 'max_completion_tokens' instead"), and takes the new name on all
+            // of them. The other providers' compatible APIs keep `max_tokens`.
+            if info.code == "openai" {
+                if let Some(limit) = fields.remove("max_tokens") {
+                    fields.entry("max_completion_tokens").or_insert(limit);
+                }
+            }
         }
         let sent = self
             .http
@@ -244,7 +252,24 @@ pub(crate) mod tests {
         let (sent, _) = fake.seen.lock().unwrap().clone().unwrap();
         let mut names: Vec<&str> = sent.as_object().unwrap().keys().map(String::as_str).collect();
         names.sort_unstable();
-        assert_eq!(names, ["max_tokens", "messages", "model", "temperature"]);
+        assert_eq!(names, ["max_completion_tokens", "messages", "model", "temperature"]);
+        assert_eq!(sent["max_completion_tokens"], 64);
+    }
+
+    #[tokio::test]
+    async fn another_provider_keeps_max_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = super::super::models::tests::providers(&dir);
+        let fake = fake_chat(200).await;
+        providers.override_base_url("deepseek", &fake.url);
+        providers.store.save("", "deepseek", "k").unwrap();
+        let body = serde_json::json!({"messages": [{"role": "user", "content": "Oi"}], "max_tokens": 64});
+        let deepseek = provider("deepseek").unwrap();
+        let response = providers.forward("", deepseek, "deepseek-chat", body).await;
+        assert_eq!(response.status(), 200);
+        let (sent, _) = fake.seen.lock().unwrap().clone().unwrap();
+        assert_eq!(sent["max_tokens"], 64);
+        assert!(sent.get("max_completion_tokens").is_none());
     }
 
     #[tokio::test]
