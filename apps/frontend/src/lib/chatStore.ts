@@ -617,7 +617,19 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
         if (toolCalls.length > 0 && options.onToolCalls && !streamed.error) {
           const next = await options.onToolCalls(toolCalls, (change) => patchReply(change, true));
           if (next && next.messages.length > 0 && !controller.signal.aborted) {
-            extraMessages = [...extraMessages, ...next.messages];
+            // The round's thinking goes back with its tool calls: DeepSeek's
+            // thinking mode refuses the next round without it ("The
+            // `reasoning_content` in the thinking mode must be passed back").
+            const reasoning = streamed.reasoning;
+            const roundMessages = reasoning
+              ? next.messages.map((message) => {
+                  const entry = message as { role?: unknown; tool_calls?: unknown };
+                  return entry.role === "assistant" && Array.isArray(entry.tool_calls)
+                    ? { ...entry, reasoning_content: reasoning }
+                    : message;
+                })
+              : next.messages;
+            extraMessages = [...extraMessages, ...roundMessages];
             if (next.tools) roundTools = next.tools;
             if (next.pluginOps) applyOps(next.pluginOps);
             if (streamed.content) prefix = `${prefix}${streamed.content}\n\n`;

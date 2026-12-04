@@ -85,6 +85,18 @@ impl Providers {
                     fields.entry("max_completion_tokens").or_insert(limit);
                 }
             }
+            // A model's thinking passed back on its earlier turns
+            // (`reasoning_content`, which DeepSeek requires) is an unknown
+            // message field to OpenAI's and Anthropic's strict APIs.
+            if matches!(info.code, "openai" | "anthropic") {
+                if let Some(messages) = fields.get_mut("messages").and_then(|m| m.as_array_mut()) {
+                    for message in messages {
+                        if let Some(message) = message.as_object_mut() {
+                            message.remove("reasoning_content");
+                        }
+                    }
+                }
+            }
         }
         let sent = self
             .http
@@ -254,6 +266,27 @@ pub(crate) mod tests {
         names.sort_unstable();
         assert_eq!(names, ["max_completion_tokens", "messages", "model", "temperature"]);
         assert_eq!(sent["max_completion_tokens"], 64);
+    }
+
+    #[tokio::test]
+    async fn reasoning_content_goes_to_deepseek_but_not_to_openai() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = super::super::models::tests::providers(&dir);
+        let fake = fake_chat(200).await;
+        providers.override_base_url("openai", &fake.url);
+        providers.override_base_url("deepseek", &fake.url);
+        providers.store.save("", "openai", "k").unwrap();
+        providers.store.save("", "deepseek", "k").unwrap();
+        let body = serde_json::json!({"messages": [
+            {"role": "user", "content": "Oi"},
+            {"role": "assistant", "content": "", "reasoning_content": "pensando", "tool_calls": []},
+        ]});
+        providers.forward("", provider("deepseek").unwrap(), "deepseek-chat", body.clone()).await;
+        let (sent, _) = fake.seen.lock().unwrap().clone().unwrap();
+        assert_eq!(sent["messages"][1]["reasoning_content"], "pensando");
+        providers.forward("", openai(), "gpt-5", body).await;
+        let (sent, _) = fake.seen.lock().unwrap().clone().unwrap();
+        assert!(sent["messages"][1].get("reasoning_content").is_none());
     }
 
     #[tokio::test]
