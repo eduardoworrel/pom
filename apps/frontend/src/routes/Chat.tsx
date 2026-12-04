@@ -1966,8 +1966,11 @@ function ChatScreen() {
       // The answer's whole budget is the model's output capacity (`/v1/models`);
       // the deployment's `max_new_tokens` is only the size of one backend leg,
       // and as the total it cut a reasoning model off before it answered.
-      maxTokens:
-        models.data?.find((entry) => entry.id === model)?.max_tokens ?? node.data?.config?.max_new_tokens,
+      // A provider's model answers with its own limit: the node's leg size is
+      // not its budget, and it cut the provider's answers short.
+      maxTokens: providers.has(model)
+        ? undefined
+        : models.data?.find((entry) => entry.id === model)?.max_tokens ?? node.data?.config?.max_new_tokens,
       // Sent only when the user picked a head: the default shown above is not a pin, so the planner
       // chooses among the heads by their cost and queue.
       inferenceHead: headChoice.model === model ? headChoice.nodeId ?? undefined : undefined,
