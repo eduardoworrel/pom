@@ -636,6 +636,7 @@ chat.dictationUnavailable,Speech recognition is not available right now.,O recon
 chat.dropHint,Drop a file,Solte um ficheiro
 chat.dropRejectedDetail,No file was found in the drop.,Nenhum ficheiro foi encontrado no descarte.
 chat.emptyResponse,The network replied without any tokens. Check the Dashboard to make sure layer coverage is complete.,A rede respondeu sem nenhum token. Confira no Painel se a cobertura de camadas está fechada.
+chat.emptyProviderResponse,The provider replied without any text. Try again or pick another model.,O provedor respondeu sem nenhum texto. Tente de novo ou escolha outro modelo.
 chat.errorCopied,Copied,Copiado
 chat.filePrompt,"File {name}:\n{content}","Arquivo {name}:\n{content}"
 chat.fileRejected,File rejected,Ficheiro recusado

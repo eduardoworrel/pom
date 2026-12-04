@@ -390,6 +390,9 @@ function ModelIntroMark({ model }: { model: string }) {
   return <EventMark message={{ id: "model-at-start", role: "event", content: t("chat.modelAtStart", { model }), at: "" }} />;
 }
 
+/** The answer budget sent with a provider's model (`model@provider`). */
+const PROVIDER_MAX_TOKENS = 16384;
+
 export function ChatError({ message, kind }: { message: string; kind?: "payment_required" }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -1966,10 +1969,11 @@ function ChatScreen() {
       // The answer's whole budget is the model's output capacity (`/v1/models`);
       // the deployment's `max_new_tokens` is only the size of one backend leg,
       // and as the total it cut a reasoning model off before it answered.
-      // A provider's model answers with its own limit: the node's leg size is
-      // not its budget, and it cut the provider's answers short.
+      // A provider's model gets a long answer's budget of its own: the node's
+      // leg size cut its answers short, and no limit at all made OpenRouter
+      // reserve the model's whole output against the account's credits (402).
       maxTokens: providers.has(model)
-        ? undefined
+        ? PROVIDER_MAX_TOKENS
         : models.data?.find((entry) => entry.id === model)?.max_tokens ?? node.data?.config?.max_new_tokens,
       // Sent only when the user picked a head: the default shown above is not a pin, so the planner
       // chooses among the heads by their cost and queue.
@@ -1989,7 +1993,7 @@ function ChatScreen() {
             },
           }
         : {}),
-      emptyResponseMessage: t("chat.emptyResponse"),
+      emptyResponseMessage: providers.has(model) ? t("chat.emptyProviderResponse") : t("chat.emptyResponse"),
       interruptedMessage: t("chat.interrupted"),
       cluster: cluster.data ?? null,
       onUnauthorized: () => toast.error(t("chat.keyRejected"), t("chat.keyRejectedDetail")),

@@ -132,8 +132,9 @@ impl Providers {
                 .unwrap_or_else(|| status.canonical_reason().unwrap_or("error").to_owned());
             // A provider's 401/403 is about the provider key, not the
             // caller's POM key: OpenAI clients read a 401 as their own key
-            // refused, so it reaches them as a bad gateway.
-            let shown = if matches!(status.as_u16(), 401 | 403) {
+            // refused, so it reaches them as a bad gateway. Its 402 is the
+            // provider account's credits, not the caller's on this network.
+            let shown = if matches!(status.as_u16(), 401 | 402 | 403) {
                 StatusCode::BAD_GATEWAY
             } else {
                 status
@@ -420,6 +421,22 @@ pub(crate) mod tests {
             .forward("", openai(), "gpt-5", serde_json::json!({"messages": []}))
             .await;
         assert_eq!(response.status(), 429);
+    }
+
+    #[tokio::test]
+    async fn a_providers_402_is_not_the_callers_credit() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = super::super::models::tests::providers(&dir);
+        let fake = fake_chat(402).await;
+        providers.override_base_url("openai", &fake.url);
+        providers.store.save("", "openai", "k").unwrap();
+        let response = providers
+            .forward("", openai(), "gpt-5", serde_json::json!({"messages": []}))
+            .await;
+        // A 402 on POM's /v1 is this network's credit: the chat offers its top-up.
+        assert_eq!(response.status(), 502);
+        let error: serde_json::Value = serde_json::from_str(&bytes_of(response).await).unwrap();
+        assert_eq!(error["error"]["code"], "provider_402");
     }
 
     #[tokio::test]
