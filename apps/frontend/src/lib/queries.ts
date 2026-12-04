@@ -847,6 +847,8 @@ export function useServableModels(fast = false) {
           max_input_tokens?: number | null;
           max_tokens?: number | null;
           x_pom?: { network?: string; network_id?: string; status?: string } | null;
+          /** A model of a commercial provider (`model@provider`), sent from this node. */
+          pom?: { kind?: string; provider?: string } | null;
         }>;
       }>("/v1/models").then((r) => r.data ?? []),
     staleTime: fast ? 0 : 20_000,

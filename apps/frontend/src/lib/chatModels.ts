@@ -22,6 +22,14 @@ export interface RemoteModel {
 }
 
 /** The models `/v1/models` lists from other networks, keyed by id (`model@network`). */
+/** The ids of the commercial providers' models (`model@provider`): sent from
+ *  this node to the provider, never to a node of the network. */
+export function providerModels(
+  data: ReadonlyArray<{ id: string; pom?: { kind?: string } | null }>,
+): Set<string> {
+  return new Set(data.filter((entry) => entry.pom?.kind === "provider").map((entry) => entry.id));
+}
+
 export function remoteModels(
   data: ReadonlyArray<{ id: string; x_pom?: { network?: string; network_id?: string; status?: string } | null }>,
 ): Map<string, RemoteModel> {

@@ -107,7 +107,7 @@ import {
 import { useStableRecord } from "../lib/stableRecord";
 import { awaitingModels, connectionStuck, isConnecting } from "../lib/connection";
 import type { ChatImageWorkflow, ConnectionStatus } from "../lib/types";
-import { chatModelOptions, remoteLabel, remoteModels, type RemoteModel } from "../lib/chatModels";
+import { chatModelOptions, providerModels, remoteLabel, remoteModels, type RemoteModel } from "../lib/chatModels";
 import { useToast } from "../lib/toast";
 import { ChatImageGrid } from "../components/ChatImageGrid";
 import { startChatImage } from "../lib/chatImage";
@@ -1092,6 +1092,7 @@ function ChatScreen() {
   const toast = useToast();
 
   const remote = useMemo(() => remoteModels(models.data ?? []), [models.data]);
+  const providers = useMemo(() => providerModels(models.data ?? []), [models.data]);
   const available = useMemo(
     // `/v1/models` is the source of the servable names (a deployment by its
     // `deployment_name`); the node's and the cluster's model labels are only
@@ -1365,7 +1366,9 @@ function ChatScreen() {
   // Another network's model (plan task 6.3) is planned there: this network's
   // heads and coverage say nothing about it.
   const remoteModel = remote.has(model);
-  const headQuery = useInferenceHeads(model, Boolean(model) && !remoteModel);
+  // A provider's model has no head on this network: nothing to choose or to deploy.
+  const offNetworkModel = remoteModel || providers.has(model);
+  const headQuery = useInferenceHeads(model, Boolean(model) && !offNetworkModel);
   // the machine the person pinned; none (Auto, the default) leaves the gateway to balance the heads
   const selectedInferenceHead = headQuery.data?.candidates.some(
     (candidate) => candidate.node_id === headChoice.nodeId && headChoice.model === model,
@@ -2396,7 +2399,7 @@ function ChatScreen() {
               </div>
               <p className="text-[0.7rem] text-faint">{t("chat.composerHint")}</p>
             </div>
-            {model && !remoteModel && (
+            {model && !offNetworkModel && (
               <InferenceHeadChoice
                 model={model}
                 response={headQuery.data}
@@ -2466,10 +2469,10 @@ function ChatScreen() {
               title={session.messages.length ? session.title : t("chat.title")}
               onRename={rename}
             />
-            {!remoteModel && chatCapabilities.data?.coverage === "incomplete" && (
+            {!offNetworkModel && chatCapabilities.data?.coverage === "incomplete" && (
               <Badge tone="amber">{t("chat.incomplete")}</Badge>
             )}
-            {!remoteModel && chatCapabilities.data?.coverage === "unavailable" && (
+            {!offNetworkModel && chatCapabilities.data?.coverage === "unavailable" && (
               <Badge tone="amber">{t("chat.coverageUnavailable")}</Badge>
             )}
           </div>
