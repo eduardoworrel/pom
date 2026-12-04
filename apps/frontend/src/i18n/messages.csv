@@ -295,6 +295,7 @@ key,en,pt-BR
 "network.logsPropagates","No restart needed. Any admin can change it: a secondary admin's change goes to the main node, and the other nodes confirm the policy with it before adopting.","Não precisa reiniciar. Qualquer admin pode mudar: a mudança de um admin secundário vai para o principal, e os demais nós confirmam a política com ele antes de adotar."
 canvas.localBadge,same machine,mesma máquina
 canvas.localEdgeHint,"Two processes of one machine: the hidden state crosses the loopback, never the network.","Dois processos da mesma máquina: o hidden state passa pelo loopback, nunca pela rede."
+canvas.estimatedRttHint,"Estimated from the admin's own readings: the source machine has not measured this link yet.","Estimado pelas medições do próprio admin: a máquina de origem ainda não mediu este link."
 deployStudio.instanceAdd,+ Instance,+ Instância
 deployStudio.instanceAddFailed,Could not add the instance,Não foi possível adicionar a instância
 deployStudio.instanceAddHint,"Starts another node of this machine, so it can serve another range on other GPUs.","Sobe outro nó desta máquina, para ela servir outra faixa em outras GPUs."
