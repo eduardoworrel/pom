@@ -712,7 +712,15 @@ the swap and restart to `pom-plugin-host --apply-update`
 
 ## Defects noted
 
-None open in this folder.
+- **A development rebuild on the host strands its instances' plugin.** An instance's
+  plugin files are symlinks to the host's (`instances.rs`, the links made at creation),
+  but each instance keeps its own `plugin_path`. Installing a development artifact on
+  the host removes the previous `dev-*.so` (`plugins.rs`, the end of
+  `install_development_artifact_inner` and of the public install), so an instance that
+  still names that file fails to start the plugin ("the plugin file does not exist",
+  then "plugin host ready handshake failed: ... unexpected end of file") until the
+  plugin is rebuilt on the instance too. Seen 2026-12-05 with the Strata plugin on a
+  machine with one instance.
 
 ## Maintaining this file
 
