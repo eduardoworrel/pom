@@ -150,13 +150,19 @@ fn push_text(level: c_uint, text: &str) {
     }
 }
 
-unsafe extern "C" fn on_log(level: c_uint, text: *const c_char, _user: *mut c_void) {
+/// `ggml_log_level` is a C enum: bindgen makes it `u32` on Linux and macOS and
+/// `i32` on Windows (MSVC), so the callback takes the binding's own type.
+unsafe extern "C" fn on_log(
+    level: llama_engine::llama_cpp_sys_2::ggml_log_level,
+    text: *const c_char,
+    _user: *mut c_void,
+) {
     if text.is_null() {
         return;
     }
     let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
     eprint!("{text}");
-    push_text(level, &text);
+    push_text(level as c_uint, &text);
 }
 
 unsafe extern "C" fn on_abort(message: *const c_char) {
