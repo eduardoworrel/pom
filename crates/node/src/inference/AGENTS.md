@@ -446,7 +446,7 @@ inference service runs a whole model instead through `plugin_engine.rs`.
   several when the service declares `inference_role`), or
   slices on distinct machines for a service that publishes `stages`, each
   running the plugin's `inference` service. A slice's `engine.load` also gets
-  the `link` from `plugin_stage_link::prepare`. A stage whose file is the whole
+  the `link` from `plugin_stage_link::prepare`. The earlier stage is looked for in the own network and then in each remote membership's context (`earlier_stage`, `GatewayState::for_membership`), and the link secret, its watch and the relay speak in the network it was found in: a stage deployed on a network this machine joined sees the earlier stage only there. A stage whose file is the whole
   model (`file_is_whole_model`) also gets `range: {start_layer, end_layer}`;
   `runs_ranges` says whether a service's `stage_ranges` covers an
   architecture; `serves_whole_ranges` also accepts a slice-running service

@@ -580,6 +580,17 @@ impl GatewayState {
         Some(state)
     }
 
+    /// The remote membership this state serves, `None` for the own network.
+    pub(crate) fn membership_id(&self) -> Option<crate::memberships::NetworkId> {
+        let registry = crate::registry::get()?;
+        if Arc::ptr_eq(registry.own(), &self.network) {
+            return None;
+        }
+        Some(crate::memberships::NetworkId::of_document(
+            &self.admin_trust.document(),
+        ))
+    }
+
     pub(crate) fn signed_control_headers_for(
         signing_key: &ed25519_dalek::SigningKey,
         principal: crate::admin_trust::AuthorityPrincipal,
@@ -877,6 +888,10 @@ impl GatewayState {
                 reqwest::header::HeaderValue::from_static("application/json"),
             );
         }
+        // A remote membership's state (`for_membership`) names its network, so
+        // a peer that is itself only a member of it answers from that
+        // membership; the network's own principal ignores the header.
+        headers.extend(crate::registry::headers_for(self.membership_id().as_ref()));
         crate::peer_client::send_to_gateway_over(peer, bases, |base| {
             let request = client
                 .request(method.clone(), format!("{base}{path}"))
