@@ -493,6 +493,11 @@ plugin (the `/proc`, `/dev/shm` and namespace points are Linux's):
   lies inside the host's folder of the same plugin
   (`plugins::instance_shared_plugin_dirs`), and nothing a link points to
   elsewhere
+- a sandbox cannot be widened in place: a host started before the node
+  context exists (at boot) has no model folders, so when the context arrives
+  naming other folders than the ones the running sandbox was started with
+  (`plugins::context_folders`), the node restarts that plugin's host instead
+  of only handing it the new context (`reconfigure_running_host`)
 - its database moves into its home and a symlink stays at `POM_PLUGIN_DB`
   (SQLite follows it and keeps its `-wal` beside the real file); a plain file
   at the old path beside a moved one is a refusal to start, not a guess;

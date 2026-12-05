@@ -1009,6 +1009,11 @@ pub(crate) struct PluginRuntime {
     /// Context the node hands to every plugin host (`host.configure`), shared
     /// with the [`PluginManager`]. `None` until the gateway is ready.
     host_context: HostContext,
+    /// The folders of the node context the running host's sandbox was started
+    /// with (`sandbox_context_dirs`); `None` for a host without a sandbox. A
+    /// sandbox cannot be widened in place, so a context that names other folders
+    /// restarts the host (`reconfigure_running_host`).
+    sandbox_dirs: Arc<std::sync::Mutex<Option<Vec<String>>>>,
     /// Last `ui.manifest` the host returned, raw and already validated. Saved
     /// in the database so the menu of an on-demand plugin keeps existing
     /// while its process is stopped (the manifest can only be requested from a running host).
@@ -1103,6 +1108,7 @@ impl PluginRuntime {
             public_install: Arc::new(Mutex::new(public_install)),
             development_install: Arc::new(Mutex::new(development_install)),
             host_context,
+            sandbox_dirs: Arc::new(std::sync::Mutex::new(None)),
             ui_manifest_raw: Arc::new(Mutex::new(ui_manifest_raw)),
             shell_assets_kept: std::sync::atomic::AtomicBool::new(false),
             on_demand: std::sync::atomic::AtomicBool::new(on_demand),
@@ -1214,13 +1220,12 @@ impl PluginRuntime {
                 // The model folders, and the folder the node hands an
                 // inference service for its sessions (`session_dir`, under
                 // the KV snapshots), are written by the plugin.
-                let model_dirs: Vec<String> = context["model_dirs"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .chain(std::iter::once(&context["session_dir"]))
-                    .filter_map(|dir| dir.as_str().map(str::to_owned))
-                    .collect();
+                let model_dirs = sandbox_context_dirs(&context);
+                *self
+                    .sandbox_dirs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(context_folders(&context));
                 sandbox_launch(
                     &self.code,
                     path,
@@ -1233,7 +1238,13 @@ impl PluginRuntime {
                         .as_deref(),
                 )?
             }
-            _ => None,
+            _ => {
+                *self
+                    .sandbox_dirs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                None
+            }
         };
         let host = crate::plugin_host::PluginHost::start(
             &self.code,
@@ -1392,9 +1403,52 @@ impl PluginRuntime {
     /// Hands the context to the running host again, after the node changed it.
     async fn reconfigure_running_host(&self) {
         let host = self.host.lock().await.clone();
-        if let Some(host) = host {
-            self.configure_host(&host).await;
+        let Some(host) = host else {
+            return;
+        };
+        if self.sandbox_needs_restart() {
+            // A host started before the node context (at boot) has a sandbox
+            // without the model folders: it could not read a model to load.
+            tracing::info!(plugin_code = %self.code, "the node's folders changed: restarting the plugin host so its sandbox grants them");
+            if let Err(error) = self.restart_host().await {
+                tracing::warn!(plugin_code = %self.code, %error, "the plugin host could not be restarted");
+            }
+            return;
         }
+        self.configure_host(&host).await;
+    }
+
+    /// The running host's sandbox was started with other folders than the
+    /// node context names now.
+    fn sandbox_needs_restart(&self) -> bool {
+        let launched = self
+            .sandbox_dirs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(launched) = launched else {
+            return false;
+        };
+        let context = self
+            .host_context
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .unwrap_or_default();
+        launched != context_folders(&context)
+    }
+
+    async fn restart_host(&self) -> Result<(), String> {
+        {
+            let _guard = self.update_lock.lock().await;
+            if let Some(host) = self.host.lock().await.take() {
+                if let Err(error) = host.stop().await {
+                    *self.host.lock().await = Some(host);
+                    return Err(format!("the process could not be stopped: {error:#}"));
+                }
+            }
+        }
+        self.start_installed_host().await
     }
 
     fn setting_key(&self) -> String {
@@ -6327,6 +6381,26 @@ const MAX_PLUGIN_TMPDIR: usize = 60;
 /// `TMPDIR` falls back to `/private/tmp/pom-<code>` (there is no `/dev/shm`)
 /// and there is no PID namespace to ask for.
 #[allow(clippy::too_many_arguments)]
+/// The folders of the node context a sandboxed host is granted: the model
+/// folders and the inference sessions' folder.
+fn sandbox_context_dirs(context: &serde_json::Value) -> Vec<String> {
+    context["model_dirs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(std::iter::once(&context["session_dir"]))
+        .filter_map(|dir| dir.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Every folder of the node context a sandbox depends on: the granted ones and
+/// the workspace root. Two contexts with the same folders need no restart.
+fn context_folders(context: &serde_json::Value) -> Vec<String> {
+    let mut folders = sandbox_context_dirs(context);
+    folders.extend(context["workspace_root"].as_str().map(str::to_owned));
+    folders
+}
+
 pub(crate) fn sandbox_launch(
     code: &str,
     artifact: &std::path::Path,
@@ -10031,5 +10105,32 @@ mod instance_sandbox_tests {
         // The host itself (no instances/<n> above it) is not an instance.
         assert!(instance_shared_plugin_dirs(&host, &host.join("strata"), "strata").is_empty());
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod sandbox_context_tests {
+    use super::*;
+
+    #[test]
+    fn a_context_with_other_folders_needs_a_new_sandbox() {
+        let boot = serde_json::json!({});
+        let ready = serde_json::json!({
+            "model_dirs": ["/models", "/nvme2/models"],
+            "session_dir": "/data/kv/strata-sessions",
+            "workspace_root": "/work"
+        });
+        assert_eq!(
+            sandbox_context_dirs(&ready),
+            vec!["/models", "/nvme2/models", "/data/kv/strata-sessions"]
+        );
+        assert_ne!(context_folders(&boot), context_folders(&ready));
+        let same = serde_json::json!({
+            "model_dirs": ["/models", "/nvme2/models"],
+            "session_dir": "/data/kv/strata-sessions",
+            "workspace_root": "/work",
+            "api_key": "changes without a restart"
+        });
+        assert_eq!(context_folders(&ready), context_folders(&same));
     }
 }
