@@ -487,6 +487,12 @@ plugin (the `/proc`, `/dev/shm` and namespace points are Linux's):
   (`plugin_dev::with_source_readable`), where what it prepared (an engine
   runtime) stays; the data folder (`pom.json`, the node's keys, `pom.db`) and
   every other plugin's home are out of reach;
+- on an instance (`instances.rs`), its home holds links to the host's
+  `<host>/<code>/` entries (`mirror_home`); Landlock grants a path where it
+  really is, so the node also grants each link of the home whose real target
+  lies inside the host's folder of the same plugin
+  (`plugins::instance_shared_plugin_dirs`), and nothing a link points to
+  elsewhere
 - its database moves into its home and a symlink stays at `POM_PLUGIN_DB`
   (SQLite follows it and keeps its `-wal` beside the real file); a plain file
   at the old path beside a moved one is a refusal to start, not a guess;

@@ -6359,6 +6359,7 @@ pub(crate) fn sandbox_launch(
     if !tmp.starts_with(&home) {
         read_write.push(tmp.to_string_lossy().into_owned());
     }
+    read_write.extend(instance_shared_plugin_dirs(data_dir, &home, code));
     read_write.extend(workspace.filter(|path| !path.is_empty()).map(str::to_owned));
     read_write.extend(model_dirs.iter().cloned());
     if sandbox.tmp {
@@ -6393,6 +6394,48 @@ pub(crate) fn sandbox_launch(
             ("TMPDIR".into(), tmp.to_string_lossy().into_owned()),
         ],
     }))
+}
+
+/// On an instance, the folders its plugin data folder shares with the host:
+/// `instances::mirror_home` links each entry of the host's `<host>/<code>/`
+/// into the instance's `<home>/<code>/`, and Landlock grants a path by where it
+/// really is, so the links' targets need a rule of their own (without one an
+/// instance's sandboxed plugin could not read the packs the host prepared).
+/// Only a link whose real target lies inside the host's folder of this same
+/// plugin is granted: a link the plugin made to anywhere else gives nothing.
+/// Empty on a node that is not an instance.
+fn instance_shared_plugin_dirs(
+    data_dir: &std::path::Path,
+    home: &std::path::Path,
+    code: &str,
+) -> Vec<String> {
+    let is_instance = data_dir.join(crate::instances::CERT_FILENAME).is_file()
+        && data_dir
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .is_some_and(|name| name == "instances");
+    let Some(host_home) = data_dir.parent().and_then(|parent| parent.parent()) else {
+        return Vec::new();
+    };
+    if !is_instance {
+        return Vec::new();
+    }
+    let Ok(host_plugin) = host_home.join(code).canonicalize() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(home) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
+        .filter_map(|entry| entry.path().canonicalize().ok())
+        .filter(|target| target.starts_with(&host_plugin) && target != &host_plugin)
+        .map(|target| target.to_string_lossy().into_owned())
+        .collect();
+    dirs.sort();
+    dirs.dedup();
+    dirs
 }
 
 /// Moves a plugin database (and its SQLite side files) to `target` and leaves
@@ -7106,11 +7149,15 @@ pub(crate) mod tests {
         let services = serde_json::json!([{"id": "vllm", "kind": "inference", "name": "vLLM"}]);
         host.save_local_setting(&key, &services).unwrap();
         let lifecycle = format!("{LIFECYCLE_SETTING_PREFIX}vllm");
-        host.save_local_setting(&lifecycle, &serde_json::json!("resident")).unwrap();
+        host.save_local_setting(&lifecycle, &serde_json::json!("resident"))
+            .unwrap();
 
         adopt_installs(&host, &instance, "instance-node").unwrap();
 
-        assert_eq!(instance.local_setting_json(&lifecycle).unwrap().as_deref(), Some("\"resident\""));
+        assert_eq!(
+            instance.local_setting_json(&lifecycle).unwrap().as_deref(),
+            Some("\"resident\"")
+        );
 
         let adopted: serde_json::Value =
             serde_json::from_str(&instance.local_setting_json(&key).unwrap().unwrap()).unwrap();
@@ -9948,5 +9995,41 @@ mod plugin_checkout_tests {
             "checkout_url_rejected"
         );
         server.abort();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod instance_sandbox_tests {
+    use super::instance_shared_plugin_dirs;
+
+    #[test]
+    fn an_instance_grants_only_the_links_into_the_hosts_folder_of_the_same_plugin() {
+        let root =
+            std::env::temp_dir().join(format!("pom-instance-sandbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let host = root.join("host");
+        let packs = host.join("strata/packs");
+        let other = host.join("other/secret");
+        std::fs::create_dir_all(&packs).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let instance = host.join("instances/1");
+        let home = instance.join("strata");
+        std::fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink(&packs, home.join("packs")).unwrap();
+        std::os::unix::fs::symlink(&other, home.join("escape")).unwrap();
+        std::os::unix::fs::symlink(host.join("strata"), home.join("whole")).unwrap();
+
+        // Not an instance yet: no certificate, nothing granted.
+        assert!(instance_shared_plugin_dirs(&instance, &home, "strata").is_empty());
+
+        std::fs::write(instance.join(crate::instances::CERT_FILENAME), b"{}").unwrap();
+        let granted = instance_shared_plugin_dirs(&instance, &home, "strata");
+        assert_eq!(
+            granted,
+            vec![packs.canonicalize().unwrap().to_string_lossy().into_owned()]
+        );
+        // The host itself (no instances/<n> above it) is not an instance.
+        assert!(instance_shared_plugin_dirs(&host, &host.join("strata"), "strata").is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
