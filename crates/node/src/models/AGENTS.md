@@ -27,6 +27,12 @@ Models, GGUF reading, planning and slice files. The module is used by
   deployment's `n_ctx`: `NodeConfig::validate` refuses above it, the Deploy
   inspector caps the field at it, and a header without it sets no POM cap.
 - `catalog.rs` - discovers whole models and slices in the configured folders.
+  Besides GGUF files it lists two kinds of model folder, with `format` set:
+  a Hugging Face folder (`scan_hf_dir`, `format: "safetensors"`) and a model
+  package folder (`scan_package_dir`, `describe_package_folder`: a
+  `brand::package_filename()` descriptor naming `format`, `architecture` and
+  optional layers, context and hidden size; the size counts every file; the
+  descriptor wins over a `config.json` beside it).
   `discover_fast` lists files and reads only `stat`/system metadata, without
   opening the GGUF content; `enrich` reads the headers afterwards and marks
   `Catalog.metadata_complete`. A read failure marks `metadata_error` on the item

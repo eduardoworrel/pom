@@ -18,6 +18,9 @@ export interface InferenceServiceEntry {
   architectures: string[];
   /** Hugging Face `model_type`s whose folders (safetensors) it runs whole. */
   hfArchitectures: string[];
+  /** The `format`s of model package folders (a folder of the engine's own files, listed through its descriptor)
+   *  it runs whole. */
+  folderFormats: string[];
   /** The settings its engine takes (the union of what its machines publish). */
   settings: EngineSetting[];
   /** The POM deployment settings that apply to its engine, as it declares them. */
@@ -59,6 +62,7 @@ export function inferenceServiceCatalog(peers: PeerView[] | undefined): Inferenc
         name: service.name,
         architectures: [],
         hfArchitectures: [],
+        folderFormats: [],
         settings: [],
         pomSettings: [],
         nodeIds: [],
@@ -90,6 +94,9 @@ export function inferenceServiceCatalog(peers: PeerView[] | undefined): Inferenc
       for (const architecture of service.hf_architectures ?? []) {
         if (!entry.hfArchitectures.includes(architecture)) entry.hfArchitectures.push(architecture);
       }
+      for (const format of service.folder_formats ?? []) {
+        if (!entry.folderFormats.includes(format)) entry.folderFormats.push(format);
+      }
       for (const architecture of service.architectures ?? []) {
         if (!entry.architectures.includes(architecture)) entry.architectures.push(architecture);
       }
@@ -103,7 +110,9 @@ export function inferenceServiceCatalog(peers: PeerView[] | undefined): Inferenc
 }
 
 /** Whether a whole model can run on the service: its architecture is one the
- *  engine declares. A model whose header gave no architecture is not offered. */
+ *  engine declares, or, for a model package folder (any format other than GGUF
+ *  and safetensors), its format is one the engine lists in `folder_formats`.
+ *  A model whose header gave no architecture is not offered. */
 export function serviceRunsModel(
   service: InferenceServiceEntry,
   architecture: string | null,
@@ -111,6 +120,7 @@ export function serviceRunsModel(
 ): boolean {
   if (architecture == null) return false;
   if (format === "safetensors") return service.hfArchitectures.includes(architecture);
+  if (format != null && format !== "gguf") return service.folderFormats.includes(format);
   return service.architectures.includes(architecture);
 }
 

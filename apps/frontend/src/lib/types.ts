@@ -865,6 +865,8 @@ export interface PluginService {
   draft_architectures?: string[];
   /** Kind `inference`: the Hugging Face `model_type`s whose model folders its engine runs whole. */
   hf_architectures?: string[];
+  /** Kind `inference`: the `format`s of model package folders (the descriptor's `format`) its engine runs whole. */
+  folder_formats?: string[];
   /** Kind `inference`: the POM deployment settings that apply to its engine. */
   pom_settings?: PomSetting[];
   /** Kind `inference`: its engine reads images through the deployment's vision projector (`mmproj`). */
@@ -1222,7 +1224,8 @@ export interface MultipartPart {
 export interface DiscoveredModel {
   id: string;
   /** `"safetensors"` for a Hugging Face model folder (`path` is the folder,
-   *  `architecture` its `model_type`); absent for a GGUF. */
+   *  `architecture` its `model_type`); a package's own `format` for a model
+   *  package folder (`architecture` from its descriptor); absent for a GGUF. */
   format?: string | null;
   name: string;
   source: ModelSource;

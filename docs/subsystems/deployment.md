@@ -424,6 +424,34 @@ folder with its `range` (`plugin_engine::file_is_whole_model`). The deploy surve
 costed evenly per layer (`jobs_apply::folder_layer_options`): the folder has
 no GGUF layout to read.
 
+### 1.6.2 Model package folders
+
+A plugin engine whose model is a folder of its own files (graphs with external
+data, a tokenizer, a manifest, small head files) has neither a GGUF nor a
+`config.json`. The folder carries a descriptor, `pom-model.json` (named from
+`brand.json`, `brand::package_filename()`):
+
+```json
+{"format": "s1s2", "architecture": "s1s2", "total_layers": 36, "context_length": 8192, "hidden_size": 2560}
+```
+
+`format` and `architecture` are required plain names (lowercase letters,
+digits, `.`, `_`, `-`); `format` may not be `gguf` or `safetensors`. The other
+fields are optional numbers. The catalog lists a folder holding the descriptor
+(`catalog::scan_package_dir`, before the Hugging Face scan: the descriptor wins
+over a `config.json` in the same folder) with that `format`, the declared
+fields, and the size of every file under it. A descriptor that does not read
+leaves the folder unlisted by this scan. The planner drops a model whose
+`total_layers` is zero or absent, so an engine that does not slice declares a
+nominal value. Only a plugin service whose `folder_formats` lists that
+`format` runs the package, whole, with the folder as `model_path`
+(`serviceRunsModel`); the Deploy screen hides it from llama.cpp, the slicing
+screen leaves it out and the Models screen shows it as a folder, as for a
+Hugging Face one. The model provider accepts `.onnx` and `.onnx_data` files
+beside the folder files of 1.6.1 (`model_provider::is_folder_file`);
+`plugin_engine::file_is_whole_model` takes a folder with the descriptor as the
+whole model. GGUF files and Hugging Face folders behave as before.
+
 ## 1.7 Image model components
 
 An image model (a diffusion model, a text encoder and a VAE) is served by
