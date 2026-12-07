@@ -27,6 +27,7 @@ place is there, not here.
 | `enterprise-licensing.md` | independent plugins, licenses, lease, process host, GitHub repositories |
 | `payments.md` | charging visitors: member gateway, home statements, prepaid credit gate, leases |
 | `security-model.md` | roles, trust chain, roster vouches, revocation, mutual TLS, route scopes, local API keys |
+| `audio.md` | speech to text: whisper catalog, audio deployments, `/v1/audio/*`, the Whisper plugin's `audio.*` contract |
 | `providers.md` | commercial model providers: per-owner keys sealed with the node key, `model@provider` in `/v1`, local-only and unlogged requests, the fallback model |
 
 **By folder** (`AGENTS.md`) - what each file does, function by function, and the

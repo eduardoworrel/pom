@@ -1229,6 +1229,14 @@ and undeploy through its loopback host API (`/api/plugin-host/image-*`,
 `plugins-ui.md`) only when its node is a principal or admin: the plugin acts
 with that node's own authority, and any other role answers 403.
 
+### Audio models
+
+`/api/ui/audio/{files,apply,release}`, `/api/ui/audio-{machines,deploy,undeploy,deployments}`,
+`POST /v1/audio/transcriptions`, `POST /v1/audio/translations`, `GET /v1/audio/models`,
+`POST /api/ui/chat/transcribe`, `GET /api/ui/chat/audio-models` and the internal
+`POST /api/internal/plugins/whisper/audio/transcribe`: scopes, bodies and refusals in
+`audio.md`.
+
 ### GPU arbiter
 
 `POST /api/internal/gpu/yield` and `POST /api/internal/gpu/release-images`

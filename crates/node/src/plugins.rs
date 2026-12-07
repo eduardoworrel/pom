@@ -5566,6 +5566,7 @@ pub(crate) fn spawn_host_context(state: crate::gateway::GatewayState) {
                     let call =
                         crate::components::live_plugins(std::sync::Arc::clone(&state.plugins));
                     crate::components::restore(&state.database, &call).await;
+                    crate::audio::restore(&state.database, &call).await;
                     REFRESH
                 }
                 Err(error) => {

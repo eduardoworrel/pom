@@ -1046,6 +1046,12 @@ Key logic carriers:
   persisted on every move (`writePositions`).
 ## Deploy-time views and inspectors
 
+- `AudioDeployStudio.tsx` - the Deploy screen's "Audio model" mode
+  (`?mode=audio`): a whisper file of the network (`GET /api/ui/audio-machines`,
+  identity name + size), a name and the machines, deployed with
+  `POST /api/ui/audio-deploy`. `AudioDeploymentsTable` is the Deployments
+  screen's audio rows with Undeploy. Contract: `docs/subsystems/audio.md`.
+
 - `ChatTemplateDialog.tsx` - the deployment's Jinja chat template editor
   (`RuntimeParams.chat_template`), opened from the inspector's "Chat
   template" row (llama.cpp engine only). Empty keeps the GGUF's template;

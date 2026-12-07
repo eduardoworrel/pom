@@ -111,6 +111,7 @@ import { chatModelOptions, providerModels, remoteLabel, remoteModels, type Remot
 import { useToast } from "../lib/toast";
 import { ChatImageGrid } from "../components/ChatImageGrid";
 import { startChatImage } from "../lib/chatImage";
+import { audioModels, isAudioFile, MAX_AUDIO_BYTES, transcribe } from "../lib/chatAudio";
 import { generateImageTool, imageCallOf, sizeFor, workflowCallOf, workflowTools, type ToolCall } from "../lib/chatImageTool";
 import { WorkflowForm, type WorkflowValues } from "../components/WorkflowForm";
 import { useI18n } from "../i18n/provider";
@@ -1529,6 +1530,35 @@ function ChatScreen() {
           if ((error as { name?: string } | null)?.name !== "AbortError") {
             toast.error(t("chat.fileRejected"), `${file.name}: ${pdfRefusal(error)}`);
           }
+        }
+        continue;
+      }
+      // An audio file reaches the model as its transcript (the Whisper plugin).
+      if (isAudioFile(file)) {
+        if (file.size > MAX_AUDIO_BYTES) {
+          toast.error(t("chat.fileRejected"), t("chatAudio.tooLarge", { name: file.name }));
+          continue;
+        }
+        try {
+          const models = await audioModels();
+          if (models.length === 0) {
+            toast.error(t("chat.fileRejected"), t("chatAudio.noModel"));
+            continue;
+          }
+          toast.info(t("chatAudio.transcribing", { name: file.name }));
+          const transcript = await transcribe(file, models[0]);
+          const text = t("chatAudio.transcriptOf", { name: file.name }) + "\n\n" + transcript.text;
+          const size = new TextEncoder().encode(text).byteLength;
+          if (contextLength != null && usedBytes + size > imageBudgetBytes(contextLength)) {
+            toast.error(
+              t("chat.attachmentTooLarge"),
+              t("chat.attachmentTooLargeDetail", { bytes: usedBytes + size, context: contextLength }),
+            );
+            continue;
+          }
+          added.push({ id: newId(), name: `${file.name}.txt`, kind: "text", data: text, mediaType: "text/plain", size });
+        } catch (error) {
+          toast.error(t("chatAudio.failed"), `${file.name}: ${error instanceof Error ? error.message : String(error)}`);
         }
         continue;
       }

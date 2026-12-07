@@ -696,6 +696,11 @@ listing produces); choosing one opens the plugin. A plugin that is not
 installed has no agents, whatever was saved, and uninstalling it deletes the
 saved list. The pure merge is `plugin_services::chat_agents`.
 
+A service of kind `audio` (the Whisper plugin's) lists the audio models it
+serves, `models: [{deploy_id, name, file, state, in_flight}]`, republished by
+the node as `audio_models`, and answers `audio.serve`, `audio.release`,
+`audio.status` and `audio.upstream` (`audio.md`).
+
 A service of kind `image` (the ComfyUI plugin's) also lists the image model
 components it serves now, `components: [{deploy_id, name, component, files,
 status, in_flight?}]`: `component` is `diffusion`, `text_encoder` or `vae`,

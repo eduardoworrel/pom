@@ -107,6 +107,55 @@ pub(crate) struct PluginService {
     /// the `log` its `status` returns.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub logs: bool,
+    /// For a service of kind `audio`: the audio models it serves now
+    /// (`audio.rs`), as the plugin publishes them in `models`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_models: Vec<AudioModel>,
+}
+
+/// One audio model an `audio` service serves (`pom-plugin-whisper.cpp`).
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub(crate) struct AudioModel {
+    pub deploy_id: String,
+    pub name: String,
+    pub file: String,
+    /// `loading`, `ready` or `error`.
+    pub state: String,
+    #[serde(default)]
+    pub in_flight: u32,
+}
+
+/// Most audio models one service may publish.
+const MAX_AUDIO_MODELS: usize = 64;
+
+fn parse_audio_models(kind: &str, value: &Value) -> Vec<AudioModel> {
+    if kind != "audio" {
+        return Vec::new();
+    }
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_AUDIO_MODELS)
+        .filter_map(|m| {
+            let deploy_id = m["deploy_id"]
+                .as_str()
+                .filter(|id| crate::audio::valid_deploy_id(id))?;
+            let state = m["state"]
+                .as_str()
+                .filter(|s| ["loading", "ready", "error"].contains(s))?;
+            Some(AudioModel {
+                deploy_id: deploy_id.to_owned(),
+                name: text(&m["name"]).unwrap_or_else(|| deploy_id.to_owned()),
+                file: text(&m["file"]).unwrap_or_default(),
+                state: state.to_owned(),
+                in_flight: m["in_flight"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .min(u64::from(u32::MAX)) as u32,
+            })
+        })
+        .collect()
 }
 
 /// An ACP agent a plugin serves: `path` on its own upstream (`ui.upstream`),
@@ -220,6 +269,7 @@ impl PluginService {
             workflows: Vec::new(),
             acp: None,
             logs: false,
+            audio_models: Vec::new(),
         }
     }
 }
@@ -633,6 +683,7 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
         let pom_settings = parse_pom_settings(&kind, &entry["pom_settings"]);
         let components = parse_components(&kind, &entry["components"]);
         let workflows = parse_workflows(&kind, &entry["workflows"]);
+        let kind_for_audio = kind.clone();
         services.push(PluginService {
             plugin_code: plugin_code.to_owned(),
             id,
@@ -702,6 +753,7 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
             workflows,
             acp,
             logs: entry["logs"] == true,
+            audio_models: parse_audio_models(&kind_for_audio, &entry["models"]),
         });
     }
     services
@@ -1027,6 +1079,26 @@ mod tests {
             .unwrap()
             .get("acp")
             .is_none());
+    }
+
+    #[test]
+    fn audio_models_are_parsed_from_an_audio_service_only() {
+        let services = parse_services(
+            "whisper",
+            &json!({"services": [
+                {"id": "whisper", "kind": "audio", "name": "Whisper", "status": "ready", "models": [
+                    {"deploy_id": "aud-1", "name": "W", "file": "ggml-base.bin", "state": "ready", "in_flight": 2},
+                    {"deploy_id": "bad id", "name": "X", "state": "ready"},
+                    {"deploy_id": "aud-2", "state": "sleeping"}]},
+                {"id": "other", "kind": "rag", "name": "R", "status": "ready",
+                 "models": [{"deploy_id": "aud-3", "state": "ready"}]}
+            ]}),
+        );
+        assert_eq!(services[0].audio_models.len(), 1);
+        assert_eq!(services[0].audio_models[0].in_flight, 2);
+        assert!(services[1].audio_models.is_empty());
+        let published = serde_json::to_value(&services[0]).unwrap();
+        assert_eq!(published["audio_models"][0]["state"], "ready");
     }
 
     #[test]
