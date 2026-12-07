@@ -1598,6 +1598,15 @@ impl NodeRuntime {
         // restart stays deployed, idle and lent; an apply is refused.
         if self.lease_holds(&cfg).await {
             if !persist_attempt && !waking {
+                // Idle in the journal too: left Pending, every restart during
+                // the lease would burn a resume attempt.
+                if let Err(error) = crate::lastslice::save_at(
+                    &self.last_slice_path,
+                    &cfg,
+                    crate::lastslice::SliceState::Idle,
+                ) {
+                    warn!("could not record the lent slice as idle: {error}");
+                }
                 self.restore_idle(cfg).await;
                 self.net.set_lent(true);
                 let assignment = self.assignment.read().await.clone();
@@ -3373,9 +3382,17 @@ mod tests {
         c.yield_gpu_to_jupyter = true;
         let error = rt.apply(c.clone()).await.expect_err("leased card");
         assert!(error.to_string().contains("the GPU is lent to Jupyter"), "{error}");
+        crate::lastslice::begin_new_attempt_at(&rt.last_slice_path, &c).expect("pending journal");
         rt.apply_after_restart(c).await.expect("a resumed slice stays idle");
         assert_eq!(rt.status().await.state, ServerState::Idle);
         assert!(rt.net.is_lent());
+        assert!(
+            matches!(
+                crate::lastslice::inspect_at(&rt.last_slice_path),
+                crate::lastslice::LastSlice::Idle(_)
+            ),
+            "the journal reads Idle, so the restart burns no attempt"
+        );
     }
 
     #[tokio::test]
