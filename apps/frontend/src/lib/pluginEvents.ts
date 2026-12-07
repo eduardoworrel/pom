@@ -17,6 +17,8 @@
  * comes back as the `notification.response` event, with the request's `request_id`.
  * See `docs/subsystems/plugins-ui.md`, section "Events and notifications".
  */
+import { audioModels, transcribe } from "./chatAudio";
+import { postToChat } from "./chatInbox";
 import { setPluginWindowActions, type WindowAction } from "./windowActions";
 import { randomId as newId } from "./id";
 import { api } from "./api";
@@ -447,6 +449,20 @@ export function scopedPluginApi(code: string) {
     },
     rpc: <T = unknown>(op: string, params?: unknown) =>
       api.post<T>(`/api/ui/plugins/${encodeURIComponent(code)}/rpc/${encodeURIComponent(op)}`, params ?? {}),
+    /**
+     * The network's audio models (speech to text, host version 11): the ready
+     * ones, and a transcription on one of them, with this node's chat key.
+     */
+    audio: {
+      models: () => audioModels(),
+      transcribe: (file: Blob, options: { model: string; language?: string }) =>
+        transcribe(file, options.model, options.language ?? ""),
+    },
+    /** Hands text to the POM Chat (host version 11, `lib/chatInbox.ts`): sent as a turn, or into the composer. */
+    chat: {
+      send: (text: string, options: { submit?: boolean } = {}) =>
+        postToChat(text, { submit: options.submit ?? true, from: code }),
+    },
   };
 }
 

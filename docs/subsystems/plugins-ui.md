@@ -853,6 +853,7 @@ reaches loopback may keep using `base_url`.
 | `POST /api/plugin-host/message` | `{target, type, payload}` delivers `plugin.message {id, from, type, payload}` to another plugin of this machine: to its native backend (`host.event`) and to its screens only (the event's `target` is the receiver). `from` is the caller's token, never a field it fills; `type` is `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`; `payload` at most 64 KiB (413). Answers `{id}`; 404 `not_installed`, 409 `not_running` (an on-demand plugin that is closed), 400 `invalid` (`PluginManager::send_plugin_message`) |
 | `POST /api/plugin-host/notify` | `{title, body?, level?}` (`info` default, `success`, `warning`, `error`; title at most 200 bytes, body 4000) shows a notice of the caller in the bell and as a toast, like the screen's `notification.notify` with `scope: "local"`: the node queues a `plugin.notice` that `PluginBridge` turns into the notice (`readNodeNotice`) instead of relaying it to the screens. Answers `{id}` | With `actions: [{id, label}]` (1 to 3, `id` matching `^[a-z][a-z0-9_]{0,31}$`, `expired` reserved, label at most 40 characters) and `expires_in_s?` (1 to 86400, default 900) the notice is a **confirmation**: the bell shows the buttons, the first answer (`POST /api/ui/notifications/:id/answer {action}`) wins, and the node delivers the native event `notification.answer {notice_id, action, by: "operator"}` to the plugin (`host.event`, and the same envelope in the screens' queue). Only this machine's operator answers: the request must have passed the panel's administrative gate (`AdminAuth`, marked `SessionPrincipal::Operator`); and come from the panel itself: a live administrative session cookie, or, in local mode where the gate admits any loopback request, the browser's `Sec-Fetch-Site: same-origin` with a matching `Origin` (`plugin_proxy::same_origin`). With no panel password, local mode trusts the processes of the machine (a local process can forge those browser headers); with a password only the session cookie works. The connection key alone, a peer-signed or node-to-node request, a request carrying a plugin host token and a person's provider session get 403. A plugin's lost `host.event` for an expired-at-restart confirmation is kept and retried at the next host start. `by` is fixed to `"operator"` for now. A second answer, or one after expiry, is 409; a closed entry is dropped 10 minutes later, after which a late answer is 404. With no answer in time the plugin gets `action: "expired"`, `by: null`. The open ids are kept per plugin in the local settings (`plugin_open_confirms:<code>`): after a node restart they move to `plugin_stale_confirms:<code>` and the plugin gets each one as `expired` when its host next starts. A plugin should still apply its own timeout and never wait on an answer forever (`PluginManager::plugin_confirm`/`answer_notice`, `Confirms`) |
 | `POST /api/plugin-host/event` | `{type, payload, notify?}` sends the event to the MCP sessions (`/mcp`, `http-api.md`) that opened this plugin, as `notifications/message` with `data: {plugin, type, payload}` (`McpSessions::publish`, each send bounded 2 s), and answers `202`. `type` is `[A-Za-z0-9._-]{1,64}`, `payload` at most 64 KiB (413). With `notify` (the body of `notify` above, actions included) the node also shows it to the operator through the same path as `notify`, so the plugin decides per event whether the person hears of it, and answers `{notice_id}`; a bad `notify` refuses the whole event (400). Without `notify` nothing reaches the bell: the agent connected over MCP decides what to do with the event |
+| `GET /api/plugin-host/tools` | `{groups: [{code, summary, tools: [{name, description, input_schema, destructive}]}]}`: the other active plugins' MCP tools (the caller's own left out), so a plugin offers them as targets, as the Whisper plugin's voice commands do |
 | `POST /api/plugin-host/tools/call` | `{name, arguments}` calls another plugin's MCP tool (`<code>.<tool>`, `plugin_tools::call`) with the caller as `caller_plugin` and this node's profile, and answers `{content, is_error}`. A plugin calling its own tools through the node is 409 (it calls them directly; this avoids self loops); 404 unknown tool, 409 `not_running`, 504 timeout, 502 failed call |
 
 The node key also signs announces, control envelopes, grants and the pkarr
@@ -947,6 +948,20 @@ service of kind `rag`; the gateway knows no plugin by name.
   off on the gateway.
 
 `/v1/messages`, `/v1/completions` and `/api/generate` do not retrieve.
+
+## Speech to text and the Chat from a screen (host version 11)
+
+`plugin(code).audio.models()` lists the network's ready audio models and
+`plugin(code).audio.transcribe(blob, {model, language?})` transcribes a file
+(WAV, MP3, FLAC, Ogg) on one of them, through `POST /api/ui/chat/transcribe`
+with this node's chat key (`lib/chatAudio.ts`, `audio.md`), answering `{text,
+language, duration}`. `plugin(code).chat.send(text, {submit?})` hands text to
+the POM Chat (`lib/chatInbox.ts`): with `submit` (the default) the Chat sends
+it as a turn, otherwise it lands in the message box; the inbox lives on the
+panel's top window, so a screen in a dock window's iframe reaches the main
+Chat, and a message waits (the Chat screen is opened) until the Chat is
+mounted. Text beginning with `@<code>` is routed by the Chat like a typed
+mention. The Whisper plugin's voice commands use the three.
 
 ## Events and notifications (`pom-plugin-events/v1`)
 

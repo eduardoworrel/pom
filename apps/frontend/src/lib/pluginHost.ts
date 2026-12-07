@@ -30,6 +30,10 @@
  * four icon buttons on the right of the screen's window title bar (or of the
  * top bar in full screen mode), so a screen's preferences never float over
  * its content (`lib/windowActions.ts`). It returns the function that removes them.
+ * Version 11 adds `plugin(code).audio` (`models()`, `transcribe(blob, {model,
+ * language})`: the network's speech-to-text models through this node's chat
+ * key, `lib/chatAudio.ts`) and `plugin(code).chat.send(text, {submit})`, which
+ * hands text to the POM Chat as a turn or into the composer (`lib/chatInbox.ts`).
  */
 import * as React from "react";
 import * as ReactDOM from "react-dom";
@@ -57,7 +61,7 @@ import {
 } from "./pluginEvents";
 import { signalPluginReady } from "./pluginReady";
 
-export const PLUGIN_HOST_VERSION = 10;
+export const PLUGIN_HOST_VERSION = 11;
 
 /**
  * Compatibility for plugins built against host version 2, which rendered the

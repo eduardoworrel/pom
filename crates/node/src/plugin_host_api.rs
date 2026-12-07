@@ -65,6 +65,7 @@
 //!   `{notice_id}`. A notify with `actions` also adds `notice: {id, actions,
 //!   body}` to an object payload, so an MCP client can answer the same
 //!   confirmation. Payload at most 64 KiB.
+//! - `GET /api/plugin-host/tools`: the other plugins' MCP tools.
 //! - `POST /api/plugin-host/tools/call`: `{name, arguments}` calls another
 //!   plugin's MCP tool (`<code>.<tool>`) with this plugin as `caller_plugin`
 //!   and answers `{content, is_error}`. Calling its own tools is `409`.
@@ -202,6 +203,7 @@ pub(crate) fn routes() -> axum::Router<GatewayState> {
             "/api/plugin-host/tools/call",
             post(crate::plugin_host_api::tools_call),
         )
+        .route("/api/plugin-host/tools", get(crate::plugin_host_api::tools_list))
         .route(
             "/api/plugin-host/catalog/images",
             get(crate::plugin_host_api::catalog_images),
@@ -887,6 +889,23 @@ pub(crate) async fn event(
         None => json!({}),
     };
     (StatusCode::ACCEPTED, Json(answer)).into_response()
+}
+
+/// `GET /api/plugin-host/tools`: the other active plugins' MCP tools, so a
+/// plugin offers them as targets (`{groups: [{code, summary, tools: [{name,
+/// description, input_schema, destructive}]}]}`); the caller's own are left out.
+pub(crate) async fn tools_list(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
+    let code = match caller_code(&state, &headers) {
+        Ok(code) => code,
+        Err(response) => return response,
+    };
+    let groups: Vec<Value> = crate::plugin_tools::groups(&state.plugins)
+        .await
+        .into_iter()
+        .filter(|group| group.code != code)
+        .map(|group| json!({"code": group.code, "summary": group.summary, "tools": group.tools}))
+        .collect();
+    Json(json!({ "groups": groups })).into_response()
 }
 
 /// `POST /api/plugin-host/tools/call`.
