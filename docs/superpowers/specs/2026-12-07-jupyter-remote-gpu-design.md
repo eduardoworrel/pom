@@ -158,15 +158,21 @@ later improvement, out of scope here.
   until the session ends or idles out (my call, from the operator's choice of
   "the LLM returns when the session ends").
 
-### 5.6 Reaching a worker's GPU from a visitor
+### 5.6 Reaching a worker's GPU from a visitor: the admin is the proxy
 
-Today a visitor node talks only to admins and hides workers
-(`security-model.md`, `Network::hides`). When an admin approves a lending
-grant (GPU machine X to member Y), the admin signs it; the grant lets Y and X
-see each other **only for the Jupyter plugin's peer operations** (operator,
-option b). Nothing else of X becomes reachable to Y. Revoking the grant, or
-Y's ban, closes it. This is a POM core change (a new signed grant kind and a
-narrow exception in `hides`/`admit_peer`/the peer-call check), additive.
+A visitor never reaches a worker directly, and this does not change
+(`security-model.md`, `Network::hides`). Every Jupyter call of a member goes
+to an admin entry node, whose Jupyter plugin forwards it to the GPU machine
+(`peer.*` admin -> worker) and returns the answer (operator). The admin's
+plugin checks the lending grant (member Y may use machine X) before
+forwarding; the GPU machine accepts Jupyter peer ops only from admins and
+reads the original member from the forwarded call (`on_behalf_of`, the
+member node id as the admin saw it in `caller`), which it uses for workspace
+separation, limits and usage records. When the GPU machine is itself an
+admin, the admin forwards to itself (no extra hop). The long-poll budget
+(5.2) accounts for two hops: each hop answers within the IPC limit. No POM
+core change is needed for this part; it is plugin-to-plugin over the
+existing peer calls.
 
 ### 5.7 Idle, network, usage
 
@@ -191,8 +197,15 @@ narrow exception in `hides`/`admit_peer`/the peer-call check), additive.
   (no PID namespace) applies, as for plugins today.
 - The container option stays off until the GPU machine's operator enables
   access to Docker/Podman, stated in the screen as equivalent to root.
-- With Yield off, VRAM limits are best-effort unless the card supports MIG or
-  MPS limits; the admin sees this warning when lending.
+- With Yield off, the admin sets limits for the Jupyter service on that
+  machine (operator): **RAM, VRAM and processing** (CPU cores and a GPU
+  compute share), as a total for the service and per session. RAM and CPU
+  are enforced with cgroups v2. VRAM and the GPU compute share are enforced
+  with NVIDIA MPS (`CUDA_MPS_PINNED_DEVICE_MEM_LIMIT`,
+  `CUDA_MPS_ACTIVE_THREAD_PERCENTAGE`) for the kernels' processes, or MIG
+  when the card is partitioned; on a card with neither (or a non-NVIDIA
+  card) the VRAM and compute limits fall back to best-effort and the screen
+  says so. A session that would exceed the service total is refused at open.
 - Yield acts per physical card (`gpu_ids`), not per node: a lease on one card
   takes out only the deployment ranges on that card.
 
@@ -214,7 +227,8 @@ narrow exception in `hides`/`admit_peer`/the peer-call check), additive.
 | Isolation | POM sandbox by default, container as an option. |
 | GPU sharing | "Yield the GPU to Jupyter" per deployment: on, sessions take the card; off, they use free VRAM. |
 | Who uses it | Visitors, workers and admins alike, as visitors of the GPU machine. |
-| Visitor to worker | Admin-signed lending grant, Jupyter peer ops only. |
+| Visitor to worker | Always through an admin, which proxies to the worker; no direct access. |
+| Yield off | Admin-set RAM, VRAM and processing limits for the Jupyter service (total and per session). |
 | Idle | Closed after the idle timeout without execution. |
 | Network in kernels | Allowed outbound; per-user writable environment. |
 | Billing | Later; usage recorded per session from v1. |
