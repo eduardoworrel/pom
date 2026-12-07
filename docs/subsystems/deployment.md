@@ -561,7 +561,13 @@ serves, so components are a registry of their own.
   announces `idle` and `lent`; `wake_from_idle` refuses with "the GPU is lent to
   Jupyter", and the gateway leaves a `lent` peer out of admission
   (`admission_candidate`) and of the idle wake (`idle_steps`), planning around
-  it. When the last lease ends or expires the watcher clears `lent` and the
+  it. `wake_from_idle` and every load (`apply_locked`) also read the lease
+  registry directly, so a load cannot slip in before the watcher's next tick:
+  an apply is refused with the same text, and a slice resumed after a restart
+  stays deployed, idle and `lent`. A ready deployment that is not yet quiet
+  shows the detail "waiting for quiet to lend the GPU to Jupyter". The
+  registry keeps at most 256 (plugin, card) leases, dropping the oldest. When
+  the last lease ends or expires the watcher clears `lent` and the
   deployment stays `idle`: the next request reloads it as after an idle unload.
   With the setting off, a lease changes nothing.
 - **Who serves what.** The plugin lists its components in its `image` service

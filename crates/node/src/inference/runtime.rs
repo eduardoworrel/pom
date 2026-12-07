@@ -894,6 +894,9 @@ pub struct NodeRuntime {
     /// while the requests ran on the inference port.
     loads: Arc<crate::pipeline::LoadTracker>,
     request_activity: Arc<crate::reqlog::RequestActivity>,
+    /// This node's cards for the lease checks, in place of the probe.
+    #[cfg(test)]
+    test_cards: std::sync::Mutex<Option<Vec<crate::gpu_identity::GpuId>>>,
     status_changed: Arc<Notify>,
     /// Serializes apply, manual unload and thermal unload so an operator action
     /// cannot race a temperature transition.
@@ -1059,6 +1062,8 @@ impl NodeRuntime {
             model_cache: Arc::new(crate::llm::ModelCache::new()),
             loads: Arc::new(crate::pipeline::LoadTracker::new()),
             request_activity: crate::reqlog::RequestActivity::new(),
+            #[cfg(test)]
+            test_cards: std::sync::Mutex::new(None),
             status_changed: Arc::new(Notify::new()),
             operation: Mutex::new(()),
             supervisor: std::sync::Mutex::new(None),
@@ -1146,6 +1151,11 @@ impl NodeRuntime {
         let _operation = self.operation.lock().await;
         if self.net.is_lent() {
             bail!("the GPU is lent to Jupyter");
+        }
+        if let Some(cfg) = self.config.read().await.clone() {
+            if self.lease_holds(&cfg).await {
+                bail!("the GPU is lent to Jupyter");
+            }
         }
         let state = self.status.read().await.state;
         match state {
@@ -1288,6 +1298,27 @@ impl NodeRuntime {
         true
     }
 
+    /// This node's cards (`gpu_identity`).
+    async fn node_cards(&self) -> Vec<crate::gpu_identity::GpuId> {
+        #[cfg(test)]
+        if let Some(cards) = self.test_cards.lock().unwrap().clone() {
+            return cards;
+        }
+        crate::gpu_identity::gpu_ids().await
+    }
+
+    /// A plugin leases one of `cfg`'s cards now and `cfg` yields to Jupyter:
+    /// read straight from the lease registry, so a load cannot slip in before
+    /// the watcher's next tick (a restart, an apply).
+    async fn lease_holds(&self, cfg: &NodeConfig) -> bool {
+        let cards = self.node_cards().await;
+        crate::gpu_arbiter::lease_action(
+            cfg.yield_gpu_to_jupyter,
+            &deployment_cards(cfg.gpus.as_ref(), &cards),
+            &crate::gpu_arbiter::leased_cards(std::time::Instant::now()),
+        ) == crate::gpu_arbiter::LeaseAction::Hold
+    }
+
     /// One evaluation of the plugins' GPU leases, from the lease watcher
     /// (never a request handler). `Hold`: unload once quiet, or mark an
     /// already idle deployment `lent`. `Serve` with `lent` set: clear it and
@@ -1311,7 +1342,12 @@ impl NodeRuntime {
                 let state = self.status.read().await.state;
                 if state == ServerState::Ready {
                     // Announces `lent` itself when it unloads.
-                    self.yield_for_jupyter().await;
+                    if !self.yield_for_jupyter().await {
+                        let mut status = self.status.write().await;
+                        if status.state == ServerState::Ready {
+                            status.detail = LEASE_WAITING_DETAIL.to_owned();
+                        }
+                    }
                     false
                 } else if state == ServerState::Idle && !self.net.is_lent() {
                     self.net.set_lent(true);
@@ -1558,6 +1594,18 @@ impl NodeRuntime {
         persist_attempt: bool,
         waking: bool,
     ) -> Result<()> {
+        // No weights onto a card a plugin leases. A slice resumed after a
+        // restart stays deployed, idle and lent; an apply is refused.
+        if self.lease_holds(&cfg).await {
+            if !persist_attempt && !waking {
+                self.restore_idle(cfg).await;
+                self.net.set_lent(true);
+                let assignment = self.assignment.read().await.clone();
+                let _ = self.net.announce(assignment.as_ref()).await;
+                return Ok(());
+            }
+            bail!("the GPU is lent to Jupyter");
+        }
         if let Some(auth) = &self.auth {
             let installation = auth.read().await;
             // A machine serves one network (single-network workers spec): the
@@ -2501,6 +2549,9 @@ impl StatusWriter {
     }
 }
 
+/// The status detail of a ready deployment the watcher would lend once quiet.
+const LEASE_WAITING_DETAIL: &str = "waiting for quiet to lend the GPU to Jupyter";
+
 /// How often the lease watcher reads the plugins' GPU leases.
 const LEASE_WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -3295,6 +3346,46 @@ mod tests {
         rt.lease_tick(&leased(), &card()).await;
         assert_eq!(rt.status().await.state, ServerState::Ready);
         assert!(!rt.net.is_lent());
+    }
+
+    /// Cards only these tests lease, so the shared registry touches nobody else.
+    fn leased_card(id: &str) -> Vec<crate::gpu_identity::GpuId> {
+        crate::gpu_arbiter::set_lease("test", vec![id.to_owned()], true, std::time::Instant::now());
+        vec![crate::gpu_identity::GpuId { index: 0, id: id.into() }]
+    }
+
+    #[tokio::test]
+    async fn wake_refused_by_an_active_lease_before_the_watcher() {
+        let (rt, _dir) = lease_runtime(true).await;
+        *rt.test_cards.lock().unwrap() = Some(leased_card("GPU-lease-wake"));
+        *rt.status.write().await = RuntimeStatus::new(ServerState::Idle, "idle");
+        assert!(!rt.net.is_lent());
+        let error = rt.wake_from_idle().await.expect_err("leased card");
+        assert!(error.to_string().contains("the GPU is lent to Jupyter"), "{error}");
+        assert_eq!(rt.status().await.state, ServerState::Idle);
+    }
+
+    #[tokio::test]
+    async fn apply_refused_by_an_active_lease() {
+        let (rt, _dir) = lease_runtime(true).await;
+        *rt.test_cards.lock().unwrap() = Some(leased_card("GPU-lease-apply"));
+        let mut c = cfg();
+        c.yield_gpu_to_jupyter = true;
+        let error = rt.apply(c.clone()).await.expect_err("leased card");
+        assert!(error.to_string().contains("the GPU is lent to Jupyter"), "{error}");
+        rt.apply_after_restart(c).await.expect("a resumed slice stays idle");
+        assert_eq!(rt.status().await.state, ServerState::Idle);
+        assert!(rt.net.is_lent());
+    }
+
+    #[tokio::test]
+    async fn lease_not_quiet_says_it_waits() {
+        let (rt, _dir) = lease_runtime(true).await;
+        rt.note_request();
+        rt.lease_tick(&leased(), &card()).await;
+        let status = rt.status().await;
+        assert_eq!(status.state, ServerState::Ready);
+        assert_eq!(status.detail, "waiting for quiet to lend the GPU to Jupyter");
     }
 
     #[test]

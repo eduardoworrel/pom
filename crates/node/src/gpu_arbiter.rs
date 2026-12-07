@@ -80,11 +80,25 @@ pub(crate) fn decide(
 /// plugin renews every 10 s, so a crashed plugin frees its cards).
 pub(crate) const LEASE_TTL: Duration = Duration::from_secs(30);
 
+/// At most this many (plugin, card) leases are kept; a new one beyond it
+/// drops the oldest.
+const MAX_LEASES: usize = 256;
+
 type LeaseMap = HashMap<(String, String), Instant>;
 
 fn leases() -> &'static std::sync::Mutex<LeaseMap> {
     static LEASES: std::sync::OnceLock<std::sync::Mutex<LeaseMap>> = std::sync::OnceLock::new();
     LEASES.get_or_init(Default::default)
+}
+
+/// Inserts or renews a lease, dropping the oldest beyond [`MAX_LEASES`].
+fn insert_capped(map: &mut LeaseMap, key: (String, String), now: Instant) {
+    if !map.contains_key(&key) && map.len() >= MAX_LEASES {
+        if let Some(oldest) = map.iter().min_by_key(|(_, at)| **at).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
+        }
+    }
+    map.insert(key, now);
 }
 
 /// Records (`active`) or drops the plugin's lease on each card id.
@@ -94,7 +108,7 @@ pub(crate) fn set_lease(plugin_code: &str, gpu_ids: Vec<String>, active: bool, n
     for id in gpu_ids {
         let key = (plugin_code.to_owned(), id);
         if active {
-            map.insert(key, now);
+            insert_capped(&mut map, key, now);
         } else {
             map.remove(&key);
         }
@@ -422,6 +436,19 @@ mod tests {
     fn lease_on_other_card_is_ignored() {
         let leased: std::collections::HashSet<String> = ["GPU-b".to_owned()].into();
         assert_eq!(lease_action(true, &["GPU-a".to_owned()], &leased), LeaseAction::Serve);
+    }
+
+    #[test]
+    fn the_lease_registry_is_capped() {
+        let start = Instant::now();
+        let mut map = LeaseMap::new();
+        for i in 0..=MAX_LEASES {
+            let at = start + Duration::from_millis(i as u64);
+            insert_capped(&mut map, ("p".into(), format!("GPU-{i}")), at);
+        }
+        assert_eq!(map.len(), MAX_LEASES);
+        assert!(!map.contains_key(&("p".to_owned(), "GPU-0".to_owned())), "the oldest goes");
+        assert!(map.contains_key(&("p".to_owned(), format!("GPU-{MAX_LEASES}"))));
     }
 
     #[test]
