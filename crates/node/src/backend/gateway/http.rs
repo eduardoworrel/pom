@@ -106,6 +106,7 @@ pub(crate) fn build_app(state: GatewayState) -> Router {
         )
         .merge(crate::openai::routes())
         .merge(crate::chat_tools::routes())
+        .merge(crate::audio::routes())
         .merge(crate::mcp::routes())
         .merge(crate::messages::routes())
         .merge(crate::webui::routes())

@@ -26,6 +26,9 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   reconnects an MCP session that failed at mount.
   `queries.ts` `useChatAgents` reads `GET /api/ui/chat/agents`.
 
+- `chatAudio.ts` - the Chat's attached audio: `isAudioFile` (WAV, MP3, FLAC, Ogg),
+  `audioModels` and `transcribe` over `/api/ui/chat/audio-models` and
+  `/api/ui/chat/transcribe` with the node's chat key (`chatImage.ts` `withKey`).
 - `api.ts` - fetch wrapper over relative paths with same-origin credentials,
   connection-key auth, administrative-password auth only for `/api/ui/**`,
   `/api/transfer/**` and `/admin/**`, conditional JSON GETs with ETag caching, the SSE reader and the deployment

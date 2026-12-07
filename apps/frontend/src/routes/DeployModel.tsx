@@ -49,6 +49,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ImageDeployStudio } from "../components/ImageDeployStudio";
+import { AudioDeployStudio } from "../components/AudioDeployStudio";
 import {
   Check,
   ChevronDown,
@@ -365,6 +366,7 @@ export function DeployModel() {
   // `?mode=image`: the image model mode (a pipeline of three stages).
   const [searchParams, setSearchParams] = useSearchParams();
   const imageMode = searchParams.get("mode") === "image";
+  const audioMode = searchParams.get("mode") === "audio";
   const toast = useToast();
   const invalidate = useInvalidate();
   const jobs = useJobs();
@@ -1419,6 +1421,38 @@ export function DeployModel() {
     ? cacheTypes.data.choices
     : DEFAULT_CACHE_TYPES;
 
+  if (audioMode) {
+    return (
+      <AudioDeployStudio
+        modeBar={
+          <div className="mr-auto flex items-center gap-1 rounded-lg border border-line bg-ink p-1" role="radiogroup">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={false}
+              onClick={() => setSearchParams({})}
+              className="rounded-md px-3 py-1.5 text-[0.72rem] font-medium text-muted transition-colors hover:text-fg"
+            >
+              {t("deployStudio.kindPipeline")}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={false}
+              onClick={() => setSearchParams({ mode: "image" })}
+              className="rounded-md px-3 py-1.5 text-[0.72rem] font-medium text-muted transition-colors hover:text-fg"
+            >
+              {t("deployStudio.kindImage")}
+            </button>
+            <button type="button" role="radio" aria-checked className="rounded-md bg-iris px-3 py-1.5 text-[0.72rem] font-medium text-white">
+              {t("deployStudio.kindAudio")}
+            </button>
+          </div>
+        }
+      />
+    );
+  }
+
   if (imageMode) {
     return (
       <ImageDeployStudio
@@ -1435,6 +1469,15 @@ export function DeployModel() {
             </button>
             <button type="button" role="radio" aria-checked className="rounded-md bg-iris px-3 py-1.5 text-[0.72rem] font-medium text-white">
               {t("deployStudio.kindImage")}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={false}
+              onClick={() => setSearchParams({ mode: "audio" })}
+              className="rounded-md px-3 py-1.5 text-[0.72rem] font-medium text-muted transition-colors hover:text-fg"
+            >
+              {t("deployStudio.kindAudio")}
             </button>
           </div>
         }
@@ -1473,6 +1516,15 @@ export function DeployModel() {
                 className="rounded-md px-3 py-1.5 text-[0.72rem] font-medium text-muted transition-colors hover:text-fg"
               >
                 {t("deployStudio.kindImage")}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={false}
+                onClick={() => setSearchParams({ mode: "audio" })}
+                className="rounded-md px-3 py-1.5 text-[0.72rem] font-medium text-muted transition-colors hover:text-fg"
+              >
+                {t("deployStudio.kindAudio")}
               </button>
             </div>
             <div className="flex min-w-[15rem] flex-1 gap-2">

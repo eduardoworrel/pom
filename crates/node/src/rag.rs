@@ -1140,6 +1140,7 @@ mod tests {
             workflows: Vec::new(),
             acp: None,
             logs: false,
+            audio_models: Vec::new(),
         };
         assert_eq!(rag_plugin(&[service("rag", "ready")]), Some("qdrant"));
         assert_eq!(rag_plugin(&[service("rag", "starting")]), None);

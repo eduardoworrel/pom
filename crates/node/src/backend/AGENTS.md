@@ -741,6 +741,12 @@ boundary.
   `gpu_identity.rs` and `gpu_arbiter.rs` arbitrate one physical GPU shared by
   an LLM and image components in the LLM's favour (`/api/internal/gpu/*`).
   Contracts: `docs/subsystems/deployment.md` 1.7 and `http-api.md` "Chat images".
+- Audio models (speech to text, the Whisper plugin) live in
+  `crates/node/src/audio.rs`: the whisper catalog, a node's assignments
+  (`/api/ui/audio/apply|release`), the deployments
+  (`/api/ui/audio-deploy`, `-deployments`, `-undeploy`, `-machines`), replica
+  routing, `/v1/audio/transcriptions|translations|models` and the Chat's
+  `/api/ui/chat/transcribe`. Contract: `docs/subsystems/audio.md`.
 - `user_session.rs` - people on the node: the session principal
   (`Operator` / `User`), the providers plugins offer (`auth_providers`,
   `/api/access.auth_providers`), the public `/auth/<code>/*` forwarder
@@ -1271,6 +1277,10 @@ kill-switch before rendering the template) is `docs/subsystems/web-ui.md` and
   `apply_network_settings` cannot serve a membership: it saves the config.
 
 ## Defects noted
+
+- `webui::profile_network_tests::chat_capabilities_reads_mmproj_from_a_remote_sliced_head_config`
+  passes alone but failed once in the full `cargo test --bin pom` (2026-12-07): order or
+  shared-state dependent, not traced.
 
 - `webui::leave_tests::leaving_for_a_peer_is_forwarded_to_that_peer` (`webui/tests/early.rs`)
   passes alone and in the full `cargo test -p node --bin pom`, but failed twice in a row
