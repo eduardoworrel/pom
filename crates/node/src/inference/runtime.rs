@@ -397,6 +397,11 @@ pub struct NodeConfig {
     /// for an image component on the same GPU (`gpu_arbiter.rs`).
     #[serde(default)]
     pub yield_gpu_to_images: bool,
+    /// Lets the GPU arbiter unload this deployment while a Jupyter plugin
+    /// leases one of its cards; it returns when the last lease ends (POM
+    /// settings, off by default for every engine).
+    #[serde(default)]
+    pub yield_gpu_to_jupyter: bool,
     /// Minutes without a request before entering `idle`.
     #[serde(default = "default_idle_minutes")]
     pub idle_minutes: u32,
@@ -489,6 +494,7 @@ impl NodeConfig {
             adaptive_prefill_chunks: p.adaptive_prefill_chunks,
             unload_if_idle: p.unload_if_idle,
             yield_gpu_to_images: p.yield_gpu_to_images,
+            yield_gpu_to_jupyter: p.yield_gpu_to_jupyter,
             idle_minutes: p.idle_minutes,
         }
     }
@@ -2755,6 +2761,7 @@ mod tests {
             adaptive_prefill_chunks: true,
             unload_if_idle: false,
             yield_gpu_to_images: false,
+            yield_gpu_to_jupyter: false,
             idle_minutes: 60,
             tp: None,
         }

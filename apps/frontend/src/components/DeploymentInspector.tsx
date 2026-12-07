@@ -866,6 +866,14 @@ export function DeploymentInspector({
               onToggle: (next) => set({ yield_gpu_to_images: next }),
               tip: t("inspector.yieldGpuToImagesHint"),
             })}
+            {toggle({
+              key: "yield_gpu_to_jupyter",
+              label: t("inspector.yieldGpuToJupyter"),
+              alwaysVisible: true,
+              checked: value.yield_gpu_to_jupyter ?? false,
+              onToggle: (next) => set({ yield_gpu_to_jupyter: next }),
+              tip: t("inspector.yieldGpuToJupyterHint"),
+            })}
             {pomSettings.includes("prefill_max_inflight_chunks") && numeric("prefill_max_inflight_chunks")}
             {pomSettings.includes("hidden_state_dtype") && hiddenStateField()}
             {pomSettings.includes("inference_role") && inferenceRoleField()}
@@ -1061,6 +1069,14 @@ export function DeploymentInspector({
           checked: value.yield_gpu_to_images ?? false,
           onToggle: (next) => set({ yield_gpu_to_images: next }),
           tip: t("inspector.yieldGpuToImagesHint"),
+        })}
+        {toggle({
+          key: "yield_gpu_to_jupyter",
+          label: t("inspector.yieldGpuToJupyter"),
+          alwaysVisible: true,
+          checked: value.yield_gpu_to_jupyter ?? false,
+          onToggle: (next) => set({ yield_gpu_to_jupyter: next }),
+          tip: t("inspector.yieldGpuToJupyterHint"),
         })}
         {merge && (
           <InspectorRow label={t("deploy.merge")} tip={t("deploy.mergeHint")}>

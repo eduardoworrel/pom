@@ -548,6 +548,9 @@ serves, so components are a registry of their own.
   the LLM is quiet again. Node views are cached for 2 s, since the diffusion
   stage makes one op per sampling step. A node without GPU identity is never
   arbitrated.
+  `RuntimeParams.yield_gpu_to_jupyter` (off by default, also a POM setting) is the
+  twin setting for a Jupyter plugin leasing a card; it is only stored and
+  carried into `NodeConfig` so far, the arbiter does not act on it yet.
 - **Who serves what.** The plugin lists its components in its `image` service
   (`plugins-ui.md`, `host.services`); `components::network_components` gathers
   them from this node and every live peer.

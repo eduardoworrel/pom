@@ -1803,6 +1803,8 @@ inspector.sectionInferenceService,{name} settings,Configurações do {name}
 inspector.sectionPom,POM settings,Configurações POM
 inspector.sectionPomDev,POM settings (DEV),Configurações POM (DESENV)
 inspector.yieldGpuToImages,Yield the GPU to images,Ceder a GPU para imagens
+inspector.yieldGpuToJupyter,Yield the GPU to Jupyter,Ceder a GPU ao Jupyter
+inspector.yieldGpuToJupyterHint,"While a Jupyter session uses one of this deployment's cards, the model unloads and leaves the route; it returns when the last session ends.","Enquanto uma sessão do Jupyter usa uma das placas deste deployment, o modelo é descarregado e sai da rota; ele volta quando a última sessão termina."
 inspector.yieldGpuToImagesHint,"When an image model on the same physical GPU needs room and this model has no request in flight, POM unloads it; the next request reloads it, and a running image pauses until this model is quiet again. Off: this model never leaves memory for an image.","Quando um modelo de imagem na mesma GPU física precisa de espaço e este modelo não tem pedido em andamento, o POM o descarrega; o próximo pedido o recarrega, e uma imagem em andamento pausa até este modelo ficar quieto de novo. Desligado: este modelo nunca sai da memória por causa de uma imagem."
 jobs.emptyDetail,"Slicing and model-assignment jobs appear here while running, and for ten minutes after they finish.",Fatiamentos e atribuições de modelo aparecem aqui enquanto rodam e por dez minutos depois de terminarem.
 jobs.failed,failed,falhou
