@@ -98,7 +98,7 @@ fn idle_steps<'a>(
     for step in &plan.steps {
         if let Some(peer) = peers
             .iter()
-            .find(|peer| peer.node_id == step.node_id && peer.idle)
+            .find(|peer| peer.node_id == step.node_id && peer.idle && !peer.lent)
         {
             if !idle.iter().any(|known| known.node_id == peer.node_id) {
                 idle.push(peer);
@@ -461,6 +461,16 @@ mod reload_tests {
         assert!(error.to_string().contains("cooldown"), "{error}");
         assert_eq!(calls.load(Ordering::SeqCst), 1, "a refusal is not repeated");
         server.abort();
+    }
+
+    /// An idle peer holding its GPU for Jupyter is never woken by a request.
+    #[test]
+    fn lent_idle_peer_is_not_woken() {
+        let mut peer = crate::gateway::testkit::peer("idle-lent", "lent", 1);
+        peer.idle = true;
+        peer.lent = true;
+        let peers = [peer];
+        assert!(idle_steps(&plan_for(&["idle-lent"]), &peers).is_empty());
     }
 
     #[tokio::test]

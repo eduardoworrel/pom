@@ -1144,6 +1144,9 @@ impl NodeRuntime {
     /// answer is `Ready`.
     pub async fn wake_from_idle(&self) -> Result<Wake> {
         let _operation = self.operation.lock().await;
+        if self.net.is_lent() {
+            bail!("the GPU is lent to Jupyter");
+        }
         let state = self.status.read().await.state;
         match state {
             ServerState::Idle => {
@@ -1255,6 +1258,87 @@ impl NodeRuntime {
         true
     }
 
+    /// Lend the deployment's GPU to a Jupyter plugin that leases one of its
+    /// cards (`gpu_arbiter::lease_action`): the idle unload, only when the
+    /// deployment allows it (`yield_gpu_to_jupyter`), no request is in flight
+    /// and none has arrived for `gpu_arbiter::GRACE`. The peer announces
+    /// `lent` with its `idle`, and refuses to wake until the lease ends.
+    pub async fn yield_for_jupyter(&self) -> bool {
+        let _operation = self.operation.lock().await;
+        let Some(cfg) = self.config.read().await.clone() else {
+            return false;
+        };
+        if !cfg.yield_gpu_to_jupyter
+            || self.loads.load(&self.net.node_id).await != 0
+            || !self.request_activity.is_quiet_for(crate::gpu_arbiter::GRACE)
+            || self.status.read().await.state != ServerState::Ready
+        {
+            return false;
+        }
+        let Some(assignment) = self.assignment.read().await.clone() else {
+            return false;
+        };
+        self.net.set_lent(true);
+        self.unload_locked(
+            &cfg,
+            &assignment,
+            "model lent its GPU to Jupyter".to_owned(),
+        )
+        .await;
+        true
+    }
+
+    /// One evaluation of the plugins' GPU leases, from the lease watcher
+    /// (never a request handler). `Hold`: unload once quiet, or mark an
+    /// already idle deployment `lent`. `Serve` with `lent` set: clear it and
+    /// stay idle; the next request reloads the model as after an idle unload.
+    pub(crate) async fn lease_tick(
+        &self,
+        leased: &std::collections::HashSet<String>,
+        cards: &[crate::gpu_identity::GpuId],
+    ) {
+        let cfg = self.config.read().await.clone();
+        let action = match &cfg {
+            Some(cfg) => crate::gpu_arbiter::lease_action(
+                cfg.yield_gpu_to_jupyter,
+                &deployment_cards(cfg.gpus.as_ref(), cards),
+                leased,
+            ),
+            None => crate::gpu_arbiter::LeaseAction::Serve,
+        };
+        let changed = match action {
+            crate::gpu_arbiter::LeaseAction::Hold => {
+                let state = self.status.read().await.state;
+                if state == ServerState::Ready {
+                    // Announces `lent` itself when it unloads.
+                    self.yield_for_jupyter().await;
+                    false
+                } else if state == ServerState::Idle && !self.net.is_lent() {
+                    self.net.set_lent(true);
+                    info!("💤 the idle deployment's GPU is lent to Jupyter");
+                    true
+                } else {
+                    false
+                }
+            }
+            crate::gpu_arbiter::LeaseAction::Serve => {
+                if self.net.is_lent() {
+                    self.net.set_lent(false);
+                    info!("the Jupyter lease ended; the next request reloads the model");
+                    true
+                } else {
+                    false
+                }
+            }
+        };
+        if changed {
+            let assignment = self.assignment.read().await.clone();
+            if let Err(error) = self.net.announce(assignment.as_ref()).await {
+                warn!("announce after a GPU lease change failed: {error}");
+            }
+        }
+    }
+
     /// The unload itself, under the operation lock: the model leaves memory,
     /// the peer keeps announcing and enters `idle`.
     async fn unload_locked(&self, cfg: &NodeConfig, assignment: &LayerAssignment, detail: String) {
@@ -1348,6 +1432,18 @@ impl NodeRuntime {
             );
             self.thermal.lock().await.blocked = true;
         }
+
+        // The plugins' GPU leases (Jupyter), off the inference path like
+        // the idle evaluator below.
+        let lease_runtime = self.clone();
+        tokio::spawn(async move {
+            loop {
+                sleep(LEASE_WATCH_INTERVAL).await;
+                let cards = crate::gpu_identity::gpu_ids().await;
+                let leased = crate::gpu_arbiter::leased_cards(std::time::Instant::now());
+                lease_runtime.lease_tick(&leased, &cards).await;
+            }
+        });
 
         let runtime = self.clone();
         tokio::spawn(async move {
@@ -2405,6 +2501,22 @@ impl StatusWriter {
     }
 }
 
+/// How often the lease watcher reads the plugins' GPU leases.
+const LEASE_WATCH_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The card ids (`gpu_identity`) a deployment runs on: those of the devices
+/// its config names, all of this node's cards when it names none.
+fn deployment_cards(
+    gpus: Option<&crate::config::GpuSet>,
+    cards: &[crate::gpu_identity::GpuId],
+) -> Vec<String> {
+    cards
+        .iter()
+        .filter(|card| gpus.is_none_or(|set| set.contains(card.index)))
+        .map(|card| card.id.clone())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3082,6 +3194,117 @@ mod tests {
             failure.message
         );
         assert_eq!(failure.log_tail.len(), 2);
+    }
+
+    /// A ready runtime serving `cfg()` with `yield_gpu_to_jupyter` as given,
+    /// on a testkit network (no real UDP traffic).
+    async fn lease_runtime(yields: bool) -> (Arc<NodeRuntime>, tempfile::TempDir) {
+        let net = Arc::new(
+            Network::testkit("no".into(), "pk".into(), vec![], None, None)
+                .await
+                .expect("UDP socket on an ephemeral port"),
+        );
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rt = NodeRuntime::new_with_last_slice_path(
+            net,
+            Arc::new(RwLock::new(None)),
+            dir.path().join("pom.json.last-slice.json"),
+        );
+        let mut c = cfg();
+        c.yield_gpu_to_jupyter = yields;
+        let assignment = c.to_assignment(&ModelProfile::guess_from_name(&c.model_path));
+        rt.seed_config_for_test(c).await;
+        *rt.assignment.write().await = Some(assignment);
+        *rt.status.write().await = RuntimeStatus::new(ServerState::Ready, "ready");
+        (rt, dir)
+    }
+
+    fn card() -> Vec<crate::gpu_identity::GpuId> {
+        vec![crate::gpu_identity::GpuId {
+            index: 0,
+            id: "GPU-lease".into(),
+        }]
+    }
+
+    fn leased() -> std::collections::HashSet<String> {
+        ["GPU-lease".to_owned()].into_iter().collect()
+    }
+
+    #[tokio::test]
+    async fn lease_waits_for_quiet() {
+        let (rt, _dir) = lease_runtime(true).await;
+        let node_id = rt.net.node_id.clone();
+        let _in_flight = rt.loads.acquire(&node_id).await;
+        rt.lease_tick(&leased(), &card()).await;
+        assert!(!rt.yield_for_jupyter().await);
+        assert_eq!(rt.status().await.state, ServerState::Ready);
+        assert!(!rt.net.is_lent());
+        drop(_in_flight);
+        rt.note_request();
+        assert!(
+            !rt.yield_for_jupyter().await,
+            "a request that just ended keeps the model for the grace"
+        );
+        assert_eq!(rt.status().await.state, ServerState::Ready);
+    }
+
+    #[tokio::test]
+    async fn lease_unloads_and_announces_lent() {
+        let (rt, _dir) = lease_runtime(true).await;
+        rt.lease_tick(&leased(), &card()).await;
+        let status = rt.status().await;
+        assert_eq!(status.state, ServerState::Idle);
+        assert!(status.detail.contains("lent its GPU to Jupyter"), "{}", status.detail);
+        assert!(rt.net.is_lent());
+        assert!(rt.net.is_idle());
+    }
+
+    #[tokio::test]
+    async fn wake_refused_while_lent() {
+        let (rt, _dir) = lease_runtime(true).await;
+        rt.lease_tick(&leased(), &card()).await;
+        let error = rt.wake_from_idle().await.expect_err("lent refuses to wake");
+        assert!(error.to_string().contains("the GPU is lent to Jupyter"), "{error}");
+        assert_eq!(rt.status().await.state, ServerState::Idle);
+    }
+
+    #[tokio::test]
+    async fn release_clears_lent_and_stays_idle() {
+        let (rt, _dir) = lease_runtime(true).await;
+        rt.lease_tick(&leased(), &card()).await;
+        assert!(rt.net.is_lent());
+        rt.lease_tick(&Default::default(), &card()).await;
+        assert!(!rt.net.is_lent());
+        assert_eq!(rt.status().await.state, ServerState::Idle);
+    }
+
+    #[tokio::test]
+    async fn lease_without_yield_keeps_serving() {
+        let (rt, _dir) = lease_runtime(false).await;
+        rt.lease_tick(&leased(), &card()).await;
+        assert_eq!(rt.status().await.state, ServerState::Ready);
+        assert!(!rt.net.is_lent());
+    }
+
+    #[tokio::test]
+    async fn lease_on_a_card_outside_the_deployment_is_ignored() {
+        let (rt, _dir) = lease_runtime(true).await;
+        let mut c = rt.config().await.unwrap();
+        c.gpus = Some(crate::config::GpuSet::from_indices([1]));
+        rt.seed_config_for_test(c).await;
+        rt.lease_tick(&leased(), &card()).await;
+        assert_eq!(rt.status().await.state, ServerState::Ready);
+    }
+
+    #[test]
+    fn lease_cards_of_a_deployment() {
+        let ids = vec![
+            crate::gpu_identity::GpuId { index: 0, id: "a".into() },
+            crate::gpu_identity::GpuId { index: 1, id: "b".into() },
+        ];
+        assert_eq!(deployment_cards(None, &ids), vec!["a", "b"]);
+        let one = crate::config::GpuSet::from_indices([1]);
+        assert_eq!(deployment_cards(Some(&one), &ids), vec!["b"]);
     }
 
     #[tokio::test]

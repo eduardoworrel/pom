@@ -182,6 +182,7 @@ export interface NodeConfig {
   unload_if_idle?: boolean;
   /** The GPU arbiter may unload this model while no request is in flight, for an image on the same card (POM settings, off by default). */
   yield_gpu_to_images?: boolean;
+  /** The model unloads and leaves the route while a Jupyter plugin leases one of its cards (POM settings, off by default). */
   yield_gpu_to_jupyter?: boolean;
   idle_minutes?: number;
   /** Every routed MoE expert stays in RAM and the CPU computes it (llama.cpp `--cpu-moe`). */
@@ -2546,6 +2547,7 @@ export interface RuntimeParams {
   unload_if_idle?: boolean;
   /** The GPU arbiter may unload this model while no request is in flight, for an image on the same card (POM settings, off by default). */
   yield_gpu_to_images?: boolean;
+  /** The model unloads and leaves the route while a Jupyter plugin leases one of its cards (POM settings, off by default). */
   yield_gpu_to_jupyter?: boolean;
   idle_minutes?: number;
   /** Every routed MoE expert stays in RAM and the CPU computes it (llama.cpp `--cpu-moe`). */

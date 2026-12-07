@@ -549,8 +549,21 @@ serves, so components are a registry of their own.
   stage makes one op per sampling step. A node without GPU identity is never
   arbitrated.
   `RuntimeParams.yield_gpu_to_jupyter` (off by default, also a POM setting) is the
-  twin setting for a Jupyter plugin leasing a card; it is only stored and
-  carried into `NodeConfig` so far, the arbiter does not act on it yet.
+  twin setting for a Jupyter plugin leasing a card
+  (`POST /api/plugin-host/gpu/lease`, a 30 s lease the plugin renews every
+  10 s). A lease watcher beside the idle evaluator (`NodeRuntime::lease_tick`,
+  every 2 s, off the inference path) reads `gpu_arbiter::leased_cards` and
+  `lease_action` against the deployment's cards (the `gpu_identity` ids of the
+  devices `NodeConfig.gpus` names, every card of the node when it names none).
+  On `Hold` a ready deployment unloads once no request is in flight and none
+  came for `GRACE` (`NodeRuntime::yield_for_jupyter`, detail "model lent its GPU
+  to Jupyter"); a request in flight keeps the model loaded until then. The peer
+  announces `idle` and `lent`; `wake_from_idle` refuses with "the GPU is lent to
+  Jupyter", and the gateway leaves a `lent` peer out of admission
+  (`admission_candidate`) and of the idle wake (`idle_steps`), planning around
+  it. When the last lease ends or expires the watcher clears `lent` and the
+  deployment stays `idle`: the next request reloads it as after an idle unload.
+  With the setting off, a lease changes nothing.
 - **Who serves what.** The plugin lists its components in its `image` service
   (`plugins-ui.md`, `host.services`); `components::network_components` gathers
   them from this node and every live peer.

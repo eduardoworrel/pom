@@ -1568,6 +1568,7 @@ async fn handle_announce(ctx: &Ctx, sealed: &[u8]) {
         tp,
         runtime_capacity,
         idle,
+        lent: false,
         direct_only,
         instance,
     };

@@ -1786,7 +1786,8 @@ pub(crate) async fn ready_for_pipeline(
 /// Only the peers that announce a model, or are idle, can take part in a pipeline; a peer with
 /// nothing loaded is never probed.
 fn admission_candidate(peer: &PeerInfo) -> bool {
-    peer.idle || !peer.model.is_empty()
+    // A peer lent to Jupyter refuses to wake: planning on it would fail.
+    !peer.lent && (peer.idle || !peer.model.is_empty())
 }
 
 /// Runs one peer's admission on its own task and records the verdict in the memory, whether or
@@ -2183,6 +2184,7 @@ impl GatewayState {
                 tp: self.network.tp_identity(),
                 runtime_capacity: local.and_then(|_| self.network.runtime_capacity()),
                 idle: self.network.is_idle(),
+                lent: false,
                 direct_only: self.network.is_direct_only(),
                 instance: self.network.instance_certificate(),
             });
@@ -2408,6 +2410,22 @@ pub(crate) fn network_model(peers: &[crate::network::PeerInfo]) -> String {
         .max_by(|left, right| left.1.cmp(&right.1).then_with(|| right.0.cmp(left.0)))
         .map(|(model, _)| model.to_string())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod lent_tests {
+    use super::admission_candidate;
+
+    /// A peer whose GPU is lent to Jupyter is not probed nor planned: waking
+    /// it would be refused until the lease ends.
+    #[test]
+    fn lent_peer_is_not_a_candidate() {
+        let mut peer = crate::gateway::testkit::peer("j", "j", 8080);
+        peer.idle = true;
+        assert!(admission_candidate(&peer));
+        peer.lent = true;
+        assert!(!admission_candidate(&peer));
+    }
 }
 
 #[cfg(test)]

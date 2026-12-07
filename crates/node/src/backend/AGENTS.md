@@ -395,7 +395,9 @@ boundary.
   request arriving and the output-limit adjustment, and then nothing - neither
   `Pipeline planejado` ("Pipeline planned") nor an error. For the client that is a hung
   request, and that is what put a backing-off agent into repeating the same request in
-  production on 2026-09-08.
+  production on 2026-09-08. `idle_steps` never wakes a peer announcing `lent`
+  (its GPU is leased to Jupyter), and `state.rs::admission_candidate` leaves it
+  out of admission, so the plan goes around it.
 - `profile.rs` - `NodeProfile` is the durable product profile and the one source
   for network visibility and profile transitions. The web UI serializes it
   through `GET /api/ui/node`. Infer nodes can read a local-only network view;
