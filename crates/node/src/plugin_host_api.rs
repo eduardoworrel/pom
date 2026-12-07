@@ -977,10 +977,19 @@ pub(crate) async fn gpu_lease(
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
         .unwrap_or_default();
     let listed = body["gpu_ids"].as_array().map_or(0, Vec::len);
-    if ids.is_empty() || listed != ids.len() || ids.len() > 16 {
-        return refuse(StatusCode::BAD_REQUEST, "gpu_ids needs 1 to 16 card ids");
+    if ids.is_empty()
+        || listed != ids.len()
+        || ids.len() > 16
+        || ids.iter().any(|id| id.is_empty() || id.len() > 128)
+    {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "gpu_ids needs 1 to 16 card ids of 1 to 128 bytes",
+        );
     }
-    let active = body["active"].as_bool().unwrap_or(true);
+    let Some(active) = body["active"].as_bool() else {
+        return refuse(StatusCode::BAD_REQUEST, "active must be a boolean");
+    };
     crate::gpu_arbiter::set_lease(&code, ids, active, std::time::Instant::now());
     Json(json!({"ok": true})).into_response()
 }
@@ -1076,6 +1085,14 @@ mod tests {
         let off = call(json!({"gpu_ids": ["GPU-route"], "active": false})).await;
         assert_eq!(off.status(), StatusCode::OK);
         assert!(!crate::gpu_arbiter::leased_cards(std::time::Instant::now()).contains("GPU-route"));
+        for bad in [
+            json!({"gpu_ids": ["GPU-route"]}),
+            json!({"gpu_ids": ["GPU-route"], "active": "yes"}),
+            json!({"gpu_ids": [""], "active": true}),
+            json!({"gpu_ids": ["x".repeat(129)], "active": true}),
+        ] {
+            assert_eq!(call(bad).await.status(), StatusCode::BAD_REQUEST);
+        }
         let empty = call(json!({"gpu_ids": [], "active": true})).await;
         assert_eq!(empty.status(), StatusCode::BAD_REQUEST);
         let many: Vec<String> = (0..17).map(|i| format!("GPU-{i}")).collect();

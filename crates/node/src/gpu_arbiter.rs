@@ -90,6 +90,7 @@ fn leases() -> &'static std::sync::Mutex<LeaseMap> {
 /// Records (`active`) or drops the plugin's lease on each card id.
 pub(crate) fn set_lease(plugin_code: &str, gpu_ids: Vec<String>, active: bool, now: Instant) {
     let mut map = leases().lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|_, at| now.saturating_duration_since(*at) < LEASE_TTL);
     for id in gpu_ids {
         let key = (plugin_code.to_owned(), id);
         if active {
@@ -102,9 +103,11 @@ pub(crate) fn set_lease(plugin_code: &str, gpu_ids: Vec<String>, active: bool, n
 
 /// The cards some plugin holds now (entries younger than [`LEASE_TTL`]).
 pub(crate) fn leased_cards(now: Instant) -> std::collections::HashSet<String> {
-    let mut map = leases().lock().unwrap_or_else(|e| e.into_inner());
-    map.retain(|_, at| now.saturating_duration_since(*at) < LEASE_TTL);
-    map.keys().map(|(_, id)| id.clone()).collect()
+    let map = leases().lock().unwrap_or_else(|e| e.into_inner());
+    map.iter()
+        .filter(|(_, at)| now.saturating_duration_since(**at) < LEASE_TTL)
+        .map(|((_, id), _)| id.clone())
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -401,6 +404,7 @@ pub(crate) async fn release_route(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
 
     #[test]
     fn lease_holds_a_yielding_deployment() {
@@ -436,7 +440,6 @@ mod tests {
         set_lease("lease-test-off", vec!["GPU-off".to_owned()], false, t0);
         assert!(!leased_cards(t0).contains("GPU-off"));
     }
-    use super::*;
 
     fn llm(node: &str, gpu: &str, in_flight: u32, yields: bool) -> Member {
         Member {
