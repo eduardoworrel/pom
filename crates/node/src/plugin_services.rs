@@ -1351,7 +1351,10 @@ mod tests {
             "status": "ready"}]});
         let service = &parse_services("s1s2", &answer)[0];
         assert!(service.routes.is_empty());
-        assert!(serde_json::to_value(service).unwrap().get("routes").is_none());
+        assert!(serde_json::to_value(service)
+            .unwrap()
+            .get("routes")
+            .is_none());
     }
 
     #[test]
@@ -1364,8 +1367,19 @@ mod tests {
     fn a_route_that_is_not_a_relative_path_is_dropped() {
         let long = "a".repeat(129);
         let bad = [
-            "", "/decide", "decide/", "a//b", ".", "..", "a/../b", "a/./b", "Decide", "a b", "a?x",
-            "a%2fb", long.as_str(),
+            "",
+            "/decide",
+            "decide/",
+            "a//b",
+            ".",
+            "..",
+            "a/../b",
+            "a/./b",
+            "Decide",
+            "a b",
+            "a?x",
+            "a%2fb",
+            long.as_str(),
         ];
         for path in bad {
             let answer = inference_with_routes("inference", json!([{"path": path}]));

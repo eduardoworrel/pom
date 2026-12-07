@@ -201,9 +201,7 @@ pub(crate) async fn engine_route(
         );
     }
     let requested = match serde_json::from_slice::<ModelOnly>(&body) {
-        Ok(ModelOnly {
-            model: Some(model),
-        }) if !model.is_empty() => model,
+        Ok(ModelOnly { model: Some(model) }) if !model.is_empty() => model,
         Ok(_) => {
             return error(
                 StatusCode::BAD_REQUEST,
@@ -219,8 +217,7 @@ pub(crate) async fn engine_route(
             )
         }
     };
-    let (model, head) = match crate::openai::resolve_model_and_head(&state, requested, None).await
-    {
+    let (model, head) = match crate::openai::resolve_model_and_head(&state, requested, None).await {
         Ok(resolved) => resolved,
         Err(refusal) => return refusal.response(),
     };
@@ -245,16 +242,13 @@ pub(crate) async fn engine_route(
         },
         started: Instant::now(),
     };
-    let plan = match crate::gateway::resolve_plan_for_model_from_head(
-        &state,
-        &model,
-        head.as_deref(),
-    )
-    .await
-    {
-        Ok(plan) => plan,
-        Err(message) => return call.reject(StatusCode::NOT_FOUND, "model_not_served", message),
-    };
+    let plan =
+        match crate::gateway::resolve_plan_for_model_from_head(&state, &model, head.as_deref())
+            .await
+        {
+            Ok(plan) => plan,
+            Err(message) => return call.reject(StatusCode::NOT_FOUND, "model_not_served", message),
+        };
     if crate::plugin_engine::plugin_of_plan(&plan).as_deref() != Some(code.as_str()) {
         return call.reject(
             StatusCode::CONFLICT,
@@ -269,14 +263,8 @@ pub(crate) async fn engine_route(
             "empty plan".into(),
         );
     };
-    if let Some(denial) = crate::quota::admit(
-        &state,
-        &caller,
-        "",
-        0,
-        &json!({"kind": "engine_route"}),
-    )
-    .await
+    if let Some(denial) =
+        crate::quota::admit(&state, &caller, "", 0, &json!({"kind": "engine_route"})).await
     {
         let message = denial.message.clone();
         return denial.decorate(call.reject(StatusCode::TOO_MANY_REQUESTS, "quota", message));
@@ -305,7 +293,11 @@ pub(crate) async fn engine_route(
         {
             Ok(response) => response,
             Err(message) => {
-                return call.reject(StatusCode::SERVICE_UNAVAILABLE, "engine_unavailable", message)
+                return call.reject(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "engine_unavailable",
+                    message,
+                )
             }
         }
     } else {
@@ -380,7 +372,10 @@ fn relay(
     let upstream_status = response.status().as_u16();
     // A request this machine's engine serves is in flight here; a remote one is counted on its machine.
     let inner: Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>> = if local {
-        Box::pin(crate::engine_telemetry::track(&code, response.bytes_stream()))
+        Box::pin(crate::engine_telemetry::track(
+            &code,
+            response.bytes_stream(),
+        ))
     } else {
         Box::pin(response.bytes_stream())
     };
@@ -400,15 +395,13 @@ fn relay(
     if let Some(content_type) = content_type {
         builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
     }
-    builder
-        .body(Body::from_stream(stream))
-        .unwrap_or_else(|_| {
-            error(
-                StatusCode::BAD_GATEWAY,
-                "stream",
-                "the engine's answer could not be relayed",
-            )
-        })
+    builder.body(Body::from_stream(stream)).unwrap_or_else(|_| {
+        error(
+            StatusCode::BAD_GATEWAY,
+            "stream",
+            "the engine's answer could not be relayed",
+        )
+    })
 }
 
 /// `POST /api/internal/plugins/:code/engine/route/*path`: a gateway of this network posts a route of this node's
@@ -425,7 +418,11 @@ pub(crate) async fn internal_route(
         return response;
     }
     if body.len() > crate::plugin_engine::MAX_GENERATION_BODY {
-        return error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", "body too large");
+        return error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "body_too_large",
+            "body too large",
+        );
     }
     let path = path.trim_start_matches('/');
     if !crate::plugin_services::valid_route_path(path) || !declares(&state, &code, path).await {
@@ -467,9 +464,13 @@ pub(crate) async fn internal_route(
     if let Some(content_type) = content_type {
         builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
     }
-    builder
-        .body(Body::from_stream(stream))
-        .unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY, "stream", "the engine's answer could not be relayed"))
+    builder.body(Body::from_stream(stream)).unwrap_or_else(|_| {
+        error(
+            StatusCode::BAD_GATEWAY,
+            "stream",
+            "the engine's answer could not be relayed",
+        )
+    })
 }
 
 #[cfg(test)]
