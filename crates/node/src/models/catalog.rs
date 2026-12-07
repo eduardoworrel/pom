@@ -1614,8 +1614,8 @@ pub(crate) fn describe_package_folder(library: &Path, folder: &Path) -> Option<D
             .and_then(|value| value.as_u64())
             .and_then(|value| u32::try_from(value).ok())
     };
-    let format = plain("format")
-        .filter(|format| !matches!(format.as_str(), "gguf" | "safetensors"))?;
+    let format =
+        plain("format").filter(|format| !matches!(format.as_str(), "gguf" | "safetensors"))?;
     let architecture = plain("architecture")?;
     let name = folder
         .strip_prefix(library)
