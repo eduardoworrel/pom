@@ -88,9 +88,11 @@ Started from the `creating-pom-plugins` skill. `lifecycle: resident`.
     word "stop"/"parar".
   Reduced motion: a still glow per state, no waves. The microphone is closed
   while speaking (or its frames ignored), so the assistant never hears itself.
-- **Where a command goes**: the Chat (`chat.ask`, the default, with an optional
-  `@plugin` prefix), a plugin event, or a plugin tool - the three targets the
-  Whisper plugin already has.
+- **Where a command goes**: the Chat (`chat.ask`, the default), the Harness
+  (`pom-plugin-harness`, through its event or MCP tool, so a voice command can
+  start agent work), any other plugin's event, or a plugin tool - the targets
+  the Whisper plugin already has, with the Harness as a named choice. The
+  repository is `pom-plugin-jarvis`; the TTS one is `pom-plugin-tts`.
 - **Events** (plugin messages, `host_api` `POST /message`):
   - sends `jarvis.command {text, wake_word, language, at}` to the plugins that
     subscribe;
