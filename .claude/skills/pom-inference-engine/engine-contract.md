@@ -16,6 +16,7 @@ by the plugin code.
  "settings": [{"key", "type": "number|integer|boolean|select", "label": {"en","pt-BR"},
                "description": {"en","pt-BR"}, "min"?, "max"?, "options"?, "placement"?: "pom"}],
  "stages"?: true, "vision"?: true, "logs": true,
+ "routes"?: [{"path": "decide"}, {"path": "image/decide"}],
  "pom_settings"?: ["prefill_max_inflight_chunks", "hidden_state_dtype", "inference_role", "prefill_min_tokens",
                   "cache_types", "batch", "sampling"]}
 ```
@@ -107,6 +108,20 @@ Answer: NDJSON, one object per line, in order:
 Between machines the gateway posts the same body to the target's
 `/api/internal/plugins/<code>/engine/generate` (signed); the plugin sees only
 loopback.
+
+## Routes beyond generation (`routes`, `POST /pom/route/<path>`)
+
+An engine whose API is not a text generator (embeddings, a classifier, a
+decision engine) lists the routes it serves in the service's `routes`: relative
+paths (lowercase letters, digits, `.`, `_`, `-`, `/`; no `..`; at most 32). A client calls
+`POST /v1/engines/<code>/<path>` with a JSON body that has a `model`; the node
+authenticates the key, finds the machine that serves that model and posts the
+body, unchanged, to `POST /pom/route/<path>` on `engine.upstream` with the same
+`Authorization: Bearer <token>` as `/pom/generate`. Answer with any status,
+`content-type` and body (it is streamed back as is). The node reads nothing but
+`model`, counts no tokens (the audit records bytes, duration and status) and
+never calls a path the service did not declare. Close the request when the
+connection drops.
 
 ## Typed decisions (`probe`)
 

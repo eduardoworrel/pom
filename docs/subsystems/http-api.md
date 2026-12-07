@@ -366,6 +366,17 @@ last):
   An unknown `model` name (such as `jev-latest`) falls back to the active
   model. Same API key authentication as the rest of `/v1`. See
   `inference.md` 3.9.
+- **Engine routes** (`plugin_engine_route.rs`): `POST /v1/engines/:code/*path`,
+  the routes a plugin's inference service declares in `host.services`
+  (`routes`). Body: a JSON object whose `model` picks the machine; the body
+  goes to the engine unchanged and its status, `content-type` and body come
+  back streamed (limit 64 MiB, as the chat routes). Same API key
+  authentication as the rest of `/v1`; refusals carry `error.code`:
+  `unknown_route` (404, a path that is not a relative route path),
+  `model_required` / `invalid_json` (400), `model_not_found` and
+  `model_not_served` (404), `engine_mismatch` (409, the model is not served by
+  plugin `:code`), `route_not_declared` (404), `engine_unavailable` (503),
+  `quota` (429). See `inference.md` 7.1.
 - **Anthropic** (`messages.rs`): `POST /v1/messages` + OPTIONS,
   `POST /v1/messages/count_tokens` + OPTIONS.
 - **Dashboard** (`webui/`): the `/api/ui/*` plane (see below).
@@ -1369,6 +1380,8 @@ the bell; the plugin receives `notification.answer` (`plugins-ui.md`). Code:
 
 `/v1/chat/completions`, `/v1/completions`, `/v1/messages`, `/api/generate` and
 each question of `/v1/systemone` / `/v1/decisions` call `quota::admit`
+(an engine route, `/v1/engines/:code/*path`, calls it once with no prompt and
+zero tokens)
 (`backend/quota.rs`) after the output-limit check and before the generation
 starts. The POM owns no budget: plans, windows and consumption live in the logs
 plugin of an admin, over the request log the admins already replicate. The

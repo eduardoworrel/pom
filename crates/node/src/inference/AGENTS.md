@@ -405,6 +405,14 @@ inference service runs a whole model instead through `plugin_engine.rs`.
 - `executor.rs` - `ExecutionEngine`, the single source of the engine label that
   goes out in the telemetry (`llama.cpp`, `plugin`; missing on an old peer it
   becomes unknown in the interface), and `LLAMA_CPP_PATH`.
+- `plugin_engine_route.rs` - the routes a plugin's inference service declares beyond
+  generation (`routes` in `host.services`, `plugin_services::EngineRoute`). The client route
+  `engine_route` (`POST /v1/engines/:code/*path`, registered in `openai.rs`) authenticates the key,
+  reads only the body's `model`, plans it (`resolve_plan_for_model_from_head`), requires
+  `plugin_of_plan` to name `:code` and the service to declare `path`, and posts the body unchanged to the
+  engine's `POST /pom/route/<path>` (`plugin_engine::post_local`), streaming its status, `content-type` and
+  body back. `Relayed` counts the bytes that pass and writes the request to the audit when the stream ends
+  or is dropped (`gateway::record_finished`). No prompt, so no tokens: `quota::admit` counts one request.
 - `plugin_engine.rs` - whole-model inference by a plugin's inference service
   (`RuntimeParams::inference_service`, for example `"strata"`). On the target
   node, `run` replaces `infer_server::run` inside the runtime supervisor: it

@@ -2657,16 +2657,39 @@ runs it through that plugin or fails.
   of their own. The request audit, the statistics and the process log the
   admins receive are the same whatever the engine. The target node logs every change of the
   engine's state, and the plugin's own output reaches the node's log through
-  the plugin host's stderr. Images and typed
-  decisions (`/v1/systemone` labels) are refused for this class; the retain
-  boundary of retrieval is only a cache hint and is ignored.
+  the plugin host's stderr. Images (`images`, data URLs) and typed decisions
+  (`probe`, the labels of `/v1/systemone`, read back from `done.probe`) are
+  forwarded in the generation body (`generation_body`); an engine that does
+  not read them ignores them. The retain boundary of retrieval is only a cache
+  hint and is ignored.
 - **Between nodes.** When the gateway is another machine it posts to
   `POST /api/internal/plugins/:code/engine/generate` on the target (signed
-  control envelope, live peer, body up to 32 MiB). The target checks that its
+  control envelope, live peer, body up to 64 MiB, `MAX_GENERATION_BODY`). The target checks that its
   runtime serves that inference service, takes the plugin's loopback
   generation server from `engine.upstream` (`{status, port, token}`) and
   streams the answer back unchanged. The plugin's server never listens beyond
   loopback.
+- **Routes beyond generation.** An engine that is not a text generator lists
+  the routes it serves in its `host.services` entry (`routes`: `[{"path":
+  "decide"}]`, relative paths of lowercase letters, digits, `.`, `_`, `-` and
+  `/`, no `..`, at most 32; `plugin_services::parse_routes`). A client calls
+  one at `POST /v1/engines/:code/*path` with a JSON body that names its
+  `model` (`crates/node/src/inference/plugin_engine_route.rs`). The gateway
+  authenticates the key like the rest of `/v1`, reads only `model`, resolves
+  it as chat does (`model@network`, `model_not_found`, `ambiguous_model`),
+  plans it (`resolve_plan_for_model_from_head`) and requires that
+  `plugin_of_plan` names `:code` (409 `engine_mismatch` otherwise). On the
+  machine that serves the model, the body goes unchanged to the engine's
+  loopback server at `POST /pom/route/<path>` with the bearer token of
+  `engine.upstream`; a path the service does not declare is a 404
+  (`route_not_declared`). The engine's status and `content-type` come back
+  with its body, streamed; when the client goes away the request to the engine
+  is dropped. A route has no prompt, so the gateway counts no tokens: the
+  request audit records the route (`/v1/engines/<code>/<path>`), model, machine,
+  status, bytes in and out and duration, and `quota::admit` counts one request
+  with no prompt. The request is in the serving machine's load while it runs.
+  A model of another network (`model@network`) is not reached through this
+  route (the membership delegation covers the chat and decision routes only).
 - **Conversation sessions.** A chat request may name its conversation
   (`session`, a file-name stem of up to 96 characters). The machine that ran the
   turn saves the conversation in the engine's K/V sessions, and its `done` line

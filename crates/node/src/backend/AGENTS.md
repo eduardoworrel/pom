@@ -632,7 +632,8 @@ boundary.
   the text up to the state is the prefix-cache key and the head's retain
   boundary (`retain_prefix_bytes`), so repeated questions over new states
   reuse the question's KV. See `docs/subsystems/inference.md` 3.9.
-- `openai.rs` - OpenAI-compatible `/v1/*` on top of the generation path;
+- `openai.rs` - OpenAI-compatible `/v1/*` on top of the generation path; it also registers
+  `POST /v1/engines/:code/*path` (`plugin_engine_route.rs`, a plugin engine's own routes);
   `max_tokens` of the request is `min(requested, n_ctx remaining)`, with
   a request that names no ceiling (`max_tokens`/`max_completion_tokens`
   absent, also in `/v1/messages`) asks `UNBOUNDED_MAX_TOKENS`, which

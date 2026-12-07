@@ -907,14 +907,17 @@ pub(crate) fn loopback_client() -> &'static reqwest::Client {
     })
 }
 
-async fn post_local(
+/// Posts `body` to the plugin's loopback server at `/pom/<path>`: `generate` for a generation, `route/<path>` for a
+/// route its service declares (`plugin_engine_route`).
+pub(crate) async fn post_local(
     plugins: &crate::plugins::PluginManager,
     code: &str,
+    path: &str,
     body: Vec<u8>,
 ) -> Result<reqwest::Response, String> {
     let (port, token) = local_upstream(plugins, code).await?;
     loopback_client()
-        .post(format!("http://127.0.0.1:{port}/pom/generate"))
+        .post(format!("http://127.0.0.1:{port}/pom/{path}"))
         .bearer_auth(token)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(body)
@@ -945,7 +948,7 @@ async fn open_stream(
         fetched = fetch;
         lookup_ms = Some(ms);
         let bytes = serde_json::to_vec(body).map_err(|error| error.to_string())?;
-        post_local(&state.plugins, code, bytes).await?
+        post_local(&state.plugins, code, "generate", bytes).await?
     } else {
         let peer = state
             .all_peers()
@@ -2178,7 +2181,7 @@ pub(crate) async fn engine_generate_route(
     let turn = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
     let (fetched, lookup_ms) = super::plugin_session::prepare_timed(&state, &code, &turn).await;
     let fetched = fetched.map(|fetch| fetch.to_json());
-    let response = match post_local(&state.plugins, &code, body.to_vec()).await {
+    let response = match post_local(&state.plugins, &code, "generate", body.to_vec()).await {
         Ok(response) => response,
         Err(error) => return refuse(StatusCode::SERVICE_UNAVAILABLE, &error),
     };
