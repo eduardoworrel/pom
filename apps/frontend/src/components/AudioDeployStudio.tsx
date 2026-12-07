@@ -1,17 +1,19 @@
 // Audio models (speech to text, the Whisper plugin): the Deploy screen's
-// "Audio model" mode and the audio rows of the Deployments screen. A whisper
+// "Audio model" mode, the audio rows of the Deployments screen, the
+// Dashboard's audio strip and the Models screen's Audio tab. A whisper
 // file found on the network's machines (`GET /api/ui/audio-machines`) is
 // served by every chosen machine that holds it (`POST /api/ui/audio-deploy`);
 // one replica per machine, no stages.
 import { useQuery } from "@tanstack/react-query";
-import { AudioLines } from "lucide-react";
+import { AudioLines, FolderSearch } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useI18n } from "../i18n/provider";
 import { api, ApiError } from "../lib/api";
 import { megabytes } from "../lib/format";
-import { useInvalidate } from "../lib/queries";
+import { useInvalidate, useNode } from "../lib/queries";
 import { useToast } from "../lib/toast";
-import { Badge, Button, FullBleedHeader, Input } from "./ui";
+import { Confirm } from "./Confirm";
+import { Badge, Button, Empty, FullBleedHeader, Input, ScrollX, type Tone } from "./ui";
 
 export interface AudioFile {
   path: string;
@@ -165,21 +167,58 @@ export function AudioDeployStudio({ modeBar }: { modeBar: React.ReactNode }) {
   );
 }
 
-export function AudioDeploymentsTable({ deployments }: { deployments: AudioDeployment[] }) {
+/** A replica's state as a badge tone: ready serves, loading is on its way, the rest is a fault. */
+export function replicaTone(status: string): Tone {
+  if (status === "ready") return "lime";
+  if (status === "loading" || status === "starting") return "amber";
+  return "rose";
+}
+
+/** Undeploy one audio deployment on every machine, behind a confirmation naming them. */
+export function AudioUndeployButton({ deployment }: { deployment: AudioDeployment }) {
   const { t } = useI18n();
   const toast = useToast();
   const invalidate = useInvalidate();
-  if (deployments.length === 0) return null;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  async function undeploy(deployment: AudioDeployment) {
+  async function undeploy() {
+    setBusy(true);
     try {
       await api.post("/api/ui/audio-undeploy", { deploy_id: deployment.deploy_id });
       toast.success(t("audioTable.undeployed", { name: deployment.name }));
       invalidate();
+      setOpen(false);
     } catch (error) {
       toast.error(t("audioTable.undeployFailed"), error instanceof ApiError ? error.message : String(error));
+    } finally {
+      setBusy(false);
     }
   }
+
+  const machines = deployment.replicas.map((r) => r.hostname).join(", ") || "-";
+  return (
+    <>
+      <Button size="sm" variant="danger" onClick={() => setOpen(true)}>
+        {t("audioTable.undeploy")}
+      </Button>
+      <Confirm
+        open={open}
+        title={t("audioTable.confirmTitle", { name: deployment.name })}
+        description={t("audioTable.confirmDetail", { machines })}
+        confirmLabel={t("audioTable.undeploy")}
+        tone="danger"
+        busy={busy}
+        onConfirm={() => void undeploy()}
+        onCancel={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+export function AudioDeploymentsTable({ deployments }: { deployments: AudioDeployment[] }) {
+  const { t } = useI18n();
+  if (deployments.length === 0) return null;
 
   return (
     <section className="border-t border-line" data-testid="audio-deployments">
@@ -208,14 +247,148 @@ export function AudioDeploymentsTable({ deployments }: { deployments: AudioDeplo
                 </Badge>
               </td>
               <td className="px-5 py-3">
-                <Button size="sm" variant="danger" onClick={() => void undeploy(d)}>
-                  {t("audioTable.undeploy")}
-                </Button>
+                <AudioUndeployButton deployment={d} />
               </td>
             </tr>
           ))}
         </tbody>
       </table>
     </section>
+  );
+}
+
+/**
+ * The Dashboard's audio strip: one card per audio deployment with each
+ * machine's state and calls in flight, and Undeploy for an admin. Nothing is
+ * drawn while the network serves no audio model (or the node refuses the read).
+ */
+export function AudioDashboardStrip({ isAdmin }: { isAdmin: boolean }) {
+  const { t } = useI18n();
+  const deployments = useAudioDeployments().data?.deployments ?? [];
+  if (deployments.length === 0) return null;
+  return (
+    <section
+      data-testid="dashboard-audio"
+      aria-label={t("audioDash.title")}
+      className="flex shrink-0 items-stretch gap-2 overflow-x-auto overscroll-x-contain border-b border-line bg-surface/80 px-3 py-2"
+    >
+      <span className="eyebrow flex shrink-0 items-center gap-1.5">
+        <AudioLines className="h-3.5 w-3.5" />
+        {t("audioDash.title")}
+      </span>
+      {deployments.map((d) => (
+        <div
+          key={d.deploy_id}
+          data-testid="dashboard-audio-card"
+          className="flex shrink-0 items-center gap-3 rounded-lg border border-line bg-raised/75 px-3 py-1.5"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-fg">{d.name}</span>
+              <Badge tone={d.serving ? "lime" : "amber"}>
+                {d.serving ? t("audioTable.serving") : t("audioTable.notServing")}
+              </Badge>
+            </div>
+            <p className="text-[0.7rem] text-muted">{d.file}</p>
+          </div>
+          <ul className="flex flex-wrap items-center gap-1.5">
+            {d.replicas.map((r) => (
+              <li key={r.node_id} title={r.node_id}>
+                <Badge tone={replicaTone(r.status)}>
+                  {r.hostname} · {r.status}
+                  {r.in_flight ? ` · ${t("audioDash.inFlight", { count: r.in_flight })}` : ""}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+          {isAdmin && d.recorded && <AudioUndeployButton deployment={d} />}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** One whisper file of the network and the machines that hold it. */
+export interface AudioCatalogRow extends AudioFile {
+  key: string;
+  machines: string[];
+}
+
+/** The network's whisper files with their holders (name + size is the identity). */
+export function audioCatalogOf(machines: AudioMachine[]): AudioCatalogRow[] {
+  const rows = new Map<string, AudioCatalogRow>();
+  for (const machine of machines) {
+    for (const file of machine.audio_files) {
+      const key = `${file.name}:${file.size_bytes}`;
+      const row = rows.get(key) ?? { ...file, key, machines: [] };
+      if (!row.machines.includes(machine.hostname)) row.machines.push(machine.hostname);
+      rows.set(key, row);
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The Models screen's Audio tab: the whisper files (`ggml-*.bin`, found by
+ * header). An admin sees every machine's (`/api/ui/audio-machines`), anyone
+ * else this machine's (`/api/ui/audio/files`).
+ */
+export function AudioModelTable({ isAdmin }: { isAdmin: boolean }) {
+  const { t } = useI18n();
+  const hostname = useNode().data?.hostname ?? "";
+  const files = useQuery({
+    queryKey: ["audio-catalog", isAdmin],
+    queryFn: async (): Promise<AudioCatalogRow[]> => {
+      if (isAdmin) {
+        const answer = await api.get<{ machines: AudioMachine[] }>("/api/ui/audio-machines");
+        return audioCatalogOf(answer.machines);
+      }
+      const local = await api.get<{ audio_files: AudioFile[]; service_status: string | null }>("/api/ui/audio/files");
+      return audioCatalogOf([{ node_id: "", hostname, audio_files: local.audio_files, service_status: local.service_status }]);
+    },
+  });
+  const rows = files.data ?? [];
+  if (files.isLoading) return <p className="p-5 text-sm text-muted">{t("audioDeploy.loading")}</p>;
+  if (rows.length === 0) {
+    return (
+      <Empty icon={<FolderSearch className="h-5 w-5" />} title={t("audioModels.emptyTitle")}>
+        {t("audioModels.emptyDetail")}
+      </Empty>
+    );
+  }
+  return (
+    <ScrollX>
+      <table className="w-full text-sm lg:min-w-[56rem]" data-testid="audio-models">
+        <thead className="sticky top-0 z-10 bg-surface/95 backdrop-blur-sm">
+          <tr className="text-left text-xs text-faint">
+            <th className="px-5 py-2">{t("models.columnName")}</th>
+            <th className="px-5 py-2">{t("audioModels.columnWhisper")}</th>
+            <th className="hidden px-5 py-2 md:table-cell">{t("audioModels.columnMachines")}</th>
+            <th className="px-5 py-2">{t("models.size")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} className="border-b border-line align-top">
+              <td className="px-5 py-3">
+                <div className="flex items-center gap-2">
+                  <AudioLines className="h-3.5 w-3.5 text-aqua" />
+                  <span className="text-fg">{row.name}</span>
+                </div>
+                <p className="mt-1 break-all font-mono text-[0.7rem] text-faint">{row.path}</p>
+              </td>
+              <td className="px-5 py-3">
+                <span className="text-fg">{row.whisper.size}</span>{" "}
+                <Badge tone={row.whisper.multilingual ? "aqua" : "neutral"}>
+                  {row.whisper.multilingual ? t("audioModels.multilingual") : t("audioModels.englishOnly")}
+                </Badge>
+              </td>
+              <td className="hidden px-5 py-3 text-[0.75rem] text-muted md:table-cell">{row.machines.join(", ")}</td>
+              <td className="px-5 py-3 text-muted">{megabytes(row.size_bytes)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollX>
   );
 }

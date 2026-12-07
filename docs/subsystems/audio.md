@@ -50,6 +50,15 @@ One replica per machine, no stages, no versions.
 - `POST /api/ui/audio-undeploy` (`AnyAdmin`) `{deploy_id}`: every machine named
   or serving is asked to release; a machine that did not answer stays on record.
 
+The screens (`apps/frontend/src/components/AudioDeployStudio.tsx`): the Deploy
+screen's Audio model mode deploys; the Dashboard's audio strip
+(`AudioDashboardStrip`, under the toolbar) and the Deployments screen's audio
+rows show each deployment with every replica's state and calls in flight, and
+undeploy behind a confirmation (`AudioUndeployButton`, admin only on the
+Dashboard); the Models screen's Audio tab (`AudioModelTable`) lists the whisper
+files, every machine's through `/api/ui/audio-machines` for an admin, this
+machine's through `/api/ui/audio/files` for anyone else.
+
 ## 4. The service
 
 A service of kind `audio` lists `models: [{deploy_id, name, file, state,

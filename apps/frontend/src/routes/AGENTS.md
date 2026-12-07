@@ -737,6 +737,7 @@ other Chat test files mock `McpClient.connect` to fail at once.
   on the right, using the same layout and the same values configured in the Deploy
   Studio. On the `admin` profile, `DeploymentLogDock` stays collapsed in the footer and
   expands upwards with the logs in real time and auto-scroll.
+- `Dashboard.tsx` - audio deployments show in `AudioDashboardStrip` (`components/AudioDeployStudio.tsx`) under the toolbar, not on the map: replicas with their state and calls in flight, Undeploy for an admin; not drawn on another network's Dashboard.
 - `Dashboard.tsx` - image deployments (`useImageDeployments`) are listed after the LLMs in the map's model chip as `image:<deploy_id>` (`ModelNetworkCanvas` `extraModels`); picking one, or having no LLM served, draws `components/ImagePipelineMap.tsx` (three stage columns, replicas with status, RTT from this node and in-flight calls) and swaps Add/Undeploy for `ImageAddReplicaButton` and `ImageUndeploy`.
 - In `Dashboard`, node and infer profiles do not reuse the administrator's
   cluster verdict: they show the local model, its real layer slice and local
@@ -1021,7 +1022,8 @@ other Chat test files mock `McpClient.connect` to fail at once.
   `SidecarLinkEditor` in a window. `ScannedRoots`
   lists the scanned folders and per-folder file counts. Full-bleed shell.
   The `Tabs` under the header switch among "LLM (GGUF)", "Image", "Vision
-  (mmproj)" and "MTP drafts"; `?kind=` preserves the choice across reloads.
+  (mmproj)", "MTP drafts" and "Audio" (`components/AudioDeployStudio.tsx`
+  `AudioModelTable`, the whisper files); `?kind=` preserves the choice across reloads.
   Multipart LLMs keep one logical model row; a "N files" toggle beside the
   name (folded by default) opens a nested card listing each
   physical `multipart_parts` file, its one-based `0001-of-0004` index, path and

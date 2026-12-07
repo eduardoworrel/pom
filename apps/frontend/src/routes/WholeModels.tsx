@@ -18,6 +18,8 @@ import {
 import { bytes, num, optionalBasename } from "../lib/format";
 import { deleteModel } from "../lib/deleteModel";
 import { useLocalCatalog, useOffers, useTransfers } from "../lib/queries";
+import { useProfile } from "../lib/profile";
+import { AudioModelTable } from "../components/AudioDeployStudio";
 import { useToast } from "../lib/toast";
 import {
   isWholeModel,
@@ -488,6 +490,7 @@ export function WholeModels() {
   const networkData = useMemo(() => (network.data ? networkCatalogOf(network.data.peers) : undefined), [network.data]);
   const catalog = demo ? { ...network, data: networkData } : local;
   const deletion = useModelFileDeletion(() => void catalog.refetch());
+  const { profile } = useProfile();
 
   // Slices have `shard_range` filled in and stay out of the list of whole
   // models - the catalog still brings both, and whoever needs the slices
@@ -503,12 +506,12 @@ export function WholeModels() {
     (transfers.data?.jobs ?? []).some((job) => isActiveTransfer(job.state)) ||
     (offers.data?.offers ?? []).some((offer) => !offer.kind || offer.kind === "slice");
   const requestedKind = params.get("kind");
-  const kind = requestedKind === "image" || requestedKind === "mmproj" || requestedKind === "mtp"
+  const kind = requestedKind === "image" || requestedKind === "mmproj" || requestedKind === "mtp" || requestedKind === "audio"
     ? requestedKind
     : requestedKind === "transfers" && transferring
       ? "transfers"
       : "llm";
-  const chooseKind = (next: "llm" | "image" | "mmproj" | "mtp" | "transfers") => {
+  const chooseKind = (next: "llm" | "image" | "mmproj" | "mtp" | "audio" | "transfers") => {
     const updated = new URLSearchParams(params);
     if (next === "llm") updated.delete("kind");
     else updated.set("kind", next);
@@ -537,6 +540,7 @@ export function WholeModels() {
           { value: "image", label: t("models.kindImage") },
           { value: "mmproj", label: t("models.mmproj") },
           { value: "mtp", label: t("models.kindMtp") },
+          { value: "audio", label: t("models.kindAudio") },
           ...(transferring ? [{ value: "transfers" as const, label: t("transfers.title") }] : []),
         ]}
         value={kind}
@@ -563,6 +567,7 @@ export function WholeModels() {
         {catalog.data && kind === "image" && <ImageModelTable files={imageFiles} onDelete={deletion.remove} />}
         {catalog.data && kind === "mmproj" && <SidecarTable sidecars={sidecars} kind="mmproj" onDelete={deletion.remove} />}
         {catalog.data && kind === "mtp" && <SidecarTable sidecars={sidecars} kind="mtp" onDelete={deletion.remove} />}
+        {kind === "audio" && <AudioModelTable isAdmin={profile === "admin" && !demo} />}
 
         {catalog.data && kind === "llm" && models.length === 0 && (
           <Empty

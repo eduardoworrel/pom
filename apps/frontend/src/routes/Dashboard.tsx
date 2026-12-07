@@ -18,6 +18,7 @@ import { UndeployPipeline } from "../components/UndeployPipeline";
 import { AddNodeDialog } from "../components/AddNodeDialog";
 import { ModelNetworkCanvas } from "../components/ModelNetworkCanvas";
 import { ImageAddReplicaButton, ImagePipelineMap, ImageUndeploy } from "../components/ImagePipelineMap";
+import { AudioDashboardStrip } from "../components/AudioDeployStudio";
 import { canvasModelIds } from "../lib/networkGraph";
 import { deployIdOfImageModel, imageModelId } from "../lib/imagePipeline";
 import { Button, Empty, ErrorState, Footnote, Panel, Select, Skeleton } from "../components/ui";
@@ -417,6 +418,10 @@ function DashboardView({ remote }: { remote: boolean }) {
         {detailed && <ViewSwitch view={view} onChange={(next) => setViewOverride(next)} />}
       </div>
     </div>
+
+    {/* Audio models have no layers and no map: a strip under the toolbar says
+        which machines serve them and lets an admin take them off the air. */}
+    {!remote && <AudioDashboardStrip isAdmin={isAdmin} />}
 
     <div className="flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">

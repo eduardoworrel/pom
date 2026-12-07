@@ -1050,7 +1050,15 @@ Key logic carriers:
   (`?mode=audio`): a whisper file of the network (`GET /api/ui/audio-machines`,
   identity name + size), a name and the machines, deployed with
   `POST /api/ui/audio-deploy`. `AudioDeploymentsTable` is the Deployments
-  screen's audio rows with Undeploy. Contract: `docs/subsystems/audio.md`.
+  screen's audio rows; `AudioDashboardStrip` is the Dashboard's strip under
+  the toolbar (one card per deployment, each replica's state toned by
+  `replicaTone` and its calls in flight, nothing drawn without a deployment);
+  both undeploy through `AudioUndeployButton`, behind a `Confirm` naming the
+  machines (the strip only for an admin). `AudioModelTable` is the Models
+  screen's Audio tab: the whisper files joined by name + size
+  (`audioCatalogOf`) with their machines, every machine's for an admin
+  (`/api/ui/audio-machines`), this machine's otherwise (`/api/ui/audio/files`).
+  Tests in `AudioDeployStudio.test.tsx`. Contract: `docs/subsystems/audio.md`.
 
 - `ChatTemplateDialog.tsx` - the deployment's Jinja chat template editor
   (`RuntimeParams.chat_template`), opened from the inspector's "Chat
