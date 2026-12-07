@@ -40,6 +40,10 @@
 //!   `POST .../image-deploy` and `POST .../image-undeploy`: the image deploy
 //!   screen's list, survey, deploy and undeploy, only on a principal or admin
 //!   node (403 otherwise), with the node's own authority.
+//! - `POST /api/plugin-host/gpu/lease`: `{gpu_ids: [String], active}` (1 to 16
+//!   card ids as `gpu_identity.rs` writes them) reports the cards the caller
+//!   uses; answers `{ok: true}`. A lease lives 30 s unless renewed (the plugin
+//!   renews every 10 s) and `active: false` drops it at once.
 //! - `POST /api/plugin-host/message`: `{target, type, payload}` delivers
 //!   `plugin.message {id, from, type, payload}` to another plugin of this
 //!   machine (its native backend and its screens); `from` is the caller's
@@ -178,6 +182,10 @@ pub(crate) fn routes() -> axum::Router<GatewayState> {
             post(crate::plugin_host_api::peer_call),
         )
         .route("/api/plugin-host/sign", post(crate::plugin_host_api::sign))
+        .route(
+            "/api/plugin-host/gpu/lease",
+            post(crate::plugin_host_api::gpu_lease),
+        )
         .route(
             "/api/plugin-host/message",
             post(crate::plugin_host_api::message),
@@ -954,6 +962,29 @@ pub(crate) async fn sign(
     .into_response()
 }
 
+/// `POST /api/plugin-host/gpu/lease`.
+pub(crate) async fn gpu_lease(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let code = match caller_code(&state, &headers) {
+        Ok(code) => code,
+        Err(response) => return response,
+    };
+    let ids: Vec<String> = body["gpu_ids"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let listed = body["gpu_ids"].as_array().map_or(0, Vec::len);
+    if ids.is_empty() || listed != ids.len() || ids.len() > 16 {
+        return refuse(StatusCode::BAD_REQUEST, "gpu_ids needs 1 to 16 card ids");
+    }
+    let active = body["active"].as_bool().unwrap_or(true);
+    crate::gpu_arbiter::set_lease(&code, ids, active, std::time::Instant::now());
+    Json(json!({"ok": true})).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1018,6 +1049,38 @@ mod tests {
         }
         let response = node(State(state.clone()), headers(&token)).await;
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn lease_route_needs_the_plugin_token() {
+        let (state, _) = state_with_plugin().await;
+        for h in [HeaderMap::new(), headers("not-the-token")] {
+            let response = gpu_lease(
+                State(state.clone()),
+                h,
+                Json(json!({"gpu_ids": ["GPU-x"], "active": true})),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+    }
+
+    #[tokio::test]
+    async fn lease_route_records_cards() {
+        let (state, token) = state_with_plugin().await;
+        let call = |body: Value| gpu_lease(State(state.clone()), headers(&token), Json(body));
+        let ok = call(json!({"gpu_ids": ["GPU-route"], "active": true})).await;
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(crate::gateway::testkit::body_of(ok).await["ok"], true);
+        assert!(crate::gpu_arbiter::leased_cards(std::time::Instant::now()).contains("GPU-route"));
+        let off = call(json!({"gpu_ids": ["GPU-route"], "active": false})).await;
+        assert_eq!(off.status(), StatusCode::OK);
+        assert!(!crate::gpu_arbiter::leased_cards(std::time::Instant::now()).contains("GPU-route"));
+        let empty = call(json!({"gpu_ids": [], "active": true})).await;
+        assert_eq!(empty.status(), StatusCode::BAD_REQUEST);
+        let many: Vec<String> = (0..17).map(|i| format!("GPU-{i}")).collect();
+        let over = call(json!({"gpu_ids": many, "active": true})).await;
+        assert_eq!(over.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

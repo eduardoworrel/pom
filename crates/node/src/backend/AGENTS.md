@@ -739,7 +739,9 @@ boundary.
   `POST /v1/pom/tools/call`, `GET /v1/pom/media/:file`,
   `POST /v1/images/generations`); the `host_api` routes are in `plugin_host_api.rs`.
   `gpu_identity.rs` and `gpu_arbiter.rs` arbitrate one physical GPU shared by
-  an LLM and image components in the LLM's favour (`/api/internal/gpu/*`).
+  an LLM and image components in the LLM's favour (`/api/internal/gpu/*`). `gpu_arbiter.rs` also keeps the per-card lease
+  registry a plugin fills through `POST /api/plugin-host/gpu/lease`
+  (`set_lease`, `leased_cards`, 30 s TTL, `lease_action`).
   Contracts: `docs/subsystems/deployment.md` 1.7 and `http-api.md` "Chat images".
 - Audio models (speech to text, the Whisper plugin) live in
   `crates/node/src/audio.rs`: the whisper catalog, a node's assignments

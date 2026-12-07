@@ -74,6 +74,58 @@ pub(crate) fn decide(
     Verdict::Wait
 }
 
+// ── Leases reported by a plugin ─────────────────────────────────────────────
+
+/// A lease not renewed for this long is released as if `active: false` (the
+/// plugin renews every 10 s, so a crashed plugin frees its cards).
+pub(crate) const LEASE_TTL: Duration = Duration::from_secs(30);
+
+type LeaseMap = HashMap<(String, String), Instant>;
+
+fn leases() -> &'static std::sync::Mutex<LeaseMap> {
+    static LEASES: std::sync::OnceLock<std::sync::Mutex<LeaseMap>> = std::sync::OnceLock::new();
+    LEASES.get_or_init(Default::default)
+}
+
+/// Records (`active`) or drops the plugin's lease on each card id.
+pub(crate) fn set_lease(plugin_code: &str, gpu_ids: Vec<String>, active: bool, now: Instant) {
+    let mut map = leases().lock().unwrap_or_else(|e| e.into_inner());
+    for id in gpu_ids {
+        let key = (plugin_code.to_owned(), id);
+        if active {
+            map.insert(key, now);
+        } else {
+            map.remove(&key);
+        }
+    }
+}
+
+/// The cards some plugin holds now (entries younger than [`LEASE_TTL`]).
+pub(crate) fn leased_cards(now: Instant) -> std::collections::HashSet<String> {
+    let mut map = leases().lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|_, at| now.saturating_duration_since(*at) < LEASE_TTL);
+    map.keys().map(|(_, id)| id.clone()).collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LeaseAction {
+    Serve,
+    Hold,
+}
+
+/// `Hold` only when the deployment yields to Jupyter and one of its cards is leased.
+pub(crate) fn lease_action(
+    yields_to_jupyter: bool,
+    deployment_cards: &[String],
+    leased: &std::collections::HashSet<String>,
+) -> LeaseAction {
+    if yields_to_jupyter && deployment_cards.iter().any(|c| leased.contains(c)) {
+        LeaseAction::Hold
+    } else {
+        LeaseAction::Serve
+    }
+}
+
 // ── Live state ──────────────────────────────────────────────────────────────
 
 static STATE: std::sync::OnceLock<GatewayState> = std::sync::OnceLock::new();
@@ -349,6 +401,41 @@ pub(crate) async fn release_route(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn lease_holds_a_yielding_deployment() {
+        let leased: std::collections::HashSet<String> = ["GPU-a".to_owned()].into();
+        assert_eq!(lease_action(true, &["GPU-a".to_owned()], &leased), LeaseAction::Hold);
+    }
+
+    #[test]
+    fn no_yield_keeps_serving() {
+        let leased: std::collections::HashSet<String> = ["GPU-a".to_owned()].into();
+        assert_eq!(lease_action(false, &["GPU-a".to_owned()], &leased), LeaseAction::Serve);
+    }
+
+    #[test]
+    fn lease_on_other_card_is_ignored() {
+        let leased: std::collections::HashSet<String> = ["GPU-b".to_owned()].into();
+        assert_eq!(lease_action(true, &["GPU-a".to_owned()], &leased), LeaseAction::Serve);
+    }
+
+    #[test]
+    fn expired_lease_releases() {
+        let t0 = Instant::now();
+        set_lease("lease-test-expire", vec!["GPU-exp".to_owned()], true, t0);
+        assert!(leased_cards(t0 + Duration::from_secs(29)).contains("GPU-exp"));
+        assert!(!leased_cards(t0 + Duration::from_secs(31)).contains("GPU-exp"));
+    }
+
+    #[test]
+    fn inactive_lease_releases_at_once() {
+        let t0 = Instant::now();
+        set_lease("lease-test-off", vec!["GPU-off".to_owned()], true, t0);
+        assert!(leased_cards(t0).contains("GPU-off"));
+        set_lease("lease-test-off", vec!["GPU-off".to_owned()], false, t0);
+        assert!(!leased_cards(t0).contains("GPU-off"));
+    }
     use super::*;
 
     fn llm(node: &str, gpu: &str, in_flight: u32, yields: bool) -> Member {
