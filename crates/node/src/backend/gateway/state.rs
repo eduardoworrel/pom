@@ -2184,7 +2184,7 @@ impl GatewayState {
                 tp: self.network.tp_identity(),
                 runtime_capacity: local.and_then(|_| self.network.runtime_capacity()),
                 idle: self.network.is_idle(),
-                lent: false,
+                lent: self.network.is_lent(),
                 direct_only: self.network.is_direct_only(),
                 instance: self.network.instance_certificate(),
             });
@@ -2425,6 +2425,20 @@ mod lent_tests {
         assert!(admission_candidate(&peer));
         peer.lent = true;
         assert!(!admission_candidate(&peer));
+    }
+
+    /// The gateway's own entry says it is lent, so it does not plan on itself.
+    #[tokio::test]
+    async fn own_entry_carries_lent() {
+        let state = crate::gateway::testkit::state_with("self", vec![]).await;
+        state.network.set_idle(true);
+        state.network.set_lent(true);
+        let peers = state.all_peers().await;
+        let own = peers
+            .iter()
+            .find(|peer| peer.node_id == state.network.node_id)
+            .expect("own entry");
+        assert!(own.lent);
     }
 }
 

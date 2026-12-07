@@ -3236,9 +3236,9 @@ mod tests {
         let node_id = rt.net.node_id.clone();
         let _in_flight = rt.loads.acquire(&node_id).await;
         rt.lease_tick(&leased(), &card()).await;
-        assert!(!rt.yield_for_jupyter().await);
         assert_eq!(rt.status().await.state, ServerState::Ready);
         assert!(!rt.net.is_lent());
+        assert!(!rt.yield_for_jupyter().await);
         drop(_in_flight);
         rt.note_request();
         assert!(
@@ -3294,6 +3294,7 @@ mod tests {
         rt.seed_config_for_test(c).await;
         rt.lease_tick(&leased(), &card()).await;
         assert_eq!(rt.status().await.state, ServerState::Ready);
+        assert!(!rt.net.is_lent());
     }
 
     #[test]

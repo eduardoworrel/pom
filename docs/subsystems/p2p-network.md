@@ -283,7 +283,11 @@ A JSON tagged enum (`serde(tag = "type")`) over UDP:
   unloaded; it does not mean the deployment went offline. `lent` (with `idle`)
   says its GPU is leased to a plugin (Jupyter) and it refuses to wake until the
   lease ends; planners skip it. `lent` is left out of the announce while false,
-  so the signature an older node recomputes is unchanged. New fields have
+  so the signature an older node recomputes is unchanged. Known mixed-version
+  behavior: while it is true, an older node drops the unknown field when it
+  re-serializes, the signature fails and it ignores the announce, so the lent
+  peer looks offline to older nodes until the lease ends - which also keeps
+  them from routing to it. New fields have
   `serde(default)` so an old node stays parseable in a mixed-version cluster.
 - **`PeerRequest`** - asks a known node for its peer list.
 - **`PeerList`** - answer with `Vec<PeerInfo>`, sliced by MTU (see below).

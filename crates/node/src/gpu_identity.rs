@@ -70,7 +70,9 @@ async fn probe() -> Vec<GpuId> {
                 .map(|e| e.file_name().to_string_lossy().into_owned())
                 .filter(|n| n.starts_with("card") && n[4..].bytes().all(|b| b.is_ascii_digit()))
                 .collect();
-            names.sort_by_key(|n| n[4..].parse::<u32>().unwrap_or(u32::MAX));
+            // Lexical, like llama-engine's `sysmon` (`card10` before `card2`):
+            // the indices here must be the ones `GpuSet` and the panel use.
+            names.sort();
             for name in names {
                 let device = std::path::Path::new("/sys/class/drm")
                     .join(name)
