@@ -191,10 +191,16 @@ existing peer calls.
 
 ### 5.8 Builder's calls already settled
 
-- The kernel sandbox is created by `pom-plugin-host` on the plugin's request
-  (a new host capability), since the plugin itself is already sandboxed and
-  may not create namespaces. In the published Docker image the baseline level
+- The kernel sandbox is applied by the plugin itself, as a second Landlock
+  and seccomp layer stacked on the plugin's own sandbox in the kernel's
+  `pre_exec` (Landlock layers stack without privileges). No
+  `pom-plugin-host` change. In the published Docker image the baseline level
   (no PID namespace) applies, as for plugins today.
+- Blocking the host's local network from kernels needs a network namespace;
+  Landlock filters ports, not addresses. Where an unprivileged network
+  namespace is available the kernel gets one with internet only; on the
+  baseline (the published Docker image) the local network stays reachable
+  and the lending screen says so.
 - The container option uses **rootless** Podman (or rootless Docker): the
   containers isolate the users, and the runtime itself runs without root, so
   the plugin never holds a root-equivalent socket. A rootful Docker socket
