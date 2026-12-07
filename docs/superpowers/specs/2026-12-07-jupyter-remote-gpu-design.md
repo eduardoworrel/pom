@@ -195,8 +195,11 @@ existing peer calls.
   (a new host capability), since the plugin itself is already sandboxed and
   may not create namespaces. In the published Docker image the baseline level
   (no PID namespace) applies, as for plugins today.
-- The container option stays off until the GPU machine's operator enables
-  access to Docker/Podman, stated in the screen as equivalent to root.
+- The container option uses **rootless** Podman (or rootless Docker): the
+  containers isolate the users, and the runtime itself runs without root, so
+  the plugin never holds a root-equivalent socket. A rootful Docker socket
+  is refused (whoever controls it can start a privileged container that
+  mounts the host). The option stays off until the operator enables it.
 - With Yield off, the admin sets limits for the Jupyter service on that
   machine (operator): **RAM, VRAM and processing** (CPU cores and a GPU
   compute share), as a total for the service and per session. RAM and CPU
@@ -206,8 +209,11 @@ existing peer calls.
   when the card is partitioned; on a card with neither (or a non-NVIDIA
   card) the VRAM and compute limits fall back to best-effort and the screen
   says so. A session that would exceed the service total is refused at open.
-- Yield acts per physical card (`gpu_ids`), not per node: a lease on one card
-  takes out only the deployment ranges on that card.
+- **Per card (operator):** the admin picks which cards of a machine are lent
+  to Jupyter; the others are never touched. Kernels see only lent cards
+  (`CUDA_VISIBLE_DEVICES` by UUID, and the container's device list). Yield
+  and the limits are set per card, and a lease on one card takes out only
+  the deployment ranges on that card (`gpu_ids`).
 
 ## 6. Left to the builder
 
@@ -231,6 +237,8 @@ existing peer calls.
 | Yield off | Admin-set RAM, VRAM and processing limits for the Jupyter service (total and per session). |
 | Idle | Closed after the idle timeout without execution. |
 | Network in kernels | Allowed outbound; per-user writable environment. |
+| Cards | The admin chooses which cards of a machine are lent; yield and limits per card. |
+| Container runtime | Rootless Podman/Docker only. |
 | Billing | Later; usage recorded per session from v1. |
 
 ## 8. Out of scope
