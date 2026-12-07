@@ -33,6 +33,14 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   version 11): a queue on the panel's top window that `routes/Chat.tsx` drains while
   mounted (`subscribeChatInbox`), sending a turn or filling the composer; with no
   Chat mounted it opens `/chat`.
+- `chatAsk.ts` - `askChat`, a plugin's turn answered without the Chat screen
+  (`plugin(code).chat.ask`, host version 12): streams `/v1/chat/completions`
+  with the chat key and keeps the turns in the plugin's conversation
+  (`ChatSession.askedBy`) through `chatStore.ts` `saveChatSession`, which
+  writes outside React and tells every `useChatSessions` with a same-tab event.
+- `voiceLeader.ts` - which tab of the browser may listen to the microphone
+  (`plugin(code).voice.leader`, host version 12): the tab focused last leads,
+  over a `BroadcastChannel`; tests in `voiceLeader.test.ts`.
 - `api.ts` - fetch wrapper over relative paths with same-origin credentials,
   connection-key auth, administrative-password auth only for `/api/ui/**`,
   `/api/transfer/**` and `/admin/**`, conditional JSON GETs with ETag caching, the SSE reader and the deployment

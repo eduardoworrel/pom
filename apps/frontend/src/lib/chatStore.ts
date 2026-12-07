@@ -171,6 +171,8 @@ export interface ChatSession {
    * machine (Goose) answered it: `<plugin>/<agent>` and the agent's session id.
    */
   agent?: { key: string; sessionId: string };
+  /** The plugin whose questions this conversation keeps (`chat.ask`, `lib/chatAsk.ts`). */
+  askedBy?: string;
   messages: ChatMessage[];
   updatedAt: string;
 }
@@ -255,6 +257,19 @@ function write(sessions: ChatSession[]) {
   }
 }
 
+/** Same-tab twin of the `storage` event: a write outside React (`chat.ask`) reaches every `useChatSessions`. */
+const SESSIONS_CHANGED = "pom-chat-sessions-changed";
+
+/** The saved conversations, newest first. */
+export const readChatSessions = read;
+
+/** Saves `session` first in the history, outside React, and tells the mounted lists. */
+export function saveChatSession(session: ChatSession) {
+  const stamped = { ...session, updatedAt: new Date().toISOString() };
+  write([stamped, ...read().filter((s) => s.id !== session.id)]);
+  window.dispatchEvent(new Event(SESSIONS_CHANGED));
+}
+
 function createStreamUpdateScheduler(publish: () => void) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
@@ -330,8 +345,13 @@ export function useChatSessions() {
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE) setSessions(read());
     };
+    const onLocal = () => setSessions(read());
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(SESSIONS_CHANGED, onLocal);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(SESSIONS_CHANGED, onLocal);
+    };
   }, []);
 
   const persist = useCallback((next: ChatSession[]) => {
@@ -403,6 +423,13 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   const [streamingSessionId, setStreamingSessionId] = useState<string | null>(null);
   const [lastStreamResult, setLastStreamResult] = useState<ChatStreamResult | null>(null);
   activeSessionId.current = session.id;
+
+  // A plugin's `chat.ask` writes its conversation outside React: the open one follows.
+  useEffect(() => {
+    const stored = sessions.find((s) => s.id === session.id);
+    if (stored?.askedBy && stored.updatedAt !== session.updatedAt && streamingSessionId !== session.id) setSession(stored);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessions]);
 
   const registerBeforeChange = useCallback((handler: (kind: "select" | "new" | "delete") => void) => {
     beforeChange.current = handler;

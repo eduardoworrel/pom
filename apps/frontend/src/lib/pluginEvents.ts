@@ -19,6 +19,8 @@
  */
 import { audioModels, transcribe } from "./chatAudio";
 import { postToChat } from "./chatInbox";
+import { askChat } from "./chatAsk";
+import { voiceLeader } from "./voiceLeader";
 import { setPluginWindowActions, type WindowAction } from "./windowActions";
 import { randomId as newId } from "./id";
 import { api } from "./api";
@@ -462,6 +464,24 @@ export function scopedPluginApi(code: string) {
     chat: {
       send: (text: string, options: { submit?: boolean } = {}) =>
         postToChat(text, { submit: options.submit ?? true, from: code }),
+      /**
+       * A turn answered by the network's model without the Chat screen (host
+       * version 12, `lib/chatAsk.ts`): resolves with the whole reply; the
+       * turns are kept in this plugin's conversation of the Chat history.
+       */
+      ask: (text: string, options: { model?: string; signal?: AbortSignal } = {}) =>
+        askChat(text, { from: code, model: options.model, signal: options.signal }),
+    },
+    /**
+     * Whether this tab is the one of the browser that listens to the
+     * microphone (host version 12, `lib/voiceLeader.ts`); `onChange` hears it
+     * change, and the returned function stops listening.
+     */
+    voice: {
+      leader: (onChange?: (leading: boolean) => void) => {
+        const { leading, unsubscribe } = voiceLeader(onChange);
+        return { leading, unsubscribe };
+      },
     },
   };
 }

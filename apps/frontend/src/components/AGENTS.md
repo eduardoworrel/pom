@@ -178,6 +178,10 @@ Per-file list:
   from the plugin registry; while loading, without a claimant, or when the
   module fails to load or render, the slot shows its fallback (nothing by
   default) so a broken plugin never breaks the host screen.
+- `ShellOverlay.tsx` - the `shell.overlay` slot (host version 12), mounted
+  once in `App.tsx`'s shell (not in a dock window's frame): the claimant drawn
+  over every screen in a `fixed`, pointer-transparent layer under the dialogs
+  (`z-[60]`, `Modal` is `z-[70]`). The voice assistant draws itself there.
 ## Chat, history and shared tables
 
 - The Chat has no agent picker: when a plugin of this machine serves an ACP

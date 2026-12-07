@@ -395,6 +395,7 @@ error card. Hosts ignore slot ids they do not offer.
 | Slot | Where | Props |
 |---|---|---|
 | `chat.telemetry` | end of the compact telemetry line under each Chat answer (not for `visitor`, not while streaming) | `ChatTelemetrySlotProps` in `lib/chatTelemetry.ts`: `messageId`, `trace`, `timings`, `source`, `environment` (cluster snapshot, network RTT, runtimes - fetched only while a plugin claims the slot), `model`, `onAsk({visibleText, requestContent})`, `askDisabled` |
+| `shell.overlay` | over every screen of the shell, mounted once per tab (`components/ShellOverlay.tsx`, never inside a dock window's frame), host version 12 | none. The wrapper is `fixed inset-0` with `pointer-events: none`: the component positions itself and gives its own elements `pointer-events: auto`. The claimant should be `resident`, since the slot mounts on every screen |
 
 ~~~json
 {
@@ -962,6 +963,26 @@ panel's top window, so a screen in a dock window's iframe reaches the main
 Chat, and a message waits (the Chat screen is opened) until the Chat is
 mounted. Text beginning with `@<code>` is routed by the Chat like a typed
 mention. The Whisper plugin's voice commands use the three.
+
+## The voice assistant's calls (host version 12)
+
+`plugin(code).chat.ask(text, {model?, signal?})` runs a turn without the Chat
+screen and resolves with `{text, model, session}` once the reply ends
+(`lib/chatAsk.ts`): it streams `/v1/chat/completions` with this node's chat
+key, on the model asked for, else the model of the latest conversation if the
+network still serves it, else the first of `/v1/models`. The turns are kept
+in one conversation of the Chat history per plugin (`ChatSession.askedBy`,
+titled `<code>: voice`), whose last 12 turns go with the next question; an
+open Chat on that conversation follows the writes (`saveChatSession`
+dispatches a same-tab event `useChatSessions` listens to). A failure rejects
+with the node's reason, which also stays on the reply.
+
+`plugin(code).voice.leader(onChange?)` answers `{leading, unsubscribe}`:
+whether this tab is the one of the browser that may listen to the microphone
+(`lib/voiceLeader.ts`). The tab focused last leads; the others hear its claim
+on a `BroadcastChannel` and step down, a new unfocused tab leads only when no
+leader answers within 300 ms, and a leader that closes hands over to a visible
+tab. `shell.overlay` (the slot table above) is where an assistant draws itself.
 
 ## Events and notifications (`pom-plugin-events/v1`)
 

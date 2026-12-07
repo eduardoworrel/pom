@@ -246,7 +246,7 @@ describe("pom-plugin-events/v1", () => {
     });
 
     it("is host version 8, with api.post", () => {
-      expect(buildPluginHost().version).toBe(11);
+      expect(buildPluginHost().version).toBe(12);
       expect(typeof buildPluginHost().components.Terminal).toBe("function");
       expect(typeof buildPluginHost().api.post).toBe("function");
     });

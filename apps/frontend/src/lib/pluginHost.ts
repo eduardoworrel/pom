@@ -34,6 +34,11 @@
  * language})`: the network's speech-to-text models through this node's chat
  * key, `lib/chatAudio.ts`) and `plugin(code).chat.send(text, {submit})`, which
  * hands text to the POM Chat as a turn or into the composer (`lib/chatInbox.ts`).
+ * Version 12 adds `plugin(code).chat.ask(text, {model})`, a turn answered
+ * without the Chat screen that resolves with the reply (`lib/chatAsk.ts`),
+ * `plugin(code).voice.leader(onChange)`, whether this tab is the browser's one
+ * that listens to the microphone (`lib/voiceLeader.ts`), and the shell slot
+ * `shell.overlay`, mounted once over every screen (`components/ShellOverlay.tsx`).
  */
 import * as React from "react";
 import * as ReactDOM from "react-dom";
@@ -61,7 +66,7 @@ import {
 } from "./pluginEvents";
 import { signalPluginReady } from "./pluginReady";
 
-export const PLUGIN_HOST_VERSION = 11;
+export const PLUGIN_HOST_VERSION = 12;
 
 /**
  * Compatibility for plugins built against host version 2, which rendered the
