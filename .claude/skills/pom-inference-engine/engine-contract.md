@@ -76,7 +76,9 @@ screen route may stay for direct links. vLLM and Avalon are the references.
 
 While the plugin serves, the node announces `engine/plugin-v1:<code>` (and
 `engine/plugin-role-v1:<role>` for a role) instead of the hidden-state
-capabilities, so no gateway plans it as a llama.cpp hop.
+capabilities, so no gateway plans it as a llama.cpp hop. It also announces
+`engine/plugin-routes-v1`: it takes the internal route that carries a
+declared route from another machine's gateway (below).
 
 ## Generation (`POST /pom/generate` on `engine.upstream`)
 
@@ -121,7 +123,9 @@ body, unchanged, to `POST /pom/route/<path>` on `engine.upstream` with the same
 `content-type` and body (it is streamed back as is). The node reads nothing but
 `model`, counts no tokens (the audit records bytes, duration and status) and
 never calls a path the service did not declare. Close the request when the
-connection drops.
+connection drops. Between machines the gateway posts the body to the target's
+`/api/internal/plugins/<code>/engine/route/<path>` (signed, JSON), and the
+target posts it to its own engine, so the plugin still sees loopback only.
 
 ## Typed decisions (`probe`)
 

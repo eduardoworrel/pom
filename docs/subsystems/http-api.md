@@ -1044,7 +1044,11 @@ woken in parallel, with a 15-minute ceiling for the barrier.
 A model served by a plugin's inference service (`inference.md`, section 7.1)
 runs through `POST /api/internal/plugins/:code/engine/generate` on the machine
 that serves it: a signed call from a live peer, whose NDJSON answer streams
-back from the plugin's loopback generation server. Its conversation sessions
+back from the plugin's loopback generation server. A route its service
+declares (`POST /v1/engines/:code/*path`) travels as
+`POST /api/internal/plugins/:code/engine/route/*path` (body up to 64 MiB, the
+engine's status, `content-type` and body streamed back), to a machine that
+announces `engine/plugin-routes-v1`. Its conversation sessions
 travel the same way: `POST /api/internal/plugins/:code/engine/session/file?key=&kind=`
 (one raw file, up to 1 GiB, `kind` = `full`, `delta`, `full_ids` or `delta_meta`)
 and `POST /api/internal/plugins/:code/engine/session/apply` (`{key}`), with the

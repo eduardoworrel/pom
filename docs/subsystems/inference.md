@@ -2623,7 +2623,7 @@ runs it through that plugin or fails.
   `engine.unload`; an `error` state, or `idle` after the engine had served,
   ends the generation with the plugin's reason and the supervisor restarts it
   within its budget. While a plugin engine serves, the node announces
-  `engine/plugin-v1:<code>` (and the p2p tunnel capability) instead of the
+  `engine/plugin-v1:<code>` (and `engine/plugin-routes-v1`, and the p2p tunnel capability) instead of the
   frame, relay and speculation capabilities, so no gateway can plan it as a
   hidden-state hop. `Network::plugin_engine_capabilities` is that rule, and
   every builder of the node's capabilities uses it: the announce, the
@@ -2678,11 +2678,19 @@ runs it through that plugin or fails.
   authenticates the key like the rest of `/v1`, reads only `model`, resolves
   it as chat does (`model@network`, `model_not_found`, `ambiguous_model`),
   plans it (`resolve_plan_for_model_from_head`) and requires that
-  `plugin_of_plan` names `:code` (409 `engine_mismatch` otherwise). On the
-  machine that serves the model, the body goes unchanged to the engine's
+  `plugin_of_plan` names `:code` (409 `engine_mismatch` otherwise). When the
+  gateway itself serves the model, the body goes unchanged to the engine's
   loopback server at `POST /pom/route/<path>` with the bearer token of
   `engine.upstream`; a path the service does not declare is a 404
-  (`route_not_declared`). The engine's status and `content-type` come back
+  (`route_not_declared`). When another machine serves it, the gateway posts the
+  body, signed, to `POST /api/internal/plugins/:code/engine/route/*path` on
+  that machine (`plugin_engine_route::internal_route`: signed live peer, body
+  up to 64 MiB, the same `check_peer_call` as the generation route), which
+  checks the path against its own service, counts the request for idle
+  unloading and posts it to its engine; the gateway posts only to a machine
+  that announces `engine/plugin-routes-v1` (409 `engine_routes_unsupported`
+  otherwise), so a network that mixes versions keeps working. The engine's
+  status and `content-type` come back
   with its body, streamed; when the client goes away the request to the engine
   is dropped. A route has no prompt, so the gateway counts no tokens: the
   request audit records the route (`/v1/engines/<code>/<path>`), model, machine,

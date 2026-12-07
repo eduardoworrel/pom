@@ -411,7 +411,10 @@ inference service runs a whole model instead through `plugin_engine.rs`.
   reads only the body's `model`, plans it (`resolve_plan_for_model_from_head`), requires
   `plugin_of_plan` to name `:code` and the service to declare `path`, and posts the body unchanged to the
   engine's `POST /pom/route/<path>` (`plugin_engine::post_local`), streaming its status, `content-type` and
-  body back. `Relayed` counts the bytes that pass and writes the request to the audit when the stream ends
+  body back; when the model is on another machine it posts the body, signed (`control_post_bytes`), to
+  `internal_route` there (`POST /api/internal/plugins/:code/engine/route/*path`), which checks the path against
+  its own service, and only if that peer announces `ROUTES_CAPABILITY` (`engine/plugin-routes-v1`, announced
+  beside `engine/plugin-v1:<code>`). `Relayed` counts the bytes that pass and writes the request to the audit when the stream ends
   or is dropped (`gateway::record_finished`). No prompt, so no tokens: `quota::admit` counts one request.
 - `plugin_engine.rs` - whole-model inference by a plugin's inference service
   (`RuntimeParams::inference_service`, for example `"strata"`). On the target
@@ -424,7 +427,7 @@ inference service runs a whole model instead through `plugin_engine.rs`.
   `engine.unload` when the generation ends; an `error` state, or `idle` after
   having served, ends the generation so the supervisor restarts it within its
   budget. While it runs, `Network::set_external_engine` makes the announce
-  carry only `engine/plugin-v1:<code>` (plus the tunnel capability), never the
+  carry only `engine/plugin-v1:<code>` (plus `engine/plugin-routes-v1` and the tunnel capability), never the
   hidden-state capabilities. On the gateway, `plugin_of_plan` recognises a
   plan whose steps are all whole slices served that way, and `generate` posts
   the rendered prompt to its last step's generation route (locally through `engine.upstream`, remotely

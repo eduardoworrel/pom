@@ -17,6 +17,12 @@
 //! engine's status and `content-type` come back with its body, streamed. When
 //! the client goes away the request to the engine is dropped.
 //!
+//! A model on another machine is reached through `POST
+//! /api/internal/plugins/:code/engine/route/*path` on that machine
+//! ([`internal_route`], signed like every node-to-node call), which checks the
+//! path against its own service and posts it to its own engine; the gateway
+//! posts it only to a machine that announces `engine/plugin-routes-v1`.
+//!
 //! The gateway does not understand the body, so it cannot count tokens: the
 //! request audit records the route, model, machine, status, bytes and
 //! duration, and the quota check counts one request (`quota::admit`, no
@@ -280,6 +286,7 @@ pub(crate) async fn engine_route(
     // In flight on the serving machine until the stream ends: the dashboard and the planner's queue read it.
     let load = state.loads.acquire(&node_id).await;
     let bytes_in = body.len() as u64;
+    let mut local = true;
     let response = if node_id == state.network.node_id {
         if !declares(&state, &code, &path).await {
             return call.reject(
@@ -302,13 +309,55 @@ pub(crate) async fn engine_route(
             }
         }
     } else {
-        return call.reject(
-            StatusCode::NOT_IMPLEMENTED,
-            "remote_not_available",
-            format!("the model '{model}' is served by another machine, which this node does not reach for engine routes yet"),
-        );
+        // The machine that serves the model is another one: its own node checks the route and posts it.
+        let Some(peer) = state
+            .all_peers()
+            .await
+            .into_iter()
+            .find(|peer| peer.node_id == node_id)
+        else {
+            return call.reject(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "engine_unavailable",
+                format!("the machine serving this model ({node_id}) is not reachable"),
+            );
+        };
+        if !peer
+            .inference_frame_capabilities
+            .iter()
+            .any(|cap| cap == crate::plugin_engine::ROUTES_CAPABILITY)
+        {
+            return call.reject(
+                StatusCode::CONFLICT,
+                "engine_routes_unsupported",
+                format!(
+                    "the machine serving this model ({node_id}) runs a POM that does not take engine routes"
+                ),
+            );
+        }
+        match state
+            .control_post_bytes(
+                &peer,
+                &format!("/api/internal/plugins/{code}/engine/route/{path}"),
+                body.to_vec(),
+                crate::plugin_engine::GENERATION_TIMEOUT,
+            )
+            .await
+        {
+            Ok(response) => {
+                local = false;
+                response
+            }
+            Err(error) => {
+                return call.reject(
+                    StatusCode::BAD_GATEWAY,
+                    "engine_unavailable",
+                    format!("the machine serving this model did not answer: {error}"),
+                )
+            }
+        }
     };
-    relay(response, call, node_id, code, bytes_in, load, true)
+    relay(response, call, node_id, code, bytes_in, load, local)
 }
 
 /// The engine's answer as the client's: its status and `content-type`, its body streamed.
@@ -360,6 +409,67 @@ fn relay(
                 "the engine's answer could not be relayed",
             )
         })
+}
+
+/// `POST /api/internal/plugins/:code/engine/route/*path`: a gateway of this network posts a route of this node's
+/// plugin engine (`engine_route`, on another machine). Only a signed call from a live peer gets through; this node
+/// is the one that knows what its service declares, so it checks `path` itself, then posts the body unchanged to
+/// the engine and streams the answer back with its status and `content-type`. The gateway audits the request.
+pub(crate) async fn internal_route(
+    auth: crate::auth::InternalNodeAuth,
+    State(state): State<GatewayState>,
+    Path((code, path)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    if let Err(response) = crate::plugin_engine::check_peer_call(&auth, &state, &code).await {
+        return response;
+    }
+    if body.len() > crate::plugin_engine::MAX_GENERATION_BODY {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", "body too large");
+    }
+    let path = path.trim_start_matches('/');
+    if !crate::plugin_services::valid_route_path(path) || !declares(&state, &code, path).await {
+        return error(
+            StatusCode::NOT_FOUND,
+            "route_not_declared",
+            format!("the engine of plugin '{code}' declares no route '{path}'"),
+        );
+    }
+    // The gateway that took the request marked only its own runtime; without this the serving node counts none of
+    // its work and unloads mid-session.
+    state.runtime.note_request();
+    let response = match crate::plugin_engine::post_local(
+        &state.plugins,
+        &code,
+        &format!("route/{path}"),
+        body.to_vec(),
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(message) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "engine_unavailable",
+                message,
+            )
+        }
+    };
+    let status =
+        StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let stream = crate::engine_telemetry::track(&code, response.bytes_stream());
+    let mut builder = Response::builder().status(status);
+    if let Some(content_type) = content_type {
+        builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
+    }
+    builder
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY, "stream", "the engine's answer could not be relayed"))
 }
 
 #[cfg(test)]
@@ -436,10 +546,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_model_on_another_machine_is_not_reached_yet() {
+    async fn a_machine_that_cannot_take_routes_is_not_called() {
+        // a peer that serves the model with the engine but does not announce `engine/plugin-routes-v1`
         let peer = serving("gpu", "m", &["engine/plugin-v1:s1s2"]);
         let state = testkit::state_with("eu", vec![peer]).await;
         let response = call(&state, "s1s2", "decide", r#"{"model":"m"}"#).await;
-        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body = testkit::body_of(response).await;
+        assert_eq!(body["error"]["code"], "engine_routes_unsupported");
+    }
+
+    #[tokio::test]
+    async fn a_peer_call_without_a_signature_is_refused() {
+        let state = testkit::state_with("eu", vec![]).await;
+        let response = internal_route(
+            crate::auth::InternalNodeAuth { principal: None },
+            State(state),
+            Path(("s1s2".into(), "decide".into())),
+            Bytes::from_static(b"{}"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 }
