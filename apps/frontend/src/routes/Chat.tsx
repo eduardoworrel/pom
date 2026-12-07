@@ -112,6 +112,7 @@ import { useToast } from "../lib/toast";
 import { ChatImageGrid } from "../components/ChatImageGrid";
 import { startChatImage } from "../lib/chatImage";
 import { audioModels, isAudioFile, MAX_AUDIO_BYTES, transcribe } from "../lib/chatAudio";
+import { subscribeChatInbox } from "../lib/chatInbox";
 import { generateImageTool, imageCallOf, sizeFor, workflowCallOf, workflowTools, type ToolCall } from "../lib/chatImageTool";
 import { WorkflowForm, type WorkflowValues } from "../components/WorkflowForm";
 import { useI18n } from "../i18n/provider";
@@ -1879,6 +1880,19 @@ function ChatScreen() {
       upsert(live);
     }
   }
+
+  // Text a plugin hands to the Chat (`lib/chatInbox.ts`, the Whisper plugin's
+  // voice commands): a turn, or the composer.
+  const inboxSendRef = useRef<typeof send>();
+  inboxSendRef.current = send;
+  useEffect(
+    () =>
+      subscribeChatInbox((message) => {
+        if (message.submit) void inboxSendRef.current?.({ visibleText: message.text });
+        else setDraft((current) => (current ? `${current} ${message.text}` : message.text));
+      }),
+    [],
+  );
 
   async function send(options?: { visibleText?: string; requestContent?: string; events?: PluginEvent[] }) {
     const events = options?.events;
