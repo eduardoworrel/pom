@@ -595,7 +595,7 @@ mod yield_jupyter_tests {
         let on: RuntimeParams =
             serde_json::from_value(serde_json::json!({"yield_gpu_to_jupyter": true})).unwrap();
         assert!(on.yield_gpu_to_jupyter);
-        let cfg = NodeConfig::from(&on);
+        let cfg = NodeConfig::from_params(&on, false);
         assert!(cfg.yield_gpu_to_jupyter);
         assert!(RuntimeParams::from(&cfg).yield_gpu_to_jupyter);
     }
