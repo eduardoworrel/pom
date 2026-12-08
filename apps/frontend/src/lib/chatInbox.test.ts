@@ -64,4 +64,23 @@ describe("chat inbox", () => {
     await expect(reply).resolves.toEqual({ text: "", error: "busy" });
     stop();
   });
+
+  it("tells the plugin the reply's text while it is written", async () => {
+    let message: ChatInboxMessage | null = null;
+    const stop = subscribeChatInbox((m) => (message = m));
+    const seen: string[] = [];
+    const reply = postToChat("abre", { from: "jarvis", onProgress: (text) => seen.push(text) });
+    chatTurnStarted(message!, "p1", "s9");
+    const store: Record<string, { content: string }> = { p1: { content: "" } };
+    const find = (_s: string, id: string) => store[id];
+    chatTurnsSettled(find, "s9");
+    store.p1 = { content: "[voice] Abrindo o Harness. [/voice]" };
+    chatTurnsSettled(find, "s9");
+    chatTurnsSettled(find, "s9");
+    store.p1 = { content: "[voice] Abrindo o Harness. [/voice]\n\nPronto." };
+    chatTurnsSettled(find, null);
+    await expect(reply).resolves.toEqual({ text: "[voice] Abrindo o Harness. [/voice]\n\nPronto." });
+    expect(seen).toEqual(["[voice] Abrindo o Harness. [/voice]"]);
+    stop();
+  });
 });

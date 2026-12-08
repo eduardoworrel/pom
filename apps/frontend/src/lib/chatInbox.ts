@@ -20,6 +20,8 @@ export interface ChatInboxMessage {
   instruction?: string;
   /** Called once with the reply (submitted messages only). */
   answer?: (reply: ChatReply) => void;
+  /** Called with the reply's text so far while it is written (tool rounds included). */
+  progress?: (text: string) => void;
 }
 
 /** The Chat's answer to a turn a plugin started, or to an event of its conversation. */
@@ -38,6 +40,9 @@ interface Waiter {
   replyId: string;
   sessionId: string;
   answer: (reply: ChatReply) => void;
+  progress?: (text: string) => void;
+  /** The text last handed to `progress`. */
+  shown?: string;
   /**
    * Its stream was seen running. The Chat adds the empty reply before the
    * stream starts (it first lists the plugin tools), so "not streaming" alone
@@ -77,7 +82,7 @@ function inbox(): Inbox {
  */
 export function postToChat(
   text: string,
-  options: { submit?: boolean; from: string; instruction?: string },
+  options: { submit?: boolean; from: string; instruction?: string; onProgress?: (text: string) => void },
 ): Promise<ChatReply> {
   const submit = options.submit ?? true;
   const body = text.slice(0, MAX_TEXT);
@@ -91,6 +96,7 @@ export function postToChat(
     from: options.from,
     ...(instruction ? { instruction } : {}),
     ...(submit ? { answer } : {}),
+    ...(submit && options.onProgress ? { progress: options.onProgress } : {}),
   };
   if (!submit) answer({ text: "" });
   deliver(message);
@@ -111,7 +117,7 @@ function deliver(message: ChatInboxMessage) {
 export function chatTurnStarted(message: ChatInboxMessage, replyId: string, sessionId: string): void {
   if (!message.answer) return;
   const box = inbox();
-  (box.waiters ??= []).push({ replyId, sessionId, answer: message.answer });
+  (box.waiters ??= []).push({ replyId, sessionId, answer: message.answer, progress: message.progress });
   (box.spokenIn ??= new Map()).set(sessionId, message.from);
 }
 
@@ -147,6 +153,15 @@ export function chatTurnsSettled(
   box.waiters = box.waiters.filter((waiter) => {
     if (waiter.sessionId === streamingSessionId) {
       waiter.streamed = true;
+      const partial = waiter.progress ? find(waiter.sessionId, waiter.replyId)?.content : undefined;
+      if (partial && partial !== waiter.shown) {
+        waiter.shown = partial;
+        try {
+          waiter.progress!(partial);
+        } catch {
+          // the plugin's handler failed: the turn goes on
+        }
+      }
       return true;
     }
     const reply = find(waiter.sessionId, waiter.replyId);

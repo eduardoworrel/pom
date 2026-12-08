@@ -468,13 +468,18 @@ export function scopedPluginApi(code: string) {
        * once the turn ends, tool rounds included (`{text, error?}`), and
        * `instruction` goes to the model with the turn without being shown
        * ("answer in one short sentence"). The turn is the open conversation of
-       * the Chat, with its plugin tools and events.
+       * the Chat, with its plugin tools and events. `onProgress` hears the
+       * reply's text so far while it is written, across its tool rounds.
        */
-      send: (text: string, options: { submit?: boolean; instruction?: string } = {}) =>
+      send: (
+        text: string,
+        options: { submit?: boolean; instruction?: string; onProgress?: (text: string) => void } = {},
+      ) =>
         postToChat(text, {
           submit: options.submit ?? true,
           from: code,
           instruction: typeof options.instruction === "string" ? options.instruction : undefined,
+          onProgress: typeof options.onProgress === "function" ? options.onProgress : undefined,
         }),
       /**
        * The Chat answered again in a conversation this plugin spoke in,

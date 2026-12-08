@@ -974,7 +974,9 @@ Chat's own, in its open conversation, with its model, plugin tools and events;
 it leaves the person's draft and attachments alone. A turn waits its time in
 the Chat, one at a time and each after the previous one's reply: while the
 Chat answers, has no model yet or has not read its plugin tools (it was just
-opened). After two minutes still waiting it resolves with an `error`. `chat.onReply(handler)`
+opened). After two minutes still waiting it resolves with an `error`. `onProgress` hears the reply's text so far while
+it is written, across its tool rounds (the voice assistant says each step the
+model announces). `chat.onReply(handler)`
 hears the Chat's later replies to events of a conversation the plugin sent a
 turn in (`followUp: true`), so a voice assistant can say that an agent it had
 started finished. `routes/Chat.tsx` reports the turn (`chatTurnStarted`, or
