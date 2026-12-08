@@ -9,6 +9,7 @@
  * screen and size; a chevron at its end hides it, leaving a thin bar at the
  * bottom edge that brings it back. The choice is kept in this browser.
  */
+import { ShellDockSlot } from "../ShellSlots";
 import { ChevronDown, Settings2, X } from "lucide-react";
 import { storageKey } from "../../lib/brand";
 import clsx from "clsx";
@@ -322,6 +323,8 @@ export function Dock() {
           {pinned.length > 0 && closable.length > 0 && divider("apps-divider")}
           {closable.map(tile)}
         </ul>
+        {/* A plugin's badge on the dock's right (`shell.dock`). */}
+        <ShellDockSlot />
         <button
           type="button"
           data-testid="dock-hide"

@@ -15,6 +15,8 @@ export interface ChatAnswer {
 }
 
 const MAX_TEXT = 16_000;
+/** The longest instruction a plugin may send with a turn. */
+const MAX_SYSTEM = 2000;
 /** Turns of the conversation sent with a question: enough context, short prompts. */
 const HISTORY_TURNS = 12;
 
@@ -48,7 +50,7 @@ async function pickModel(asked?: string): Promise<string> {
 /** Sends `text` as a turn and resolves with the whole reply. */
 export async function askChat(
   text: string,
-  options: { from: string; model?: string; signal?: AbortSignal },
+  options: { from: string; model?: string; system?: string; signal?: AbortSignal },
 ): Promise<ChatAnswer> {
   const question = text.slice(0, MAX_TEXT).trim();
   if (!question) throw new Error("empty question");
@@ -69,7 +71,12 @@ export async function askChat(
         session: session.id,
         stream: true,
         thinking_enabled: false,
-        messages: history.map((message) => ({ role: message.role, content: message.content })),
+        messages: [
+          // How to answer (a voice assistant asks for short replies); sent with
+          // every turn, never kept in the conversation.
+          ...(options.system?.trim() ? [{ role: "system", content: options.system.trim().slice(0, MAX_SYSTEM) }] : []),
+          ...history.map((message) => ({ role: message.role, content: message.content })),
+        ],
       },
       options.signal,
     )) {

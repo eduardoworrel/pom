@@ -469,9 +469,11 @@ export function scopedPluginApi(code: string) {
        * A turn answered by the network's model without the Chat screen (host
        * version 12, `lib/chatAsk.ts`): resolves with the whole reply; the
        * turns are kept in this plugin's conversation of the Chat history.
+       * `system` (host version 14) is an instruction sent with the turn and
+       * not kept, such as asking for short spoken replies.
        */
-      ask: (text: string, options: { model?: string; signal?: AbortSignal } = {}) =>
-        askChat(text, { from: code, model: options.model, signal: options.signal }),
+      ask: (text: string, options: { model?: string; system?: string; signal?: AbortSignal } = {}) =>
+        askChat(text, { from: code, model: options.model, system: options.system, signal: options.signal }),
     },
     /**
      * Whether this tab is the one of the browser that listens to the

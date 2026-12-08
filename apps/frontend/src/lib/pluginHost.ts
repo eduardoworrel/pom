@@ -42,6 +42,8 @@
  * Version 13 adds `plugin(code).speech` (`voices()`, `speak(text, {voice,
  * speed})` -> WAV blob): the network's text to speech voices through this
  * node's chat key (`lib/chatSpeech.ts`, the TTS plugin).
+ * Version 14 adds the `shell.toolbar` and `shell.dock` slots
+ * (`components/ShellSlots.tsx`) and `chat.ask`'s `system` instruction.
  */
 import * as React from "react";
 import * as ReactDOM from "react-dom";
@@ -69,7 +71,7 @@ import {
 } from "./pluginEvents";
 import { signalPluginReady } from "./pluginReady";
 
-export const PLUGIN_HOST_VERSION = 13;
+export const PLUGIN_HOST_VERSION = 14;
 
 /**
  * Compatibility for plugins built against host version 2, which rendered the

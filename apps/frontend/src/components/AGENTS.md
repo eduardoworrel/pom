@@ -182,6 +182,11 @@ Per-file list:
   once in `App.tsx`'s shell (not in a dock window's frame): the claimant drawn
   over every screen in a `fixed`, pointer-transparent layer under the dialogs
   (`z-[60]`, `Modal` is `z-[70]`). The voice assistant draws itself there.
+- `ShellSlots.tsx` - the `shell.toolbar` slot (in `Topbar`, before the
+  Notification Center's date and time) and the `shell.dock` slot (in
+  `pieces/Dock.tsx`, after the dock's row), host version 14: the voice
+  assistant's microphone switch and its compact listening badge. Tests in
+  `ShellSlots.test.tsx`.
 ## Chat, history and shared tables
 
 - The Chat has no agent picker: when a plugin of this machine serves an ACP

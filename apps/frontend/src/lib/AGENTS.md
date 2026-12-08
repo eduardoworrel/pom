@@ -41,6 +41,7 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   with the chat key and keeps the turns in the plugin's conversation
   (`ChatSession.askedBy`) through `chatStore.ts` `saveChatSession`, which
   writes outside React and tells every `useChatSessions` with a same-tab event.
+  An optional `system` instruction (host version 14) goes first and is not kept.
 - `voiceLeader.ts` - which tab of the browser may listen to the microphone
   (`plugin(code).voice.leader`, host version 12): the tab focused last leads,
   over a `BroadcastChannel`; tests in `voiceLeader.test.ts`.

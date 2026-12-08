@@ -48,6 +48,14 @@ describe("askChat", () => {
     expect(sent.messages.map((m) => m.content)).toEqual(["um", "primeira", "dois"]);
   });
 
+  it("sends the plugin's instruction first and does not keep it", async () => {
+    streamSse.mockReturnValueOnce(chunks("Curto."));
+    await askChat("explica", { from: "jarvis", system: "Answer in one short sentence." });
+    const sent = streamSse.mock.calls[0][1] as { messages: Array<{ role: string; content: string }> };
+    expect(sent.messages[0]).toEqual({ role: "system", content: "Answer in one short sentence." });
+    expect(readChatSessions()[0].messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
   it("rejects with the node's reason and keeps it on the reply", async () => {
     streamSse.mockImplementationOnce(() => {
       throw new Error("no deployment serves qwen");

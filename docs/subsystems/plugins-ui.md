@@ -396,6 +396,8 @@ error card. Hosts ignore slot ids they do not offer.
 |---|---|---|
 | `chat.telemetry` | end of the compact telemetry line under each Chat answer (not for `visitor`, not while streaming) | `ChatTelemetrySlotProps` in `lib/chatTelemetry.ts`: `messageId`, `trace`, `timings`, `source`, `environment` (cluster snapshot, network RTT, runtimes - fetched only while a plugin claims the slot), `model`, `onAsk({visibleText, requestContent})`, `askDisabled` |
 | `shell.overlay` | over every screen of the shell, mounted once per tab (`components/ShellOverlay.tsx`, never inside a dock window's frame), host version 12 | none. The wrapper is `fixed inset-0` with `pointer-events: none`: the component positions itself and gives its own elements `pointer-events: auto`. The claimant should be `resident`, since the slot mounts on every screen |
+| `shell.toolbar` | the top bar, before the date and time (`components/ShellSlots.tsx`), host version 14 | none. Drawn inline at the bar's 24 px height: one or two icon buttons. Claim it from a `resident` plugin |
+| `shell.dock` | inside the dock's row, on its right, before the hide chevron (`components/ShellSlots.tsx`), host version 14 | none. Takes no room while the component renders nothing and hides with the dock; keep it about the height of a dock icon |
 
 ~~~json
 {
@@ -975,7 +977,13 @@ in one conversation of the Chat history per plugin (`ChatSession.askedBy`,
 titled `<code>: voice`), whose last 12 turns go with the next question; an
 open Chat on that conversation follows the writes (`saveChatSession`
 dispatches a same-tab event `useChatSessions` listens to). A failure rejects
-with the node's reason, which also stays on the reply.
+with the node's reason, which also stays on the reply. Host version 14 adds
+`system`: an instruction sent as the first message of the turn and never
+kept in the conversation (the assistant asks for short spoken replies).
+
+Slots of one plugin load the same module URL, so `shell.overlay`,
+`shell.toolbar` and `shell.dock` share the module's state: the assistant keeps
+one listener for its three places.
 
 `plugin(code).voice.leader(onChange?)` answers `{leading, unsubscribe}`:
 whether this tab is the one of the browser that may listen to the microphone
