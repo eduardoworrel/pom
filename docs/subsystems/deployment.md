@@ -536,14 +536,20 @@ serves, so components are a registry of their own.
   `POST /api/internal/plugins/:code/component/:deploy_id/:component/:op` there
   (signed, from a live member, at most 64 MiB, also through the p2p tunnel for a
   machine behind NAT). That machine checks it serves the component (404
-  otherwise), asks its plugin `component.upstream` (`{status, port, token}`) and
+  otherwise), asks its plugin `component.upstream` (`{status, port, token, backend?}`) and
   posts the body to the plugin's loopback server
   (`/pom/component/<deploy_id>/<component>/<op>`, `x-pom-plugin-token`). The
   calls wait up to 15 minutes (a cold load of a large model). POM never reads
   the bodies.
 - **Sharing a GPU with an LLM** (`gpu_arbiter.rs`). Before an op runs on the
-  node that serves the component (`call_local_plugin`), the gate reads the
-  nodes on the same physical card (`gpu_identity.rs`: the NVIDIA UUID, or the
+  node that serves the component (`call_local_plugin`), the gate picks the
+  card the component runs on (`gpu_arbiter::Card`): the assignment's device
+  (`cpu` is never gated, `gpu:<index>` is that card), else the PyTorch build of
+  the plugin's main ComfyUI (`backend` in `component.upstream`: `rocm*` the
+  node's first AMD card, `cu*` its first NVIDIA card, `cpu` none), else the
+  node's first card (a plugin that does not say). Weighing the first card on a
+  machine with an NVIDIA card held by an LLM and ComfyUI on an AMD one made
+  every op wait the full 10 min. It then reads the nodes on that physical card (`gpu_identity.rs`: the NVIDIA UUID, or the
   AMD PCI slot with the host's boot id, published as `NodeInfo.gpu_ids`): with
   no LLM loaded on the card, or room in its VRAM for the component's files plus
   1 GiB, the op runs; with every LLM there quiet for 10 s (`GRACE`) and allowed

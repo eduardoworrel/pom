@@ -1026,15 +1026,6 @@ async fn call_local_plugin(
     op: &str,
     body: Vec<u8>,
 ) -> Result<(u16, Vec<u8>), String> {
-    // An LLM on the same physical GPU comes first (`gpu_arbiter.rs`).
-    let need_mb: u64 = load_assignments(&state.database)
-        .iter()
-        .filter(|a| a.deploy_id == deploy_id && a.component == component)
-        .flat_map(|a| a.paths.iter())
-        .filter_map(|path| std::fs::metadata(path).ok())
-        .map(|meta| meta.len().div_ceil(1024 * 1024))
-        .sum();
-    crate::gpu_arbiter::admit_image(need_mb).await;
     let upstream = state
         .plugins
         .query_audit(
@@ -1050,6 +1041,25 @@ async fn call_local_plugin(
             upstream["status"].as_str().unwrap_or("not ready")
         ));
     }
+    // An LLM on the same physical GPU comes first (`gpu_arbiter.rs`), weighed
+    // on the card this component runs on: its device, else the PyTorch build
+    // of the plugin's main ComfyUI (`backend`), else the node's first card.
+    let assignments = load_assignments(&state.database);
+    let mine = || {
+        assignments
+            .iter()
+            .filter(|a| a.deploy_id == deploy_id && a.component == component)
+    };
+    let need_mb: u64 = mine()
+        .flat_map(|a| a.paths.iter())
+        .filter_map(|path| std::fs::metadata(path).ok())
+        .map(|meta| meta.len().div_ceil(1024 * 1024))
+        .sum();
+    let card = crate::gpu_arbiter::Card::of(
+        mine().find_map(|a| a.device.as_deref()),
+        upstream["backend"].as_str(),
+    );
+    crate::gpu_arbiter::admit_image(need_mb, card).await;
     let port = upstream["port"].as_u64().ok_or("the plugin gave no port")?;
     let token = upstream["token"].as_str().unwrap_or_default();
     let url = format!("http://127.0.0.1:{port}/pom/component/{deploy_id}/{component}/{op}");

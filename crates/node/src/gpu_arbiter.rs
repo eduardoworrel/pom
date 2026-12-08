@@ -234,10 +234,57 @@ async fn read_nodes(state: &GatewayState) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// This node's first card and its free VRAM, from its own node view.
-fn this_gpu(node: &Value) -> (Option<String>, Option<u64>) {
+/// The card an image component runs on, as far as the node knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Card {
+    /// The CPU: no card to arbitrate.
+    Cpu,
+    /// The node's GPU at this index (a component given `gpu:<index>`).
+    Index(u32),
+    /// The first card of a vendor: the plugin's main ComfyUI runs a PyTorch
+    /// build for one vendor (`rocm*` for AMD, `cu*` for NVIDIA) on its first
+    /// card.
+    Amd,
+    Nvidia,
+    /// Not known (a plugin that does not say): the node's first card.
+    First,
+}
+
+impl Card {
+    /// From the assignment's device, else the main ComfyUI's PyTorch build
+    /// (`backend` in the plugin's `component.upstream` answer).
+    pub(crate) fn of(device: Option<&str>, backend: Option<&str>) -> Self {
+        match device.and_then(crate::audio::Device::parse) {
+            Some(crate::audio::Device::Cpu) => return Self::Cpu,
+            Some(crate::audio::Device::Gpu(index)) => return Self::Index(index),
+            None => {}
+        }
+        match backend {
+            Some("cpu") => Self::Cpu,
+            Some(b) if b.starts_with("rocm") => Self::Amd,
+            Some(b) if b.starts_with("cu") => Self::Nvidia,
+            _ => Self::First,
+        }
+    }
+}
+
+/// An AMD card's identity is its PCI slot (`gpu_identity.rs`).
+fn is_amd(id: &str) -> bool {
+    id.starts_with("pci:")
+}
+
+/// The card `card` names on this node and its free VRAM, from its own node
+/// view; `None` when there is no such card (nothing to arbitrate).
+fn this_gpu(node: &Value, card: Card) -> (Option<String>, Option<u64>) {
     let ids = gpu_ids_of(node);
-    let Some((index, id)) = ids.first().cloned() else {
+    let chosen = match card {
+        Card::Cpu => None,
+        Card::Index(wanted) => ids.iter().find(|(index, _)| *index == wanted),
+        Card::Amd => ids.iter().find(|(_, id)| is_amd(id)),
+        Card::Nvidia => ids.iter().find(|(_, id)| !is_amd(id)),
+        Card::First => ids.first(),
+    };
+    let Some((index, id)) = chosen.cloned() else {
         return (None, None);
     };
     let free = node["system"]["gpus"].as_array().and_then(|gpus| {
@@ -290,8 +337,8 @@ const YIELD_PATH: &str = "/api/internal/gpu/yield";
 const RELEASE_PATH: &str = "/api/internal/gpu/release-images";
 
 /// The gate before an image component op that needs `need_mb` of VRAM on
-/// this node's card. Returns how long it waited.
-pub(crate) async fn admit_image(need_mb: u64) -> Duration {
+/// `card` of this node. Returns how long it waited.
+pub(crate) async fn admit_image(need_mb: u64, card: Card) -> Duration {
     let started = Instant::now();
     let Some(state) = STATE.get() else {
         return Duration::ZERO;
@@ -304,7 +351,7 @@ pub(crate) async fn admit_image(need_mb: u64) -> Duration {
         let Some((_, me)) = all.iter().find(|(id, _)| *id == state.network.node_id) else {
             return started.elapsed();
         };
-        let (gpu, free) = this_gpu(me);
+        let (gpu, free) = this_gpu(me, card);
         let members: Vec<Member> = all.iter().map(|(id, node)| member_of(id, node)).collect();
         for member in &members {
             note_busy(&member.node_id, member.in_flight);
@@ -650,7 +697,35 @@ mod tests {
                 yields: true
             }
         );
-        assert_eq!(this_gpu(&node), (Some("GPU-a".into()), Some(4000)));
+        assert_eq!(
+            this_gpu(&node, Card::First),
+            (Some("GPU-a".into()), Some(4000))
+        );
+    }
+
+    /// An NVIDIA card held by an LLM and an AMD card where ComfyUI runs: the
+    /// image is weighed against the AMD card, not the node's first one.
+    #[test]
+    fn the_card_the_component_runs_on_is_weighed() {
+        let node = serde_json::json!({
+            "gpu_ids": [{"index": 0, "id": "GPU-a"}, {"index": 1, "id": "pci:0000:06:00.0@b"}],
+            "system": {"gpus": [
+                {"index": 0, "vram_total_mb": 16000.0, "vram_used_mb": 15000.0},
+                {"index": 1, "vram_total_mb": 16000.0, "vram_used_mb": 500.0}
+            ]}
+        });
+        let amd = (Some("pci:0000:06:00.0@b".to_owned()), Some(15500));
+        assert_eq!(this_gpu(&node, Card::of(None, Some("rocm7.2"))), amd);
+        assert_eq!(this_gpu(&node, Card::of(Some("gpu:1"), Some("cu130"))), amd);
+        assert_eq!(
+            this_gpu(&node, Card::of(None, Some("cu130"))),
+            (Some("GPU-a".into()), Some(1000))
+        );
+        assert_eq!(this_gpu(&node, Card::of(Some("cpu"), None)), (None, None));
+        assert_eq!(
+            this_gpu(&node, Card::of(None, None)).0,
+            Some("GPU-a".into())
+        );
         let idle = serde_json::json!({"status": {"state": "idle"}, "config": {}, "load": 0});
         assert!(!member_of("n", &idle).llm_loaded);
     }
