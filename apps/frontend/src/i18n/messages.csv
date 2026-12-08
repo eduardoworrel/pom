@@ -393,6 +393,7 @@ chat.calmOn,"Show only the conversation: hide thinking, tool calls, events and t
 chat.composerHint,"Enter sends, Shift+Enter adds a line.","Enter envia, Shift+Enter quebra a linha."
 chat.copyError,Copy error,Copiar erro
 chat.coverageUnavailable,coverage unavailable,cobertura indisponível
+chat.delegatedRequest,Request sent by {plugin},Pedido enviado por {plugin}
 chat.delete,Delete {title},Apagar {title}
 chat.dictationDenied,"Allow the microphone and speech recognition for POM in System Settings, under Privacy & Security.","Permita o microfone e o reconhecimento de fala para o POM em Ajustes do Sistema, em Privacidade e Segurança."
 chat.dictationFailed,Dictation failed,O ditado falhou

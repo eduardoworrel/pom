@@ -29,6 +29,7 @@ import {
   Paperclip,
   Puzzle,
   Volume2,
+  Workflow,
   Wrench,
   Pencil,
   Plus,
@@ -218,6 +219,26 @@ const MAX_EVENT_TURNS = 4;
 /** How many of the conversation's last user turns were the Chat's own event turns. */
 /** How long a plugin's turn may wait for the Chat to have a model and be free. */
 const INBOX_WAIT_MS = 120_000;
+
+/**
+ * The request a plugin made on the person's behalf (a voice routine's step):
+ * a closed chip under what they said, so the conversation reads as what was
+ * said and what was answered. The chip opens to the text the model received.
+ */
+function DelegatedRequest({ request }: { request: { text: string; from: string } }) {
+  const { t } = useI18n();
+  return (
+    <details className="mt-1 max-w-[min(42rem,85%)] text-[0.72rem] text-muted" data-testid="chat-delegated-request">
+      <summary className="ml-auto flex w-fit cursor-pointer select-none items-center gap-1 rounded-full border border-line bg-raised/60 px-2 py-0.5 text-faint hover:text-muted">
+        <Workflow className="h-3 w-3" />
+        {t("chat.delegatedRequest", { plugin: request.from })}
+      </summary>
+      <p className="mt-1 whitespace-pre-wrap rounded-lg border border-line bg-raised/40 px-3 py-2">
+        <MentionText text={request.text} />
+      </p>
+    </details>
+  );
+}
 
 function eventTurnsInARow(messages: ChatMessage[]): number {
   let count = 0;
@@ -519,8 +540,11 @@ export function Bubble({
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       className={clsx("flex min-w-0 gap-3", isUser && "justify-end")}
     >
-      {isUser ? (
-        <div className="max-w-[min(42rem,85%)] rounded-2xl rounded-br-md border border-line bg-raised px-4 py-2.5">
+      {isUser && message.delegated && !message.content && !message.attachments?.length ? (
+        <DelegatedRequest request={message.delegated} />
+      ) : isUser ? (
+        <div className="flex max-w-[min(42rem,85%)] flex-col items-end">
+        <div className="max-w-full rounded-2xl rounded-br-md border border-line bg-raised px-4 py-2.5">
           {message.content && (
             <p className="whitespace-pre-wrap text-[0.9rem] leading-relaxed text-fg">
               <MentionText text={message.content} />
@@ -548,6 +572,8 @@ export function Bubble({
               <span className="truncate" title={attachment.name}>{attachment.name}</span>
             </div>
           ))}
+        </div>
+        {message.delegated && <DelegatedRequest request={message.delegated} />}
         </div>
       ) : (
         <div className="min-w-0 flex-1">
@@ -2032,14 +2058,17 @@ function ChatScreen() {
           ? requestParts[0].text
           : requestParts
     );
-    const titleText = text || t("chat.attachments");
+    const titleText = inbox?.said || text || t("chat.attachments");
 
+    // A request made on the person's behalf shows what they said, with the request in a chip.
+    const said = inbox?.said;
     const user: ChatMessage = {
       id: newId(),
       role: "user",
-      content: text,
+      content: said ?? text,
       attachments,
       requestContent,
+      ...(said !== undefined ? { delegated: { text, from: inbox!.from } } : {}),
       at: new Date().toISOString(),
     };
     const reply: ChatMessage = {

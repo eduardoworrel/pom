@@ -71,7 +71,7 @@ import {
 } from "./pluginEvents";
 import { signalPluginReady } from "./pluginReady";
 
-export const PLUGIN_HOST_VERSION = 14;
+export const PLUGIN_HOST_VERSION = 15;
 
 /**
  * Compatibility for plugins built against host version 2, which rendered the

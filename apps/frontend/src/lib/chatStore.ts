@@ -66,6 +66,11 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   /** Content sent to the model when the visible bubble is a compact summary. */
   requestContent?: ChatRequestContent;
+  /**
+   * The request a plugin made on the person's behalf (a voice routine's
+   * step), drawn as a closed chip under what they said (`content`).
+   */
+  delegated?: { text: string; from: string };
   /** Set when the answer failed; the turn stays visible with its reason. */
   error?: string;
   /** `payment_required`: the network charges visitors and the account ran

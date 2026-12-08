@@ -18,6 +18,13 @@ export interface ChatInboxMessage {
   from: string;
   /** Sent with the turn to the model, not shown: "answer in one short sentence". */
   instruction?: string;
+  /**
+   * What the person said, when `text` is a request made on their behalf (a
+   * voice routine's step): the Chat shows this as the person's message and
+   * folds `text` into a closed chip under it. Empty: the chip alone (a second
+   * routine of the same phrase). Host version 15.
+   */
+  said?: string;
   /** Called once with the reply (submitted messages only). */
   answer?: (reply: ChatReply) => void;
   /** Called with the reply's text so far while it is written (tool rounds included). */
@@ -82,7 +89,7 @@ function inbox(): Inbox {
  */
 export function postToChat(
   text: string,
-  options: { submit?: boolean; from: string; instruction?: string; onProgress?: (text: string) => void },
+  options: { submit?: boolean; from: string; instruction?: string; said?: string; onProgress?: (text: string) => void },
 ): Promise<ChatReply> {
   const submit = options.submit ?? true;
   const body = text.slice(0, MAX_TEXT);
@@ -95,6 +102,7 @@ export function postToChat(
     submit,
     from: options.from,
     ...(instruction ? { instruction } : {}),
+    ...(typeof options.said === "string" ? { said: options.said.slice(0, MAX_TEXT) } : {}),
     ...(submit ? { answer } : {}),
     ...(submit && options.onProgress ? { progress: options.onProgress } : {}),
   };

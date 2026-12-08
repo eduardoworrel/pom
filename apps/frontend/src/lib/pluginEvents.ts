@@ -470,15 +470,19 @@ export function scopedPluginApi(code: string) {
        * ("answer in one short sentence"). The turn is the open conversation of
        * the Chat, with its plugin tools and events. `onProgress` hears the
        * reply's text so far while it is written, across its tool rounds.
+       * From host version 15 `said` is what the person said when `text` is a
+       * request made on their behalf (a voice routine's step): the Chat shows
+       * `said` as their message and `text` in a closed chip under it.
        */
       send: (
         text: string,
-        options: { submit?: boolean; instruction?: string; onProgress?: (text: string) => void } = {},
+        options: { submit?: boolean; instruction?: string; said?: string; onProgress?: (text: string) => void } = {},
       ) =>
         postToChat(text, {
           submit: options.submit ?? true,
           from: code,
           instruction: typeof options.instruction === "string" ? options.instruction : undefined,
+          said: typeof options.said === "string" ? options.said : undefined,
           onProgress: typeof options.onProgress === "function" ? options.onProgress : undefined,
         }),
       /**

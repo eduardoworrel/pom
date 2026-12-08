@@ -393,6 +393,26 @@ describe("Chat with plugin tools", () => {
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
   });
 
+  it("a routine's request shows what the person said, with the request folded in a chip", async () => {
+    const first = postToChat("peça ao bot as notícias", { from: "jarvis", said: "me traga as notícias e a previsão do tempo" });
+    const second = postToChat("peça ao bot a previsão do tempo", { from: "jarvis", said: "" });
+    mountChat();
+    await expect(first).resolves.toEqual({ text: "pronto" });
+    await expect(second).resolves.toEqual({ text: "pronto" });
+    // the model gets the routine's requests
+    const asked = (stream.bodies[0].messages as Array<{ role: string; content: string }>).at(-1)!;
+    expect(asked.content).toBe("peça ao bot as notícias");
+    // the person sees what they said once, and the requests only as closed chips
+    // (the conversation's title is what was said, too)
+    const bubbles = screen.getAllByText("me traga as notícias e a previsão do tempo").filter((el) => el.closest(".rounded-br-md"));
+    expect(bubbles).toHaveLength(1);
+    expect(screen.queryAllByText("peça ao bot as notícias").filter((el) => el.closest(".rounded-br-md"))).toHaveLength(0);
+    const chips = screen.getAllByTestId("chat-delegated-request");
+    expect(chips).toHaveLength(2);
+    expect(chips.every((chip) => !(chip as HTMLDetailsElement).open)).toBe(true);
+    expect(chips[0].textContent).toContain("Pedido enviado por jarvis");
+  });
+
   it("an event of an agent this conversation started goes back to the model, which answers", async () => {
     mountChat();
     await screen.findByRole("textbox");

@@ -985,6 +985,14 @@ started finished. `routes/Chat.tsx` reports the turn (`chatTurnStarted`, or
 `chatEventTurnStarted` for an event turn) and hands the reply back when the
 stream ends (`chatTurnsSettled`).
 
+From host version 15 a submitted `chat.send` takes `said`: what the person
+said when `text` is a request made on their behalf (a voice routine's step).
+The Chat shows `said` as the person's message and folds `text` into a closed
+chip under it ("Request sent by <code>", `ChatMessage.delegated`), while the
+model still receives `text`; an empty `said` leaves only the chip, for a
+second routine run by the same phrase. Without `said` the turn shows `text`,
+as before.
+
 ## The voice assistant's calls (host version 12)
 
 `plugin(code).chat.ask(text, {model?, signal?})` runs a turn without the Chat
