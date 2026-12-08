@@ -21,15 +21,30 @@ status of its `audio` service.
 ## 2. Assignments on a node
 
 `POST /api/ui/audio/apply` (`AnyAdmin`, refused on an inference node:
-`VISITOR_REFUSES`) takes `{deploy_id, name, path, plugin_code, settings}`: the
-path must be one of this machine's whisper files, the plugin must accept
+`VISITOR_REFUSES`) takes `{deploy_id, name, path, plugin_code, settings,
+device?}`: the path must be one of this machine's whisper files, `device` is
+`cpu` or `gpu:<index>` of a GPU this machine has (anything else is a 400), the
+plugin must accept
 `audio.serve`, and only then is it stored in `pom.db` (`served_audio`).
 `POST /api/ui/audio/release` calls `audio.release` and forgets it. The node
 serves its list again on every plugin context refresh (`plugins::spawn_host_context`,
 `audio::restore`); `audio.serve` is idempotent in the plugin.
 
-What `audio.serve` receives: `{deploy_id, name, model_path, gpus: [],
-gpu_devices: [], settings}`; the plugin picks the GPU itself today.
+What `audio.serve` receives: `{deploy_id, name, model_path, gpus,
+gpu_devices, settings}`. whisper.cpp runs a model on one device, so an
+assignment names at most one (`AudioAssignment.device`):
+
+- `gpu:<index>` - `gpus` is `[index]` and `gpu_devices` that GPU's entry
+  (`index`, `vendor`, `ordinal`, `name`, `vram_total_mb`, from
+  `plugin_engine::node_gpus`); the plugin pins it (`CUDA_VISIBLE_DEVICES` or
+  `HIP_VISIBLE_DEVICES` with the vendor ordinal).
+- `cpu` - both lists empty and `settings.use_gpu: false` (whisper-server
+  `--no-gpu`).
+- absent (a record from before the field) - both lists empty: the plugin's
+  default device.
+
+`GET /api/ui/audio/files` adds `gpus`, this machine's `gpu_devices`, which the
+deploy form offers.
 
 ## 3. Deployments
 
@@ -37,12 +52,15 @@ Kept by the admin that deployed, in `pom.db` `audio_deployments`
 (`AudioDeployment`: name, file identity name + size, replicas, settings).
 One replica per machine, no stages, no versions.
 
-- `GET /api/ui/audio-machines` (`AnyAdmin`): every machine's whisper files and
-  audio service status (each peer's `/api/ui/audio/files`, signed).
+- `GET /api/ui/audio-machines` (`AnyAdmin`): every machine's whisper files,
+  audio service status and GPUs (each peer's `/api/ui/audio/files`, signed).
 - `POST /api/ui/audio-deploy` (`AnyAdmin`) `{name, file, size_bytes?, node_ids?,
-  settings?}`: empty `node_ids` takes every machine holding the file with an
+  settings?, devices?}`: empty `node_ids` takes every machine holding the file with an
   audio service not in error; a named machine without the file or the plugin is
-  a 400 naming it. The machines that accept are recorded; none is a 502. Answers
+  a 400 naming it. `devices` maps a node id to `cpu` or `gpu:<index>`; a GPU the
+  survey did not list on that machine is a 400, a machine left out gets the
+  plugin's default. Each recorded replica keeps its `device`, and
+  `/api/ui/audio-deployments` reports it per replica. The machines that accept are recorded; none is a 502. Answers
   `{deploy_id: "aud-<12 hex>", failed: [{node_id, hostname, error}]}`.
 - `GET /api/ui/audio-deployments` (GET `ServingMember`): records plus what the
   network's services publish, each replica `ready`/`loading`/`error` or
@@ -51,7 +69,9 @@ One replica per machine, no stages, no versions.
   or serving is asked to release; a machine that did not answer stays on record.
 
 The screens (`apps/frontend/src/components/AudioDeployStudio.tsx`): the Deploy
-screen's Audio model mode deploys; the Dashboard's audio strip
+screen's Audio model mode deploys, with a device select beside each machine
+(Automatic, each of its GPUs, CPU; an older node that reports no GPUs offers
+Automatic and CPU); the Dashboard's audio strip
 (`AudioDashboardStrip`, under the toolbar) and the Deployments screen's audio
 rows show each deployment with every replica's state and calls in flight, and
 undeploy behind a confirmation (`AudioUndeployButton`, admin only on the

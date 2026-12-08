@@ -161,6 +161,11 @@ audioDash.inFlight,{count} in flight,{count} em andamento
 audioDash.title,Audio models,Modelos de áudio
 audioDeploy.deploy,Deploy,Implantar
 audioDeploy.done,Every machine is serving the audio model,Todas as máquinas estão servindo o modelo de áudio
+audioDeploy.deviceAuto,Automatic,Automático
+audioDeploy.deviceCpu,CPU,CPU
+audioDeploy.deviceFor,Device for {machine},Dispositivo de {machine}
+audioDeploy.deviceGpu,GPU {index} · {name},GPU {index} · {name}
+audioDeploy.deviceGpuShort,GPU {index},GPU {index}
 audioDeploy.failed,Could not deploy the audio model,Não foi possível implantar o modelo de áudio
 audioDeploy.file,Whisper model file,Arquivo do modelo Whisper
 audioDeploy.loading,Looking for whisper models on the network...,Procurando modelos whisper na rede...

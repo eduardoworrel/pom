@@ -7,7 +7,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AudioDashboardStrip, AudioModelTable, audioCatalogOf, type AudioDeployment } from "./AudioDeployStudio";
+import { AudioDashboardStrip, AudioDeployStudio, AudioModelTable, audioCatalogOf, type AudioDeployment } from "./AudioDeployStudio";
 import { LocaleProvider } from "../i18n/provider";
 import { ToastProvider } from "../lib/toast";
 
@@ -136,5 +136,57 @@ describe("AudioModelTable", () => {
     mount(<AudioModelTable isAdmin={false} />);
     expect(await screen.findByText("No audio models")).toBeTruthy();
     expect(calls.every((c) => !c.url.includes("/api/ui/audio-machines"))).toBe(true);
+  });
+});
+
+describe("AudioDeployStudio devices", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the GPU or the CPU chosen for a machine and leaves Automatic out", async () => {
+    const file = { path: "/m/ggml-base.bin", name: "ggml-base.bin", size_bytes: 10, whisper };
+    const calls = stubApi({
+      "/api/ui/audio-machines": {
+        machines: [
+          {
+            node_id: "a",
+            hostname: "atena",
+            audio_files: [file],
+            service_status: "ready",
+            gpus: [
+              { index: 0, vendor: "nvidia", name: "RTX A", vram_total_mb: 16000 },
+              { index: 1, vendor: "nvidia", name: "RTX B", vram_total_mb: 16000 },
+            ],
+          },
+          { node_id: "b", hostname: "zeus", audio_files: [file], service_status: "ready" },
+        ],
+      },
+      "/api/ui/audio-deploy": { deploy_id: "aud-1", failed: [] },
+    });
+    mount(<AudioDeployStudio modeBar={null} />);
+    const fileSelect = await screen.findByRole("combobox", { name: /whisper model file/i });
+    fireEvent.change(fileSelect, { target: { value: "ggml-base.bin:10" } });
+    const device = await screen.findByRole("combobox", { name: "Device for atena" });
+    expect(screen.getByRole("option", { name: /GPU 1 · RTX B/ })).toBeTruthy();
+    fireEvent.change(device, { target: { value: "gpu:1" } });
+    // A machine of an older node offers Automatic and CPU only.
+    fireEvent.change(screen.getByRole("combobox", { name: "Device for zeus" }), { target: { value: "cpu" } });
+    fireEvent.click(screen.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(calls.some((c) => c.url.includes("/api/ui/audio-deploy"))).toBe(true));
+    const body = JSON.parse(calls.find((c) => c.url.includes("/api/ui/audio-deploy"))!.body!);
+    expect(body.devices).toEqual({ a: "gpu:1", b: "cpu" });
+  });
+
+  it("names the device beside each replica", async () => {
+    stubApi({
+      "/api/ui/audio-deployments": {
+        deployments: [{ ...deployment, replicas: [{ ...deployment.replicas[0], device: "gpu:1" }] }],
+      },
+    });
+    mount(<AudioDashboardStrip isAdmin={false} />);
+    const card = await screen.findByTestId("dashboard-audio-card");
+    expect(card.textContent).toContain("GPU 1");
   });
 });

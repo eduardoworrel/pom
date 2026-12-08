@@ -3,7 +3,8 @@
 // Dashboard's audio strip and the Models screen's Audio tab. A whisper
 // file found on the network's machines (`GET /api/ui/audio-machines`) is
 // served by every chosen machine that holds it (`POST /api/ui/audio-deploy`);
-// one replica per machine, no stages.
+// one replica per machine, no stages. Each machine runs it on one device:
+// one of its GPUs, its CPU, or the plugin's own pick (`devices`).
 import { useQuery } from "@tanstack/react-query";
 import { AudioLines, FolderSearch } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -22,12 +23,25 @@ export interface AudioFile {
   whisper: { size: string; multilingual: boolean };
 }
 
+/** One GPU of a machine, as the node lists it (`plugin_engine::node_gpus`). */
+export interface AudioGpu {
+  index: number;
+  vendor: string;
+  name?: string;
+  vram_total_mb?: number;
+}
+
 export interface AudioMachine {
   node_id: string;
   hostname: string;
   audio_files: AudioFile[];
   service_status: string | null;
+  /** Absent from an older node: only Automatic and CPU are offered. */
+  gpus?: AudioGpu[];
 }
+
+/** Where a replica runs: `cpu`, `gpu:<index>`, or "" for the plugin's own pick. */
+export type AudioDevice = string;
 
 export interface AudioDeployment {
   deploy_id: string;
@@ -35,7 +49,13 @@ export interface AudioDeployment {
   file: string;
   recorded: boolean;
   serving: boolean;
-  replicas: Array<{ node_id: string; hostname: string; status: string; in_flight: number | null }>;
+  replicas: Array<{
+    node_id: string;
+    hostname: string;
+    status: string;
+    in_flight: number | null;
+    device?: AudioDevice | null;
+  }>;
 }
 
 export function useAudioDeployments() {
@@ -58,6 +78,23 @@ export function filesOf(machines: AudioMachine[]): Array<AudioFile & { key: stri
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The device as words: "CPU", "GPU 1", or nothing for the plugin's pick. */
+export function deviceLabel(device: AudioDevice | null | undefined, t: (key: string, values?: Record<string, string | number>) => string): string {
+  if (device === "cpu") return t("audioDeploy.deviceCpu");
+  const index = device?.startsWith("gpu:") ? device.slice(4) : null;
+  return index ? t("audioDeploy.deviceGpuShort", { index }) : "";
+}
+
+/** The devices the request sends: only the machines whose choice is not Automatic. */
+export function devicesOf(choices: Record<string, AudioDevice>, machines: string[]): Record<string, AudioDevice> {
+  const out: Record<string, AudioDevice> = {};
+  for (const node of machines) {
+    const device = choices[node];
+    if (device) out[node] = device;
+  }
+  return out;
+}
+
 export function AudioDeployStudio({ modeBar }: { modeBar: React.ReactNode }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -71,6 +108,7 @@ export function AudioDeployStudio({ modeBar }: { modeBar: React.ReactNode }) {
   const [fileKey, setFileKey] = useState("");
   const [name, setName] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
+  const [devices, setDevices] = useState<Record<string, AudioDevice>>({});
   const [busy, setBusy] = useState(false);
   const file = files.find((f) => f.key === fileKey) ?? null;
   const holders = file
@@ -83,7 +121,13 @@ export function AudioDeployStudio({ modeBar }: { modeBar: React.ReactNode }) {
     try {
       const answer = await api.post<{ deploy_id: string; failed: Array<{ hostname: string; error: string }> }>(
         "/api/ui/audio-deploy",
-        { name: name.trim() || file.name, file: file.name, size_bytes: file.size_bytes, node_ids: chosen },
+        {
+          name: name.trim() || file.name,
+          file: file.name,
+          size_bytes: file.size_bytes,
+          node_ids: chosen,
+          devices: devicesOf(devices, chosen.length > 0 ? chosen : holders.map((m) => m.node_id)),
+        },
       );
       if (answer.failed.length > 0) {
         toast.warning(t("audioDeploy.partial"), answer.failed.map((f) => `${f.hostname}: ${f.error}`).join("; "));
@@ -151,6 +195,23 @@ export function AudioDeployStudio({ modeBar }: { modeBar: React.ReactNode }) {
                         <Badge tone={m.service_status === "error" ? "rose" : "lime"}>{m.service_status}</Badge>
                       ) : (
                         <span className="text-[0.7rem] text-faint">{t("audioDeploy.noPlugin")}</span>
+                      )}
+                      {m.service_status && (
+                        <select
+                          aria-label={t("audioDeploy.deviceFor", { machine: m.hostname })}
+                          className="ml-auto h-8 rounded-md border border-line bg-ink px-2 text-xs text-fg"
+                          value={devices[m.node_id] ?? ""}
+                          onChange={(e) => setDevices({ ...devices, [m.node_id]: e.target.value })}
+                        >
+                          <option value="">{t("audioDeploy.deviceAuto")}</option>
+                          {(m.gpus ?? []).map((gpu) => (
+                            <option key={gpu.index} value={`gpu:${gpu.index}`}>
+                              {t("audioDeploy.deviceGpu", { index: gpu.index, name: gpu.name ?? gpu.vendor })}
+                              {gpu.vram_total_mb ? ` · ${megabytes(gpu.vram_total_mb)}` : ""}
+                            </option>
+                          ))}
+                          <option value="cpu">{t("audioDeploy.deviceCpu")}</option>
+                        </select>
                       )}
                     </label>
                   ))}
@@ -239,7 +300,9 @@ export function AudioDeploymentsTable({ deployments }: { deployments: AudioDeplo
                 <p className="mt-1 text-[0.7rem] text-muted">{d.file}</p>
               </td>
               <td className="px-5 py-3 text-[0.75rem] text-muted">
-                {d.replicas.map((r) => `${r.hostname} (${r.status})`).join(", ") || "-"}
+                {d.replicas
+                  .map((r) => `${r.hostname} (${[r.status, deviceLabel(r.device, t)].filter(Boolean).join(" · ")})`)
+                  .join(", ") || "-"}
               </td>
               <td className="px-5 py-3">
                 <Badge tone={d.serving ? "lime" : "amber"}>
@@ -296,6 +359,7 @@ export function AudioDashboardStrip({ isAdmin }: { isAdmin: boolean }) {
               <li key={r.node_id} title={r.node_id}>
                 <Badge tone={replicaTone(r.status)}>
                   {r.hostname} · {r.status}
+                  {r.device ? ` · ${deviceLabel(r.device, t)}` : ""}
                   {r.in_flight ? ` · ${t("audioDash.inFlight", { count: r.in_flight })}` : ""}
                 </Badge>
               </li>

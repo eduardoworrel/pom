@@ -1057,8 +1057,10 @@ Key logic carriers:
 
 - `AudioDeployStudio.tsx` - the Deploy screen's "Audio model" mode
   (`?mode=audio`): a whisper file of the network (`GET /api/ui/audio-machines`,
-  identity name + size), a name and the machines, deployed with
-  `POST /api/ui/audio-deploy`. `AudioDeploymentsTable` is the Deployments
+  identity name + size), a name and the machines, each with a device select
+  (Automatic, one of its GPUs, or CPU; sent as `devices`, `devicesOf` leaving
+  Automatic out), deployed with `POST /api/ui/audio-deploy`; `deviceLabel`
+  names a replica's device in the strip and the table. `AudioDeploymentsTable` is the Deployments
   screen's audio rows; `AudioDashboardStrip` is the Dashboard's strip under
   the toolbar (one card per deployment, each replica's state toned by
   `replicaTone` and its calls in flight, nothing drawn without a deployment);

@@ -153,6 +153,8 @@ pub(crate) async fn files_route(
     axum::Json(json!({
         "audio_files": files,
         "service_status": service.map(|s| s.status.clone()),
+        // What the deploy form offers as this machine's devices.
+        "gpus": crate::plugin_engine::node_gpus().await.1,
     }))
 }
 
@@ -168,6 +170,26 @@ pub(crate) struct AudioAssignment {
     pub plugin_code: String,
     #[serde(default)]
     pub settings: Value,
+    /// Where it runs: `cpu`, `gpu:<index>` (the node's GPU index), or absent
+    /// for the plugin's own pick (what earlier records mean).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+}
+
+/// A device a whisper model runs on. whisper.cpp uses one GPU at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Device {
+    Cpu,
+    Gpu(u32),
+}
+
+impl Device {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        if text == "cpu" {
+            return Some(Self::Cpu);
+        }
+        text.strip_prefix("gpu:")?.parse().ok().map(Self::Gpu)
+    }
 }
 
 fn default_plugin() -> String {
@@ -196,15 +218,32 @@ fn save_assignments(db: &crate::db::PomDb, list: &[AudioAssignment]) {
     }
 }
 
-/// What `audio.serve` receives: the plugin picks the GPU itself today.
-fn serve_payload(assignment: &AudioAssignment) -> Value {
+/// What `audio.serve` receives. `node_gpus` is this node's (`plugin_engine::node_gpus`): a `gpu:<index>` device
+/// sends only that GPU, `cpu` sends none and `use_gpu: false`, no device leaves the plugin its own pick.
+fn serve_payload(assignment: &AudioAssignment, node_gpus: (Vec<u32>, Vec<Value>)) -> Value {
+    let mut settings = if assignment.settings.is_object() {
+        assignment.settings.clone()
+    } else {
+        json!({})
+    };
+    let (gpus, gpu_devices) = match assignment.device.as_deref().and_then(Device::parse) {
+        Some(Device::Gpu(index)) => crate::plugin_engine::chosen_gpus(
+            node_gpus,
+            Some(crate::config::GpuSet::from_indices([index])),
+        ),
+        Some(Device::Cpu) => {
+            settings["use_gpu"] = json!(false);
+            (Vec::new(), Vec::new())
+        }
+        None => (Vec::new(), Vec::new()),
+    };
     json!({
         "deploy_id": assignment.deploy_id,
         "name": assignment.name,
         "model_path": assignment.path,
-        "gpus": [],
-        "gpu_devices": [],
-        "settings": if assignment.settings.is_object() { assignment.settings.clone() } else { json!({}) },
+        "gpus": gpus,
+        "gpu_devices": gpu_devices,
+        "settings": settings,
     })
 }
 
@@ -217,10 +256,23 @@ pub(crate) async fn apply_assignment(
     catalog: &[String],
     call: &crate::components::PluginCall,
     assignment: AudioAssignment,
+    node_gpus: (Vec<u32>, Vec<Value>),
 ) -> Result<(), Refusal> {
     use axum::http::StatusCode;
     if !valid_deploy_id(&assignment.deploy_id) {
         return Err((StatusCode::BAD_REQUEST, "invalid deploy_id".into()));
+    }
+    if let Some(device) = assignment.device.as_deref() {
+        match Device::parse(device) {
+            None => return Err((StatusCode::BAD_REQUEST, format!("invalid device {device}"))),
+            Some(Device::Gpu(index)) if !has_gpu(&node_gpus.1, index) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("this machine has no GPU {index}"),
+                ))
+            }
+            Some(_) => {}
+        }
     }
     if !catalog.contains(&assignment.path) {
         return Err((
@@ -231,7 +283,7 @@ pub(crate) async fn apply_assignment(
     call(
         assignment.plugin_code.clone(),
         "audio.serve".into(),
-        serve_payload(&assignment),
+        serve_payload(&assignment, node_gpus),
     )
     .await
     .map_err(|error| (StatusCode::BAD_GATEWAY, error))?;
@@ -268,13 +320,21 @@ pub(crate) async fn release_assignment(
     }
 }
 
+/// Whether `devices` (a node's `gpu_devices`) has the GPU of that index.
+fn has_gpu(devices: &[Value], index: u32) -> bool {
+    devices
+        .iter()
+        .any(|device| device["index"].as_u64() == Some(u64::from(index)))
+}
+
 /// Serve again what this node served before (`audio.serve` is idempotent).
 pub(crate) async fn restore(db: &crate::db::PomDb, call: &crate::components::PluginCall) {
+    let node_gpus = crate::plugin_engine::node_gpus().await;
     for assignment in load_assignments(db) {
         if let Err(error) = call(
             assignment.plugin_code.clone(),
             "audio.serve".into(),
-            serve_payload(&assignment),
+            serve_payload(&assignment, node_gpus.clone()),
         )
         .await
         {
@@ -296,7 +356,8 @@ pub(crate) async fn apply_route(
         .map(|f| f.path)
         .collect();
     let call = crate::components::live_plugins(std::sync::Arc::clone(&state.plugins));
-    match apply_assignment(&state.database, &catalog, &call, assignment).await {
+    let node_gpus = crate::plugin_engine::node_gpus().await;
+    match apply_assignment(&state.database, &catalog, &call, assignment, node_gpus).await {
         Ok(()) => {
             crate::plugin_services::invalidate_services();
             axum::Json(json!({ "ok": true })).into_response()
@@ -330,6 +391,9 @@ pub(crate) struct AudioReplica {
     #[serde(default)]
     pub hostname: String,
     pub path: String,
+    /// `cpu` or `gpu:<index>`; absent: the plugin's pick (see `AudioAssignment::device`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -366,6 +430,8 @@ pub(crate) struct AudioMachine {
     pub hostname: String,
     pub files: Vec<AudioFile>,
     pub service_status: Option<String>,
+    /// The machine's GPUs as `plugin_engine::node_gpus` lists them (`index`, `vendor`, `name`, `vram_total_mb`).
+    pub gpus: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -381,6 +447,10 @@ pub(crate) struct DeployRequest {
     pub node_ids: Vec<String>,
     #[serde(default)]
     pub settings: Value,
+    /// Per machine (node id), where it runs: `cpu` or `gpu:<index>`. A machine
+    /// left out gets the plugin's own pick.
+    #[serde(default)]
+    pub devices: std::collections::BTreeMap<String, String>,
 }
 
 /// The machines a deploy goes to, with the path of the file on each, or the
@@ -414,11 +484,24 @@ pub(crate) fn plan(
             }
             continue;
         };
+        let device = request.devices.get(&machine.node_id).cloned();
+        match device.as_deref().map(|text| (text, Device::parse(text))) {
+            Some((text, None)) => {
+                problems.push(format!("{}: invalid device {text}", machine.hostname));
+                continue;
+            }
+            Some((_, Some(Device::Gpu(index)))) if !has_gpu(&machine.gpus, index) => {
+                problems.push(format!("{} has no GPU {index}", machine.hostname));
+                continue;
+            }
+            _ => {}
+        }
         match machine.service_status.as_deref() {
             Some(status) if status != "error" => replicas.push(AudioReplica {
                 node_id: machine.node_id.clone(),
                 hostname: machine.hostname.clone(),
                 path: file.path.clone(),
+                device,
             }),
             Some(_) => problems.push(format!(
                 "{}: the audio service is in error",
@@ -468,6 +551,7 @@ pub(crate) async fn survey(state: &GatewayState) -> Vec<AudioMachine> {
             hostname: peer.hostname.clone(),
             files: serde_json::from_value(body["audio_files"].clone()).unwrap_or_default(),
             service_status: body["service_status"].as_str().map(str::to_owned),
+            gpus: body["gpus"].as_array().cloned().unwrap_or_default(),
         })
     });
     futures::future::join_all(lookups)
@@ -493,6 +577,7 @@ pub(crate) async fn deploy(
         let body = json!({
             "deploy_id": deploy_id, "name": request.name.trim(), "path": replica.path,
             "plugin_code": AUDIO_PLUGIN, "settings": request.settings,
+            "device": replica.device,
         });
         match call(replica.node_id.clone(), "/api/ui/audio/apply", body).await {
             Ok(()) => served.push(replica),
@@ -648,6 +733,7 @@ pub(crate) fn view_of(records: &[AudioDeployment], served: &[NetworkAudio]) -> V
                     "hostname": found.map(|m| m.hostname.clone()).unwrap_or_else(|| replica.hostname.clone()),
                     "status": found.map(|m| m.status.clone()).unwrap_or_else(|| "missing".into()),
                     "in_flight": found.map(|m| m.in_flight),
+                    "device": replica.device,
                 }));
             }
             for model in live.iter().filter(|m| !seen.contains(&m.node_id)) {
@@ -702,6 +788,7 @@ pub(crate) async fn machines_route(
             json!({
                 "node_id": m.node_id, "hostname": m.hostname,
                 "audio_files": m.files, "service_status": m.service_status,
+                "gpus": m.gpus,
             })
         })
         .collect();
@@ -1496,6 +1583,7 @@ mod tests {
                 })
                 .unwrap_or_default(),
             service_status: status.map(str::to_owned),
+            gpus: vec![json!({"index": 0, "vendor": "nvidia", "ordinal": 0, "name": "G0"})],
         }
     }
 
@@ -1506,6 +1594,7 @@ mod tests {
             size_bytes: Some(10),
             node_ids: nodes.iter().map(|n| (*n).to_owned()).collect(),
             settings: Value::Null,
+            devices: Default::default(),
         }
     }
 
@@ -1565,7 +1654,69 @@ mod tests {
             path: path.into(),
             plugin_code: AUDIO_PLUGIN.into(),
             settings: json!({"threads": 8}),
+            device: None,
         }
+    }
+
+    /// Two NVIDIA cards, as `plugin_engine::node_gpus` lists them.
+    fn two_gpus() -> (Vec<u32>, Vec<Value>) {
+        (
+            vec![0, 1],
+            vec![
+                json!({"index": 0, "vendor": "nvidia", "ordinal": 0}),
+                json!({"index": 1, "vendor": "nvidia", "ordinal": 1}),
+            ],
+        )
+    }
+
+    #[test]
+    fn the_device_chooses_what_the_plugin_receives() {
+        let mut on_gpu = assignment("/m/a.bin");
+        on_gpu.device = Some("gpu:1".into());
+        let payload = serve_payload(&on_gpu, two_gpus());
+        assert_eq!(payload["gpus"], json!([1]));
+        assert_eq!(payload["gpu_devices"][0]["ordinal"], 1);
+        assert!(payload["settings"].get("use_gpu").is_none());
+
+        let mut on_cpu = assignment("/m/a.bin");
+        on_cpu.device = Some("cpu".into());
+        let payload = serve_payload(&on_cpu, two_gpus());
+        assert_eq!(payload["gpus"], json!([]));
+        assert_eq!(payload["settings"]["use_gpu"], false);
+        assert_eq!(payload["settings"]["threads"], 8);
+
+        let payload = serve_payload(&assignment("/m/a.bin"), two_gpus());
+        assert_eq!(payload["gpus"], json!([]));
+        assert!(payload["settings"].get("use_gpu").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_gpu_the_machine_lacks_or_an_unknown_device_is_refused() {
+        let (_dir, db) = db();
+        let (call, seen) = recording(None);
+        let catalog = vec!["/m/a.bin".to_owned()];
+        for device in ["gpu:2", "tpu"] {
+            let mut a = assignment("/m/a.bin");
+            a.device = Some(device.into());
+            assert!(apply_assignment(&db, &catalog, &call, a, two_gpus())
+                .await
+                .is_err());
+        }
+        assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_plan_carries_each_machine_device_and_refuses_a_missing_gpu() {
+        let machines = vec![machine("a", Some("ggml-base.bin"), Some("ready"))];
+        let mut on_cpu = request(&["a"]);
+        on_cpu.devices.insert("a".into(), "cpu".into());
+        assert_eq!(
+            plan(&on_cpu, &machines).unwrap()[0].device.as_deref(),
+            Some("cpu")
+        );
+        let mut missing = request(&["a"]);
+        missing.devices.insert("a".into(), "gpu:3".into());
+        assert!(plan(&missing, &machines).unwrap_err().contains("no GPU 3"));
     }
 
     #[tokio::test]
@@ -1573,9 +1724,15 @@ mod tests {
         let (_dir, db) = db();
         let (call, seen) = recording(None);
         let catalog = vec!["/m/ggml-base.bin".to_owned()];
-        apply_assignment(&db, &catalog, &call, assignment("/m/ggml-base.bin"))
-            .await
-            .unwrap();
+        apply_assignment(
+            &db,
+            &catalog,
+            &call,
+            assignment("/m/ggml-base.bin"),
+            two_gpus(),
+        )
+        .await
+        .unwrap();
         assert_eq!(load_assignments(&db).len(), 1);
         {
             let seen = seen.lock().unwrap();
@@ -1595,13 +1752,15 @@ mod tests {
     async fn a_file_outside_the_catalog_or_a_plugin_refusal_stores_nothing() {
         let (_dir, db) = db();
         let (call, seen) = recording(None);
-        assert!(apply_assignment(&db, &[], &call, assignment("/etc/passwd"))
-            .await
-            .is_err());
+        assert!(
+            apply_assignment(&db, &[], &call, assignment("/etc/passwd"), two_gpus())
+                .await
+                .is_err()
+        );
         assert!(seen.lock().unwrap().is_empty());
         let (refusing, _) = recording(Some("no runtime"));
         let catalog = vec!["/m/a.bin".to_owned()];
-        let error = apply_assignment(&db, &catalog, &refusing, assignment("/m/a.bin"))
+        let error = apply_assignment(&db, &catalog, &refusing, assignment("/m/a.bin"), two_gpus())
             .await
             .unwrap_err();
         assert_eq!(error.1, "no runtime");
@@ -1626,11 +1785,13 @@ mod tests {
                 node_id: "a".into(),
                 hostname: "A".into(),
                 path: "/m/x.bin".into(),
+                device: None,
             },
             AudioReplica {
                 node_id: "b".into(),
                 hostname: "B".into(),
                 path: "/m/x.bin".into(),
+                device: None,
             },
         ];
         let (id, failed) = deploy(&db, &target, &request(&[]), replicas, "me")
