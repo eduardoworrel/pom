@@ -2497,9 +2497,10 @@ mod tests {
     /// leaves it out of the wire while false (older nodes verify the same bytes).
     #[tokio::test]
     async fn a_lent_announce_reaches_the_peer_info() {
-        let net = crate::network::Network::testkit("lender".into(), "pk".into(), vec![], None, None)
-            .await
-            .expect("UDP socket on an ephemeral port");
+        let net =
+            crate::network::Network::testkit("lender".into(), "pk".into(), vec![], None, None)
+                .await
+                .expect("UDP socket on an ephemeral port");
         let quiet = serde_json::to_value(net.self_announce(None)).unwrap();
         assert!(quiet.get("lent").is_none(), "{quiet}");
         net.set_idle(true);

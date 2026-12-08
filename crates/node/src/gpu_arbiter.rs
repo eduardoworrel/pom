@@ -94,7 +94,11 @@ fn leases() -> &'static std::sync::Mutex<LeaseMap> {
 /// Inserts or renews a lease, dropping the oldest beyond [`MAX_LEASES`].
 fn insert_capped(map: &mut LeaseMap, key: (String, String), now: Instant) {
     if !map.contains_key(&key) && map.len() >= MAX_LEASES {
-        if let Some(oldest) = map.iter().min_by_key(|(_, at)| **at).map(|(k, _)| k.clone()) {
+        if let Some(oldest) = map
+            .iter()
+            .min_by_key(|(_, at)| **at)
+            .map(|(k, _)| k.clone())
+        {
             map.remove(&oldest);
         }
     }
@@ -423,19 +427,28 @@ mod tests {
     #[test]
     fn lease_holds_a_yielding_deployment() {
         let leased: std::collections::HashSet<String> = ["GPU-a".to_owned()].into();
-        assert_eq!(lease_action(true, &["GPU-a".to_owned()], &leased), LeaseAction::Hold);
+        assert_eq!(
+            lease_action(true, &["GPU-a".to_owned()], &leased),
+            LeaseAction::Hold
+        );
     }
 
     #[test]
     fn no_yield_keeps_serving() {
         let leased: std::collections::HashSet<String> = ["GPU-a".to_owned()].into();
-        assert_eq!(lease_action(false, &["GPU-a".to_owned()], &leased), LeaseAction::Serve);
+        assert_eq!(
+            lease_action(false, &["GPU-a".to_owned()], &leased),
+            LeaseAction::Serve
+        );
     }
 
     #[test]
     fn lease_on_other_card_is_ignored() {
         let leased: std::collections::HashSet<String> = ["GPU-b".to_owned()].into();
-        assert_eq!(lease_action(true, &["GPU-a".to_owned()], &leased), LeaseAction::Serve);
+        assert_eq!(
+            lease_action(true, &["GPU-a".to_owned()], &leased),
+            LeaseAction::Serve
+        );
     }
 
     #[test]
@@ -447,7 +460,10 @@ mod tests {
             insert_capped(&mut map, ("p".into(), format!("GPU-{i}")), at);
         }
         assert_eq!(map.len(), MAX_LEASES);
-        assert!(!map.contains_key(&("p".to_owned(), "GPU-0".to_owned())), "the oldest goes");
+        assert!(
+            !map.contains_key(&("p".to_owned(), "GPU-0".to_owned())),
+            "the oldest goes"
+        );
         assert!(map.contains_key(&("p".to_owned(), format!("GPU-{MAX_LEASES}"))));
     }
 

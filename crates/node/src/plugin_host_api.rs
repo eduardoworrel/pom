@@ -203,7 +203,10 @@ pub(crate) fn routes() -> axum::Router<GatewayState> {
             "/api/plugin-host/tools/call",
             post(crate::plugin_host_api::tools_call),
         )
-        .route("/api/plugin-host/tools", get(crate::plugin_host_api::tools_list))
+        .route(
+            "/api/plugin-host/tools",
+            get(crate::plugin_host_api::tools_list),
+        )
         .route(
             "/api/plugin-host/catalog/images",
             get(crate::plugin_host_api::catalog_images),
@@ -993,7 +996,11 @@ pub(crate) async fn gpu_lease(
     };
     let ids: Vec<String> = body["gpu_ids"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     let listed = body["gpu_ids"].as_array().map_or(0, Vec::len);
     if ids.is_empty()

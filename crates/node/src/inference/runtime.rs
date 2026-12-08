@@ -1280,7 +1280,9 @@ impl NodeRuntime {
         };
         if !cfg.yield_gpu_to_jupyter
             || self.loads.load(&self.net.node_id).await != 0
-            || !self.request_activity.is_quiet_for(crate::gpu_arbiter::GRACE)
+            || !self
+                .request_activity
+                .is_quiet_for(crate::gpu_arbiter::GRACE)
             || self.status.read().await.state != ServerState::Ready
         {
             return false;
@@ -3314,7 +3316,11 @@ mod tests {
         rt.lease_tick(&leased(), &card()).await;
         let status = rt.status().await;
         assert_eq!(status.state, ServerState::Idle);
-        assert!(status.detail.contains("lent its GPU to Jupyter"), "{}", status.detail);
+        assert!(
+            status.detail.contains("lent its GPU to Jupyter"),
+            "{}",
+            status.detail
+        );
         assert!(rt.net.is_lent());
         assert!(rt.net.is_idle());
     }
@@ -3324,7 +3330,10 @@ mod tests {
         let (rt, _dir) = lease_runtime(true).await;
         rt.lease_tick(&leased(), &card()).await;
         let error = rt.wake_from_idle().await.expect_err("lent refuses to wake");
-        assert!(error.to_string().contains("the GPU is lent to Jupyter"), "{error}");
+        assert!(
+            error.to_string().contains("the GPU is lent to Jupyter"),
+            "{error}"
+        );
         assert_eq!(rt.status().await.state, ServerState::Idle);
     }
 
@@ -3360,7 +3369,10 @@ mod tests {
     /// Cards only these tests lease, so the shared registry touches nobody else.
     fn leased_card(id: &str) -> Vec<crate::gpu_identity::GpuId> {
         crate::gpu_arbiter::set_lease("test", vec![id.to_owned()], true, std::time::Instant::now());
-        vec![crate::gpu_identity::GpuId { index: 0, id: id.into() }]
+        vec![crate::gpu_identity::GpuId {
+            index: 0,
+            id: id.into(),
+        }]
     }
 
     #[tokio::test]
@@ -3370,7 +3382,10 @@ mod tests {
         *rt.status.write().await = RuntimeStatus::new(ServerState::Idle, "idle");
         assert!(!rt.net.is_lent());
         let error = rt.wake_from_idle().await.expect_err("leased card");
-        assert!(error.to_string().contains("the GPU is lent to Jupyter"), "{error}");
+        assert!(
+            error.to_string().contains("the GPU is lent to Jupyter"),
+            "{error}"
+        );
         assert_eq!(rt.status().await.state, ServerState::Idle);
     }
 
@@ -3381,9 +3396,14 @@ mod tests {
         let mut c = cfg();
         c.yield_gpu_to_jupyter = true;
         let error = rt.apply(c.clone()).await.expect_err("leased card");
-        assert!(error.to_string().contains("the GPU is lent to Jupyter"), "{error}");
+        assert!(
+            error.to_string().contains("the GPU is lent to Jupyter"),
+            "{error}"
+        );
         crate::lastslice::begin_new_attempt_at(&rt.last_slice_path, &c).expect("pending journal");
-        rt.apply_after_restart(c).await.expect("a resumed slice stays idle");
+        rt.apply_after_restart(c)
+            .await
+            .expect("a resumed slice stays idle");
         assert_eq!(rt.status().await.state, ServerState::Idle);
         assert!(rt.net.is_lent());
         assert!(
@@ -3402,14 +3422,23 @@ mod tests {
         rt.lease_tick(&leased(), &card()).await;
         let status = rt.status().await;
         assert_eq!(status.state, ServerState::Ready);
-        assert_eq!(status.detail, "waiting for quiet to lend the GPU to Jupyter");
+        assert_eq!(
+            status.detail,
+            "waiting for quiet to lend the GPU to Jupyter"
+        );
     }
 
     #[test]
     fn lease_cards_of_a_deployment() {
         let ids = vec![
-            crate::gpu_identity::GpuId { index: 0, id: "a".into() },
-            crate::gpu_identity::GpuId { index: 1, id: "b".into() },
+            crate::gpu_identity::GpuId {
+                index: 0,
+                id: "a".into(),
+            },
+            crate::gpu_identity::GpuId {
+                index: 1,
+                id: "b".into(),
+            },
         ];
         assert_eq!(deployment_cards(None, &ids), vec!["a", "b"]);
         let one = crate::config::GpuSet::from_indices([1]);
