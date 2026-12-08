@@ -39,6 +39,9 @@
  * `plugin(code).voice.leader(onChange)`, whether this tab is the browser's one
  * that listens to the microphone (`lib/voiceLeader.ts`), and the shell slot
  * `shell.overlay`, mounted once over every screen (`components/ShellOverlay.tsx`).
+ * Version 13 adds `plugin(code).speech` (`voices()`, `speak(text, {voice,
+ * speed})` -> WAV blob): the network's text to speech voices through this
+ * node's chat key (`lib/chatSpeech.ts`, the TTS plugin).
  */
 import * as React from "react";
 import * as ReactDOM from "react-dom";
@@ -66,7 +69,7 @@ import {
 } from "./pluginEvents";
 import { signalPluginReady } from "./pluginReady";
 
-export const PLUGIN_HOST_VERSION = 12;
+export const PLUGIN_HOST_VERSION = 13;
 
 /**
  * Compatibility for plugins built against host version 2, which rendered the

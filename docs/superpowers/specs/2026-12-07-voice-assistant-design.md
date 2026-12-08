@@ -128,6 +128,17 @@ Started from the `creating-pom-plugins` and `pom-inference-engine` skills.
   so the first words play before the whole reply is synthesized.
 - Screen: the voices per engine with download, delete and a test sentence.
 
+As built (phase 3): both engines run in **one** program, `pom-tts-engine`,
+on sherpa-onnx (Apache-2.0, CPU, espeak-ng data from the voice packages),
+so there is one child and one bridge. Packages come pinned from sherpa-onnx's
+`tts-models` release; Kokoro's speaker ids follow the model's `speaker_names`
+(pt-BR: pf_dora 42, pm_alex 43, pm_santa 44, read with espeak `pt-br`). A
+round trip through Whisper transcribed the pt-BR samples of both engines
+correctly; Kokoro without `lang` was unintelligible. There are no `speech.*`
+downloads through the node: the plugin's screen downloads (`rpc.download`).
+No sentence streaming in the bridge: the assistant asks part by part. The
+node side is `docs/subsystems/speech.md`.
+
 ## The flow
 
 ```

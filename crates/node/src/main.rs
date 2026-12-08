@@ -272,6 +272,7 @@ mod serve;
 mod session;
 #[path = "inference/spec_lab.rs"]
 mod spec_lab;
+mod speech;
 #[path = "models/splitter.rs"]
 mod splitter;
 #[path = "models/storage.rs"]

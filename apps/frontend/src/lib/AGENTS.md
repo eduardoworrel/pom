@@ -29,6 +29,9 @@ relative path (`api.ts`) and the browser never learns a peer's address.
 - `chatAudio.ts` - the Chat's attached audio: `isAudioFile` (WAV, MP3, FLAC, Ogg),
   `audioModels` and `transcribe` over `/api/ui/chat/audio-models` and
   `/api/ui/chat/transcribe` with the node's chat key (`chatImage.ts` `withKey`).
+- `chatSpeech.ts` - the network's voices: `speechVoices` and `speakText` (a WAV
+  blob) over `/api/ui/chat/voices` and `/api/ui/chat/speak` with the chat key;
+  host SDK 13 `plugin(code).speech` (`docs/subsystems/speech.md`).
 - `chatInbox.ts` - text a plugin hands to the Chat (`plugin(code).chat.send`, host
   version 11): a queue on the panel's top window that `routes/Chat.tsx` drains while
   mounted (`subscribeChatInbox`), sending a turn or filling the composer; with no

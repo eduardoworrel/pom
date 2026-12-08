@@ -20,6 +20,7 @@
 import { audioModels, transcribe } from "./chatAudio";
 import { postToChat } from "./chatInbox";
 import { askChat } from "./chatAsk";
+import { speakText, speechVoices } from "./chatSpeech";
 import { voiceLeader } from "./voiceLeader";
 import { setPluginWindowActions, type WindowAction } from "./windowActions";
 import { randomId as newId } from "./id";
@@ -477,6 +478,14 @@ export function scopedPluginApi(code: string) {
      * microphone (host version 12, `lib/voiceLeader.ts`); `onChange` hears it
      * change, and the returned function stops listening.
      */
+    /**
+     * The network's voices (text to speech, host version 13, `lib/chatSpeech.ts`):
+     * the list, and an utterance as a WAV blob, with this node's chat key.
+     */
+    speech: {
+      voices: () => speechVoices(),
+      speak: (text: string, options: { voice: string; speed?: number; signal?: AbortSignal }) => speakText(text, options),
+    },
     voice: {
       leader: (onChange?: (leading: boolean) => void) => {
         const { leading, unsubscribe } = voiceLeader(onChange);

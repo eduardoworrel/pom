@@ -751,6 +751,10 @@ boundary.
   (`/api/ui/audio-deploy`, `-deployments`, `-undeploy`, `-machines`), replica
   routing, `/v1/audio/transcriptions|translations|models` and the Chat's
   `/api/ui/chat/transcribe`. Contract: `docs/subsystems/audio.md`.
+- Voices (text to speech, the TTS plugin) live in `crates/node/src/speech.rs`:
+  the `speech` services' voices, replica routing, `/v1/audio/speech|voices`,
+  the panel's `/api/ui/chat/speak|voices` and the signed
+  `/api/internal/plugins/tts/speech/speak`. Contract: `docs/subsystems/speech.md`.
 - `user_session.rs` - people on the node: the session principal
   (`Operator` / `User`), the providers plugins offer (`auth_providers`,
   `/api/access.auth_providers`), the public `/auth/<code>/*` forwarder

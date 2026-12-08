@@ -1236,6 +1236,9 @@ with that node's own authority, and any other role answers 403.
 `POST /api/ui/chat/transcribe`, `GET /api/ui/chat/audio-models` and the internal
 `POST /api/internal/plugins/whisper/audio/transcribe`: scopes, bodies and refusals in
 `audio.md`.
+`POST /v1/audio/speech`, `GET /v1/audio/voices`, `POST /api/ui/chat/speak`,
+`GET /api/ui/chat/voices` and the internal
+`POST /api/internal/plugins/tts/speech/speak`: in `speech.md`.
 
 ### GPU arbiter
 

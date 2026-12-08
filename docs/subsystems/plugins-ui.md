@@ -984,6 +984,15 @@ on a `BroadcastChannel` and step down, a new unfocused tab leads only when no
 leader answers within 300 ms, and a leader that closes hands over to a visible
 tab. `shell.overlay` (the slot table above) is where an assistant draws itself.
 
+## The network's voices (host version 13)
+
+`plugin(code).speech.voices()` lists the voices the network offers
+(`[{id, engine, name, lang, gender, machines}]`) and
+`plugin(code).speech.speak(text, {voice, speed?, signal?})` resolves with a WAV
+blob (`lib/chatSpeech.ts`, this node's chat key); a refusal rejects with the
+node's reason. The voices come from the TTS plugin's `speech` service
+(`speech.md`).
+
 ## Events and notifications (`pom-plugin-events/v1`)
 
 POM and plugins talk through a single protocol. Every event uses the same JSON
