@@ -4,22 +4,53 @@
 // a dock window's iframe reaches the Chat of the main panel. A message waits
 // until the Chat is mounted; with `submit` the Chat sends it as a turn, else
 // it fills the composer.
+//
+// A submitted message resolves with the Chat's reply once the turn ends, its
+// tool rounds included (host SDK 14): the voice assistant speaks it. The
+// conversation is the Chat's own, with its plugin tools and events; when an
+// event of it makes the Chat answer again, the plugin that spoke there hears
+// that reply too (`onChatReply`).
 
 export interface ChatInboxMessage {
   text: string;
   submit: boolean;
   /** The plugin that sent it. */
   from: string;
+  /** Sent with the turn to the model, not shown: "answer in one short sentence". */
+  instruction?: string;
+  /** Called once with the reply (submitted messages only). */
+  answer?: (reply: ChatReply) => void;
+}
+
+/** The Chat's answer to a turn a plugin started, or to an event of its conversation. */
+export interface ChatReply {
+  text: string;
+  /** Why there is no answer: the Chat was busy, no model, or the stream failed. */
+  error?: string;
+  /** The reply came after an event, not after the plugin's own turn. */
+  followUp?: boolean;
 }
 
 type Listener = (message: ChatInboxMessage) => void;
+type ReplyListener = (reply: ChatReply) => void;
+
+interface Waiter {
+  replyId: string;
+  sessionId: string;
+  answer: (reply: ChatReply) => void;
+}
 
 interface Inbox {
   pending: ChatInboxMessage[];
   listeners: Set<Listener>;
+  waiters?: Waiter[];
+  /** The conversations a plugin spoke in, by session id. */
+  spokenIn?: Map<string, string>;
+  replyListeners?: Map<string, Set<ReplyListener>>;
 }
 
 const MAX_TEXT = 16_000;
+const MAX_INSTRUCTION = 2000;
 
 function inbox(): Inbox {
   let scope: Window = window;
@@ -34,10 +65,33 @@ function inbox(): Inbox {
   return holder.__pomChatInbox;
 }
 
-/** Hands `text` to the Chat; opens the Chat screen when nobody listens. */
-export function postToChat(text: string, options: { submit?: boolean; from: string }): void {
-  const message = { text: text.slice(0, MAX_TEXT), submit: options.submit ?? true, from: options.from };
-  if (!message.text.trim()) return;
+/**
+ * Hands `text` to the Chat; opens the Chat screen when nobody listens. A
+ * submitted message resolves with the reply when the turn ends.
+ */
+export function postToChat(
+  text: string,
+  options: { submit?: boolean; from: string; instruction?: string },
+): Promise<ChatReply> {
+  const submit = options.submit ?? true;
+  const body = text.slice(0, MAX_TEXT);
+  if (!body.trim()) return Promise.resolve({ text: "", error: "empty text" });
+  let answer: (reply: ChatReply) => void = () => {};
+  const replied = new Promise<ChatReply>((resolve) => (answer = resolve));
+  const instruction = options.instruction?.trim().slice(0, MAX_INSTRUCTION);
+  const message: ChatInboxMessage = {
+    text: body,
+    submit,
+    from: options.from,
+    ...(instruction ? { instruction } : {}),
+    ...(submit ? { answer } : {}),
+  };
+  if (!submit) answer({ text: "" });
+  deliver(message);
+  return replied;
+}
+
+function deliver(message: ChatInboxMessage) {
   const box = inbox();
   if (box.listeners.size > 0) {
     box.listeners.forEach((listener) => listener(message));
@@ -45,6 +99,64 @@ export function postToChat(text: string, options: { submit?: boolean; from: stri
   }
   box.pending.push(message);
   openChatScreen();
+}
+
+/** The Chat started the turn of `message`: its reply goes back when it ends. */
+export function chatTurnStarted(message: ChatInboxMessage, replyId: string, sessionId: string): void {
+  if (!message.answer) return;
+  const box = inbox();
+  (box.waiters ??= []).push({ replyId, sessionId, answer: message.answer });
+  (box.spokenIn ??= new Map()).set(sessionId, message.from);
+}
+
+/** The Chat did not take the turn (busy, no model). */
+export function chatTurnRefused(message: ChatInboxMessage, error: string): void {
+  message.answer?.({ text: "", error });
+}
+
+/** The Chat answers an event in `sessionId`: the plugin that spoke there hears the reply. */
+export function chatEventTurnStarted(replyId: string, sessionId: string): void {
+  const box = inbox();
+  const from = box.spokenIn?.get(sessionId);
+  const listeners = from ? box.replyListeners?.get(from) : undefined;
+  if (!listeners || listeners.size === 0) return;
+  (box.waiters ??= []).push({
+    replyId,
+    sessionId,
+    answer: (reply) => listeners.forEach((listener) => listener({ ...reply, followUp: true })),
+  });
+}
+
+/**
+ * Called by the Chat when its messages or its stream change: every awaited
+ * reply whose stream ended (`streamingSessionId` is another conversation, or
+ * none) is handed back. `find` reads a reply by id in a conversation.
+ */
+export function chatTurnsSettled(
+  find: (sessionId: string, replyId: string) => { content: string; error?: string } | undefined,
+  streamingSessionId: string | null,
+): void {
+  const box = inbox();
+  if (!box.waiters?.length) return;
+  box.waiters = box.waiters.filter((waiter) => {
+    if (waiter.sessionId === streamingSessionId) return true;
+    const reply = find(waiter.sessionId, waiter.replyId);
+    if (!reply) return true;
+    waiter.answer(reply.content.trim() ? { text: reply.content } : { text: "", error: reply.error || "empty reply" });
+    return false;
+  });
+}
+
+/** Replies of `from`'s conversations that followed an event (host SDK 14 `chat.onReply`). */
+export function onChatReply(from: string, listener: ReplyListener): () => void {
+  const box = inbox();
+  const map = (box.replyListeners ??= new Map());
+  const set = map.get(from) ?? new Set<ReplyListener>();
+  set.add(listener);
+  map.set(from, set);
+  return () => {
+    set.delete(listener);
+  };
 }
 
 function openChatScreen() {

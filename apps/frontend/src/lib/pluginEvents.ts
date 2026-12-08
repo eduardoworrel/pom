@@ -18,7 +18,7 @@
  * See `docs/subsystems/plugins-ui.md`, section "Events and notifications".
  */
 import { audioModels, transcribe } from "./chatAudio";
-import { postToChat } from "./chatInbox";
+import { onChatReply, postToChat, type ChatReply } from "./chatInbox";
 import { askChat } from "./chatAsk";
 import { speakText, speechVoices } from "./chatSpeech";
 import { voiceLeader } from "./voiceLeader";
@@ -463,8 +463,24 @@ export function scopedPluginApi(code: string) {
     },
     /** Hands text to the POM Chat (host version 11, `lib/chatInbox.ts`): sent as a turn, or into the composer. */
     chat: {
-      send: (text: string, options: { submit?: boolean } = {}) =>
-        postToChat(text, { submit: options.submit ?? true, from: code }),
+      /**
+       * From host version 14 a submitted text resolves with the Chat's reply
+       * once the turn ends, tool rounds included (`{text, error?}`), and
+       * `instruction` goes to the model with the turn without being shown
+       * ("answer in one short sentence"). The turn is the open conversation of
+       * the Chat, with its plugin tools and events.
+       */
+      send: (text: string, options: { submit?: boolean; instruction?: string } = {}) =>
+        postToChat(text, {
+          submit: options.submit ?? true,
+          from: code,
+          instruction: typeof options.instruction === "string" ? options.instruction : undefined,
+        }),
+      /**
+       * The Chat answered again in a conversation this plugin spoke in,
+       * after an event of it (an agent finished): host version 14.
+       */
+      onReply: (handler: (reply: ChatReply) => void) => onChatReply(code, handler),
       /**
        * A turn answered by the network's model without the Chat screen (host
        * version 12, `lib/chatAsk.ts`): resolves with the whole reply; the

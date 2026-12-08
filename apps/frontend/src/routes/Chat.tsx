@@ -112,7 +112,7 @@ import { useToast } from "../lib/toast";
 import { ChatImageGrid } from "../components/ChatImageGrid";
 import { startChatImage } from "../lib/chatImage";
 import { audioModels, isAudioFile, MAX_AUDIO_BYTES, transcribe } from "../lib/chatAudio";
-import { subscribeChatInbox } from "../lib/chatInbox";
+import { chatEventTurnStarted, chatTurnRefused, chatTurnStarted, chatTurnsSettled, subscribeChatInbox, type ChatInboxMessage } from "../lib/chatInbox";
 import { generateImageTool, imageCallOf, sizeFor, workflowCallOf, workflowTools, type ToolCall } from "../lib/chatImageTool";
 import { WorkflowForm, type WorkflowValues } from "../components/WorkflowForm";
 import { useI18n } from "../i18n/provider";
@@ -1081,7 +1081,7 @@ function ChatScreen() {
   const [calm, setCalm] = useCalmMode();
   const windowFrame = useWindowFrame();
   const pendingEvents = useRef<PluginEvent[]>([]);
-  const sendRef = useRef<((options: { events: PluginEvent[] }) => Promise<void>) | null>(null);
+  const sendRef = useRef<((options: { events: PluginEvent[] }) => Promise<unknown>) | null>(null);
   const [eventTick, setEventTick] = useState(0);
   const onPluginEvent = useCallback((event: PluginEvent) => {
     if (!(sessionRef.current.openPlugins ?? []).includes(event.plugin)) return;
@@ -1116,6 +1116,8 @@ function ChatScreen() {
 
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  // what the person attached in the composer (a plugin's turn sends none)
+  const composerAttachments = attachments;
   const [dragActive, setDragActive] = useState(false);
   const [telemetryCapture, setTelemetryCapture] = useState<ChatTelemetryCapture | null>(null);
   const [telemetrySnapshots, setTelemetrySnapshots] = useState<Record<string, ChatTelemetrySnapshot>>({});
@@ -1888,20 +1890,38 @@ function ChatScreen() {
   useEffect(
     () =>
       subscribeChatInbox((message) => {
-        if (message.submit) void inboxSendRef.current?.({ visibleText: message.text });
-        else setDraft((current) => (current ? `${current} ${message.text}` : message.text));
+        if (!message.submit) {
+          setDraft((current) => (current ? `${current} ${message.text}` : message.text));
+          return;
+        }
+        const send = inboxSendRef.current;
+        if (!send) return chatTurnRefused(message, "the Chat is not ready");
+        void send({ visibleText: message.text, inbox: message }).then((started) => {
+          if (!started) chatTurnRefused(message, "the Chat did not take it: it is answering, or no model is served");
+        });
       }),
     [],
   );
+  // A reply a plugin waits for is handed back once its stream ended.
+  useEffect(() => {
+    chatTurnsSettled((sessionId, replyId) => {
+      const found = (sessionId === session.id ? session : sessions.find((item) => item.id === sessionId))
+        ?.messages.find((message) => message.id === replyId);
+      return found ? { content: found.content, error: found.error } : undefined;
+    }, streamingSessionId);
+  }, [session, sessions, streamingSessionId]);
 
-  async function send(options?: { visibleText?: string; requestContent?: string; events?: PluginEvent[] }) {
+  /** Sends a turn; resolves true when one started (a plugin's message waits for its reply). */
+  async function send(options?: { visibleText?: string; requestContent?: string; events?: PluginEvent[]; inbox?: ChatInboxMessage }): Promise<boolean> {
     const events = options?.events;
     if (events) {
-      if (streaming || (!model && !agent)) return;
+      if (streaming || (!model && !agent)) return false;
       const text = eventTurnText(events);
-      return startTurn({
+      const eventReply: ChatMessage = { id: newId(), role: "assistant", content: "", pluginEvents: events, at: new Date().toISOString() };
+      chatEventTurnStarted(eventReply.id, session.id);
+      await startTurn({
         user: { id: newId(), role: "user", content: "", requestContent: text, eventTurn: true, at: new Date().toISOString() },
-        reply: { id: newId(), role: "assistant", content: "", pluginEvents: events, at: new Date().toISOString() },
+        reply: eventReply,
         titleText: text,
         sentAttachments: [],
         // No tools on an event turn: the person may have caused the event
@@ -1909,14 +1929,18 @@ function ChatScreen() {
         // task on its own. It only tells the person; acting waits for them.
         withoutTools: true,
       });
+      return true;
     }
     const text = options?.visibleText ?? draft.trim();
     if (imageMode === "always" && imageWorkflow && !options) {
-      if (!text || imageBusy) return;
+      if (!text || imageBusy) return false;
       await sendImage(text, imageWorkflow);
-      return;
+      return true;
     }
-    if ((!text && attachments.length === 0) || streaming || (!model && !agent) || pdfProgress) return;
+    // A plugin's turn (a voice command) leaves what the person is typing and attaching alone.
+    const inbox = options?.inbox;
+    const attachments = inbox ? [] : composerAttachments;
+    if ((!text && attachments.length === 0) || streaming || (!model && !agent) || pdfProgress) return false;
     if (listening) stopDictation();
     // In Automatic mode an image the LLM cannot see is still the base the
     // tool may use: it is described to the LLM in text instead.
@@ -1925,7 +1949,7 @@ function ChatScreen() {
       : undefined;
     if (!blindBase && attachments.some((attachment) => attachment.kind === "image") && !visionAvailable) {
       toast.error(t("chat.imageRejected"), t("chat.imageVisionUnavailable"));
-      return;
+      return false;
     }
 
     const requestParts: ChatRequestPart[] = [];
@@ -1943,9 +1967,11 @@ function ChatScreen() {
       }
     }
     const requestContent = options?.requestContent ?? (
-      requestParts.length === 1 && requestParts[0].type === "text"
-        ? requestParts[0].text
-        : requestParts
+      inbox?.instruction
+        ? `${text}\n\n(${inbox.instruction})`
+        : requestParts.length === 1 && requestParts[0].type === "text"
+          ? requestParts[0].text
+          : requestParts
     );
     const titleText = text || t("chat.attachments");
 
@@ -1963,9 +1989,14 @@ function ChatScreen() {
       content: "",
       at: new Date().toISOString(),
     };
-    setDraft("");
-    setAttachments([]);
+    if (inbox) {
+      chatTurnStarted(inbox, reply.id, session.id);
+    } else {
+      setDraft("");
+      setAttachments([]);
+    }
     await startTurn({ user, reply, titleText, sentAttachments: attachments });
+    return true;
   }
 
   /** Streams one turn: the user message (typed, or the Chat's own event turn) and the reply placeholder. */
