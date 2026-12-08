@@ -393,6 +393,16 @@ describe("Chat with plugin tools", () => {
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
   });
 
+  it("a plugin's turn hears each tool call before it runs", async () => {
+    mountChat();
+    await screen.findByRole("textbox");
+    await pickHarness();
+    stream.toolCalls.push({ name: "harness__send_message", arguments: "{\"text\":\"oi\"}" });
+    const heard: Array<{ name: string; arguments: string }> = [];
+    await expect(postToChat("manda oi", { from: "jarvis", onTool: (call) => heard.push(call) })).resolves.toEqual({ text: "pronto" });
+    expect(heard).toEqual([{ name: "harness__send_message", arguments: "{\"text\":\"oi\"}" }]);
+  });
+
   it("a routine's request shows what the person said, with the request folded in a chip", async () => {
     const first = postToChat("peça ao bot as notícias", { from: "jarvis", said: "me traga as notícias e a previsão do tempo" });
     const second = postToChat("peça ao bot a previsão do tempo", { from: "jarvis", said: "" });

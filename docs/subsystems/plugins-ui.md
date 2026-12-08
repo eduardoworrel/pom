@@ -991,7 +991,10 @@ The Chat shows `said` as the person's message and folds `text` into a closed
 chip under it ("Request sent by <code>", `ChatMessage.delegated`), while the
 model still receives `text`; an empty `said` leaves only the chip, for a
 second routine run by the same phrase. Without `said` the turn shows `text`,
-as before.
+as before. The same version adds `onTool`: it hears each tool call of the
+turn (`{name, arguments}`, the OpenAI name such as `harness__read_agent`) as
+the Chat starts it, before it runs (`chatToolsStarted`), so a voice assistant
+can say what is being done without asking the model to announce it.
 
 ## The voice assistant's calls (host version 12)
 

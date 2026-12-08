@@ -115,7 +115,7 @@ import { useToast } from "../lib/toast";
 import { ChatImageGrid } from "../components/ChatImageGrid";
 import { startChatImage } from "../lib/chatImage";
 import { audioModels, isAudioFile, MAX_AUDIO_BYTES, transcribe } from "../lib/chatAudio";
-import { chatEventTurnStarted, chatTurnRefused, chatTurnStarted, chatTurnsSettled, subscribeChatInbox, type ChatInboxMessage } from "../lib/chatInbox";
+import { chatEventTurnStarted, chatToolsStarted, chatTurnRefused, chatTurnStarted, chatTurnsSettled, subscribeChatInbox, type ChatInboxMessage } from "../lib/chatInbox";
 import { generateImageTool, imageCallOf, sizeFor, workflowCallOf, workflowTools, type ToolCall } from "../lib/chatImageTool";
 import { WorkflowForm, type WorkflowValues } from "../components/WorkflowForm";
 import { useI18n } from "../i18n/provider";
@@ -2149,6 +2149,8 @@ function ChatScreen() {
         ? {
             tools: allTools,
             onToolCalls: async (calls: ToolCall[], patch: (change: Partial<ChatMessage>) => void) => {
+              // A plugin's turn hears each call before it runs (the voice assistant says it).
+              chatToolsStarted(live.id, calls);
               // Each call to its own runner: plugin calls through MCP, the rest to Generate image.
               const pluginCalls = calls.filter((call) => holder.byName.has(call.name));
               const otherCalls = calls.filter((call) => !holder.byName.has(call.name));

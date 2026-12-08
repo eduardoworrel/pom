@@ -29,6 +29,14 @@ export interface ChatInboxMessage {
   answer?: (reply: ChatReply) => void;
   /** Called with the reply's text so far while it is written (tool rounds included). */
   progress?: (text: string) => void;
+  /** Called as each tool call of the reply starts, before it runs (host version 15). */
+  tool?: (call: ChatToolCall) => void;
+}
+
+/** A tool call the Chat starts in a plugin's turn: the OpenAI name (`harness__read_agent`) and its arguments. */
+export interface ChatToolCall {
+  name: string;
+  arguments: string;
 }
 
 /** The Chat's answer to a turn a plugin started, or to an event of its conversation. */
@@ -48,6 +56,7 @@ interface Waiter {
   sessionId: string;
   answer: (reply: ChatReply) => void;
   progress?: (text: string) => void;
+  tool?: (call: ChatToolCall) => void;
   /** The text last handed to `progress`. */
   shown?: string;
   /**
@@ -89,7 +98,7 @@ function inbox(): Inbox {
  */
 export function postToChat(
   text: string,
-  options: { submit?: boolean; from: string; instruction?: string; said?: string; onProgress?: (text: string) => void },
+  options: { submit?: boolean; from: string; instruction?: string; said?: string; onProgress?: (text: string) => void; onTool?: (call: ChatToolCall) => void },
 ): Promise<ChatReply> {
   const submit = options.submit ?? true;
   const body = text.slice(0, MAX_TEXT);
@@ -105,6 +114,7 @@ export function postToChat(
     ...(typeof options.said === "string" ? { said: options.said.slice(0, MAX_TEXT) } : {}),
     ...(submit ? { answer } : {}),
     ...(submit && options.onProgress ? { progress: options.onProgress } : {}),
+    ...(submit && options.onTool ? { tool: options.onTool } : {}),
   };
   if (!submit) answer({ text: "" });
   deliver(message);
@@ -125,7 +135,7 @@ function deliver(message: ChatInboxMessage) {
 export function chatTurnStarted(message: ChatInboxMessage, replyId: string, sessionId: string): void {
   if (!message.answer) return;
   const box = inbox();
-  (box.waiters ??= []).push({ replyId, sessionId, answer: message.answer, progress: message.progress });
+  (box.waiters ??= []).push({ replyId, sessionId, answer: message.answer, progress: message.progress, tool: message.tool });
   (box.spokenIn ??= new Map()).set(sessionId, message.from);
 }
 
@@ -179,6 +189,23 @@ export function chatTurnsSettled(
     waiter.answer(reply.content.trim() ? { text: reply.content } : { text: "", error: reply.error || "empty reply" });
     return false;
   });
+}
+
+/**
+ * The Chat starts tool calls in the conversation `sessionId`: the plugin whose
+ * turn it streams hears each one before it runs (a voice assistant says what
+ * is being done, so the model need not announce it in text).
+ */
+export function chatToolsStarted(sessionId: string, calls: ChatToolCall[]): void {
+  const waiter = inbox().waiters?.find((item) => item.sessionId === sessionId && item.tool);
+  if (!waiter) return;
+  for (const call of calls) {
+    try {
+      waiter.tool!({ name: call.name, arguments: call.arguments });
+    } catch {
+      // the plugin's handler failed: the turn goes on
+    }
+  }
 }
 
 /** Replies of `from`'s conversations that followed an event (host SDK 14 `chat.onReply`). */

@@ -472,17 +472,20 @@ export function scopedPluginApi(code: string) {
        * reply's text so far while it is written, across its tool rounds.
        * From host version 15 `said` is what the person said when `text` is a
        * request made on their behalf (a voice routine's step): the Chat shows
-       * `said` as their message and `text` in a closed chip under it.
+       * `said` as their message and `text` in a closed chip under it, and
+       * `onTool` hears each tool call (`{name, arguments}`, the OpenAI name
+       * such as `harness__read_agent`) as it starts, before it runs.
        */
       send: (
         text: string,
-        options: { submit?: boolean; instruction?: string; said?: string; onProgress?: (text: string) => void } = {},
+        options: { submit?: boolean; instruction?: string; said?: string; onProgress?: (text: string) => void; onTool?: (call: { name: string; arguments: string }) => void } = {},
       ) =>
         postToChat(text, {
           submit: options.submit ?? true,
           from: code,
           instruction: typeof options.instruction === "string" ? options.instruction : undefined,
           said: typeof options.said === "string" ? options.said : undefined,
+          onTool: typeof options.onTool === "function" ? options.onTool : undefined,
           onProgress: typeof options.onProgress === "function" ? options.onProgress : undefined,
         }),
       /**
