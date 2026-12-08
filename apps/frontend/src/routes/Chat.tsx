@@ -28,6 +28,7 @@ import {
   Leaf,
   Paperclip,
   Puzzle,
+  Volume2,
   Wrench,
   Pencil,
   Plus,
@@ -45,6 +46,7 @@ import { useWindowFrame } from "../lib/inlineWindow";
 import { MentionText, PluginChips, PluginMentionList, mentionMatches, mentionQuery, withMention } from "../components/PluginMention";
 import { Confirm } from "../components/Confirm";
 import { useChatMcp } from "../lib/chatMcp";
+import { splitVoice } from "../lib/chatVoice";
 import { CLOSE_TOOL, OPEN_TOOL, openAiTools, type McpTool, type PluginEvent } from "../lib/mcpClient";
 import { applyPluginOps, type AgentTurnContext, type ChatToolRun, type PluginOps, type ToolRoundResult } from "../lib/chatStore";
 import { chatAgentKey } from "../lib/types";
@@ -228,20 +230,20 @@ function eventTurnsInARow(messages: ChatMessage[]): number {
   return count;
 }
 
-type ActivityKey = "thinking" | "tools" | "events";
+type ActivityKey = "thinking" | "tools" | "events" | "voice";
 
 /**
  * What happened behind an answer, closed above it: the model's thinking, the
  * tools it called and the plugin events it answered, one chip each, drawn only
  * when there is something in it. A chip opens its panel below the row.
  */
-function AnswerActivity({ message, live }: { message: ChatMessage; live: boolean }) {
+function AnswerActivity({ message, live, voice = [] }: { message: ChatMessage; live: boolean; voice?: string[] }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<ActivityKey | null>(null);
   const runs = message.toolRuns ?? [];
   const events = message.pluginEvents ?? [];
   const thinking = Boolean(message.reasoning);
-  if (!thinking && runs.length === 0 && events.length === 0) return null;
+  if (!thinking && runs.length === 0 && events.length === 0 && voice.length === 0) return null;
   const toggle = (key: ActivityKey) => setOpen((current) => (current === key ? null : key));
   const thinkingLive = live && !message.content && runs.length === 0;
   const failed = runs.some((run) => run.isError);
@@ -260,6 +262,12 @@ function AnswerActivity({ message, live }: { message: ChatMessage; live: boolean
           <ActivityChip active={open === "tools"} onClick={() => toggle("tools")} testId="chat-tool-calls" live={live && !message.content} warn={failed}>
             <Wrench className="h-3 w-3" aria-hidden="true" />
             <span>{t("chatPlugins.toolCalls", { count: runs.length })}</span>
+          </ActivityChip>
+        )}
+        {voice.length > 0 && (
+          <ActivityChip active={open === "voice"} onClick={() => toggle("voice")} testId="chat-voice" live={live}>
+            <Volume2 className="h-3 w-3" aria-hidden="true" />
+            <span>{t("chat.voice")}</span>
           </ActivityChip>
         )}
         {events.length > 0 && (
@@ -282,6 +290,11 @@ function AnswerActivity({ message, live }: { message: ChatMessage; live: boolean
             <div className="mt-2 rounded-xl border border-iris/20 bg-iris/[0.04] px-3 py-2.5 text-sm text-muted">
               {open === "thinking" && <Markdown>{message.reasoning ?? ""}</Markdown>}
               {open === "tools" && <ToolRuns runs={runs} />}
+              {open === "voice" && (
+                <div className="flex flex-col gap-1.5" data-testid="chat-voice-parts">
+                  {voice.map((part, index) => <p key={index}>{part}</p>)}
+                </div>
+              )}
               {open === "events" && (
                 <div className="flex flex-col gap-1.5">
                   {events.map((event, index) => <PluginEventCard key={index} event={event} />)}
@@ -497,6 +510,8 @@ export function Bubble({
   // The Chat's own turn that handed plugin events to the model: the answer shows them.
   if (message.eventTurn) return null;
   const isUser = message.role === "user";
+  // the voice assistant's spoken parts ([voice]...[/voice]) are a chip, not text
+  const spoken = isUser ? { text: message.content, voice: [] } : splitVoice(message.content);
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -536,8 +551,11 @@ export function Bubble({
         </div>
       ) : (
         <div className="min-w-0 flex-1">
-          {!calm && <AnswerActivity message={message} live={streaming} />}
-          {message.content && <Markdown>{message.content}</Markdown>}
+          {!calm && <AnswerActivity message={message} live={streaming} voice={spoken.voice} />}
+          {/* a reply made only of spoken parts still shows them in calm mode */}
+          {(spoken.text || (calm && spoken.voice.length > 0)) && (
+            <Markdown>{spoken.text || spoken.voice.join("\n\n")}</Markdown>
+          )}
           {message.pluginEvents && <NoticeQuestions events={message.pluginEvents} />}
           {message.imageProgress && (
             <div className="py-2" data-testid="chat-image-progress">

@@ -518,6 +518,7 @@ chat.timeUnit,s,s
 chat.title,Chat,Chat
 chat.tokensUnit,tokens,tokens
 chat.ttftServer,Server TTFT,TTFT do servidor
+chat.voice,Voice,Voz
 chat.wait.assemble.1,Fitting the pieces together...,Encaixando as peças...
 chat.wait.assemble.2,"Layer by layer, a thought takes shape...","Camada por camada, um pensamento toma forma..."
 chat.wait.assemble.3,"One mind, many pieces. Almost there...","Uma mente, muitas peças. Quase lá..."

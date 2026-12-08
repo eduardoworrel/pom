@@ -94,6 +94,9 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   `open`/`close`, `onEvent` (`notifications/message` data `{plugin, type,
   payload}`), `onToolsChanged`, `dispose`. `openAiTools`/`toOpenAiName` turn
   `harness.send_message` into the OpenAI-safe `harness__send_message` and back.
+  `chatVoice.ts` `splitVoice` takes a reply's `[voice]...[/voice]` parts (the
+  voice assistant's spoken text) out of the drawn text, for the Chat's Voice
+  chip; while streaming it also hides an open part and a half written tag.
   `chatMcp.ts` `useChatMcp` is the Chat's session: one connection per mount,
   the server's open plugins synced to `ChatSession.openPlugins`. A
   `chatStore` `onToolCalls` that returns `{messages, tools?}` continues the
