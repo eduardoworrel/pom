@@ -1040,6 +1040,7 @@ fn relay_with_links(
             }
         },
     )
+    .fuse()
 }
 
 /// One NDJSON line of the engine's answer, with the stage links (and the session this machine fetched for the turn,
