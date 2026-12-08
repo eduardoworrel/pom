@@ -34,7 +34,10 @@ describe("chat inbox", () => {
     chatTurnStarted(message!, "r1", "s1");
     const store: Record<string, { content: string; error?: string }> = {};
     const find = (_session: string, id: string) => store[id];
-    chatTurnsSettled(find, "s1"); // still streaming
+    // the empty reply is there before its stream starts: not an answer yet
+    store.r1 = { content: "" };
+    chatTurnsSettled(find, null);
+    chatTurnsSettled(find, "s1"); // streaming
     store.r1 = { content: "Abri o agente pi-4." };
     chatTurnsSettled(find, "s1");
     chatTurnsSettled(find, null);
@@ -44,6 +47,7 @@ describe("chat inbox", () => {
     const off = onChatReply("jarvis", (r) => heard.push(r));
     chatEventTurnStarted("r2", "s1");
     chatEventTurnStarted("r3", "other-session");
+    chatTurnsSettled(find, "s1");
     store.r2 = { content: "O agente terminou." };
     store.r3 = { content: "not ours" };
     chatTurnsSettled(find, null);

@@ -38,6 +38,12 @@ interface Waiter {
   replyId: string;
   sessionId: string;
   answer: (reply: ChatReply) => void;
+  /**
+   * Its stream was seen running. The Chat adds the empty reply before the
+   * stream starts (it first lists the plugin tools), so "not streaming" alone
+   * would hand back an empty reply.
+   */
+  streamed?: boolean;
 }
 
 interface Inbox {
@@ -139,9 +145,14 @@ export function chatTurnsSettled(
   const box = inbox();
   if (!box.waiters?.length) return;
   box.waiters = box.waiters.filter((waiter) => {
-    if (waiter.sessionId === streamingSessionId) return true;
+    if (waiter.sessionId === streamingSessionId) {
+      waiter.streamed = true;
+      return true;
+    }
     const reply = find(waiter.sessionId, waiter.replyId);
     if (!reply) return true;
+    // not started yet: wait, unless the reply already holds its outcome
+    if (!waiter.streamed && !reply.content.trim() && !reply.error) return true;
     waiter.answer(reply.content.trim() ? { text: reply.content } : { text: "", error: reply.error || "empty reply" });
     return false;
   });
