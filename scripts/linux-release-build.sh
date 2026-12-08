@@ -14,17 +14,20 @@
 #
 # Environment: CARGO_FEATURES (required), CUDAARCHS (the wide release list; trimmed here
 # when the toolkit is CUDA 13 or newer), LLAMA_SOURCE (the fork checkout, inside the
-# repository or an absolute path), POM_RELEASE_VERSION, CARGO_BUILD_JOBS (default 4).
+# repository or an absolute path), POM_RELEASE_VERSION, CARGO_BUILD_JOBS (default 4),
+# POM_LINUX_BUILD_CUDA_VERSION (the toolkit of the image, default 13.4.1; 12.9.1 keeps
+# compute_50/61/70), POM_RELEASE_TARGET_DIR, POM_CARGO_REGISTRY_CACHE.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 features="${CARGO_FEATURES:?set CARGO_FEATURES}"
-image="pom-linux-build:ubuntu24.04"
+cuda_version="${POM_LINUX_BUILD_CUDA_VERSION:-13.4.1}"
+image="pom-linux-build:cuda${cuda_version}-ubuntu24.04"
 target_dir="${POM_RELEASE_TARGET_DIR:-$root/target-linux-release}"
 registry="${POM_CARGO_REGISTRY_CACHE:-$HOME/.cache/pom-release/cargo}"
 mkdir -p "$target_dir" "$registry/registry" "$registry/git"
 
-docker build --quiet -t "$image" "$root/packaging/linux-build" >/dev/null
+docker build --quiet --build-arg CUDA_VERSION="$cuda_version" -t "$image" "$root/packaging/linux-build" >/dev/null
 
 # Every path the build reads is mounted at the same absolute path, so the ones cargo and
 # CMake record stay valid between runs.

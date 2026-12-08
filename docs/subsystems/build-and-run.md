@@ -924,7 +924,8 @@ workflow only checks they are there, instead of installing on every run.
 glibc it was linked against, and this runner moved to a newer Ubuntu than the
 one the packages support: the v1.0.5 AppImage, compiled on the machine, asked
 for `GLIBC_2.43` and did not start in the Docker Hub image (Ubuntu 24.04) nor
-on any older system. `release-linux.yml` therefore compiles in the Ubuntu 24.04
+on any older system. `release-linux.yml` and the Linux variants of
+`release-ksia.sh` therefore compile in the Ubuntu 24.04
 toolchain image of `packaging/linux-build/Dockerfile` (CUDA devel base, the
 llama.cpp, Vulkan and WebKitGTK build packages, rustup), through
 `scripts/linux-release-build.sh`: the runner's user only needs Docker. The
@@ -932,7 +933,8 @@ script runs the container with the runner's uid (files in the workspace stay
 removable), mounts every path at its own absolute path, writes to its own
 target folder (`target-linux-release/`, since objects and build scripts built on
 the host would be reused by cargo and need the host's glibc), and fails when
-`objdump -T` shows the binary asking for a glibc newer than `GLIBC_2.39`. Keep
+`objdump -T` shows the binary asking for a glibc newer than `GLIBC_2.39`. `POM_LINUX_BUILD_CUDA_VERSION` picks the image's CUDA toolkit
+(default 13.4.1; `release-ksia.sh` uses 12.9.1). Keep
 the toolchain base and `UBUNTU` of `packaging/docker/Dockerfile` on the same
 Ubuntu release. sccache is not used inside the container.
 
@@ -1083,10 +1085,12 @@ the dry run of each variant.
   the `unknown-linux-gnu-{cpu|cuda}` suffix of the old tarballs, so they never
   collide with the bare `pom-<v>-x86_64.AppImage` of `release-linux.yml` on the
   same tag, and the updater picks each one by build (see "Updating POM from its
-  own releases"). The runner needs the GTK 3 / WebKitGTK 4.1 development
-  packages for the desktop window; the script checks them with `pkg-config`.
-- **linux-cuda** builds with CUDA 12.9 (`POM_RELEASE_CUDA_HOME`, default
-  `/usr/local/cuda-12.9`), which is the installed toolkit with the widest list
+  own releases"). They are compiled in the Ubuntu 24.04 toolchain container
+  of `scripts/linux-release-build.sh` (see "Self-hosted runners"), into
+  `target-linux-{cpu|cuda}-ubuntu24.04` of the cache, so they run on Ubuntu
+  24.04 whatever the runner's own Ubuntu is; the runner needs only Docker.
+- **linux-cuda** builds with CUDA 12.9 (the container image's toolkit,
+  `POM_RELEASE_CUDA_VERSION`, default `12.9.1`), the toolkit with the widest list
   of architectures, with llama.cpp's full list written in `CUDAARCHS` and
   `CMAKE_CUDA_ARCHITECTURES` removed (see "GPU architectures"). Hence the 24 h
   timeout.
