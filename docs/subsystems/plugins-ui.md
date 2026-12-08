@@ -971,8 +971,10 @@ From host version 14 a submitted `chat.send` resolves with the reply,
 takes `instruction`: text added to the turn's request content and not shown
 (the voice assistant asks for short spoken replies there). The turn is the
 Chat's own, in its open conversation, with its model, plugin tools and events;
-it leaves the person's draft and attachments alone. When the Chat cannot take
-it (answering, no model) it resolves with an `error`. `chat.onReply(handler)`
+it leaves the person's draft and attachments alone. A turn waits its time in
+the Chat, one at a time and each after the previous one's reply: while the
+Chat answers, has no model yet or has not read its plugin tools (it was just
+opened). After two minutes still waiting it resolves with an `error`. `chat.onReply(handler)`
 hears the Chat's later replies to events of a conversation the plugin sent a
 turn in (`followUp: true`), so a voice assistant can say that an agent it had
 started finished. `routes/Chat.tsx` reports the turn (`chatTurnStarted`, or

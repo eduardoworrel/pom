@@ -214,6 +214,9 @@ function EventMark({ message }: { message: ChatMessage }) {
 const MAX_EVENT_TURNS = 4;
 
 /** How many of the conversation's last user turns were the Chat's own event turns. */
+/** How long a plugin's turn may wait for the Chat to have a model and be free. */
+const INBOX_WAIT_MS = 120_000;
+
 function eventTurnsInARow(messages: ChatMessage[]): number {
   let count = 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -1885,8 +1888,11 @@ function ChatScreen() {
 
   // Text a plugin hands to the Chat (`lib/chatInbox.ts`, the Whisper plugin's
   // voice commands): a turn, or the composer.
-  const inboxSendRef = useRef<typeof send>();
-  inboxSendRef.current = send;
+  // A plugin's turn waits its time: the Chat just opened (no model yet), or it
+  // is answering. One at a time, each after the previous one's reply.
+  const inboxQueue = useRef<Array<{ message: ChatInboxMessage; since: number }>>([]);
+  const inboxBusy = useRef(false);
+  const [inboxTick, setInboxTick] = useState(0);
   useEffect(
     () =>
       subscribeChatInbox((message) => {
@@ -1894,14 +1900,49 @@ function ChatScreen() {
           setDraft((current) => (current ? `${current} ${message.text}` : message.text));
           return;
         }
-        const send = inboxSendRef.current;
-        if (!send) return chatTurnRefused(message, "the Chat is not ready");
-        void send({ visibleText: message.text, inbox: message }).then((started) => {
-          if (!started) chatTurnRefused(message, "the Chat did not take it: it is answering, or no model is served");
-        });
+        inboxQueue.current.push({ message, since: Date.now() });
+        setInboxTick((tick) => tick + 1);
       }),
     [],
   );
+  // ... and once the plugin tools are known, or a turn would go without them
+  const chatTakesTurns = !streaming && Boolean(model || agent) && !pdfProgress && mcp.ready;
+  useEffect(() => {
+    const head = inboxQueue.current[0];
+    if (!head || inboxBusy.current) return;
+    if (!chatTakesTurns) {
+      const left = INBOX_WAIT_MS - (Date.now() - head.since);
+      const timer = window.setTimeout(() => {
+        if (inboxQueue.current[0] !== head) return;
+        inboxQueue.current.shift();
+        chatTurnRefused(head.message, model || agent ? "the Chat stayed busy answering" : "no model is served");
+        setInboxTick((tick) => tick + 1);
+      }, Math.max(0, left));
+      return () => window.clearTimeout(timer);
+    }
+    inboxQueue.current.shift();
+    inboxBusy.current = true;
+    const answer = head.message.answer;
+    const release = () => {
+      inboxBusy.current = false;
+      setInboxTick((tick) => tick + 1);
+    };
+    const message: ChatInboxMessage = {
+      ...head.message,
+      answer: (reply) => {
+        answer?.(reply);
+        release();
+      },
+    };
+    void send({ visibleText: message.text, inbox: message }).then(
+      (started) => {
+        if (!started) chatTurnRefused(message, "the Chat did not take the turn");
+      },
+      (error) => chatTurnRefused(message, error instanceof Error ? error.message : String(error)),
+    );
+    // `send` is this render's: it sees the model and the stream state checked above
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inboxTick, chatTakesTurns]);
   // A reply a plugin waits for is handed back once its stream ended.
   useEffect(() => {
     chatTurnsSettled((sessionId, replyId) => {

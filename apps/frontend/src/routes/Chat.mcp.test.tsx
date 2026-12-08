@@ -11,6 +11,7 @@ import { ToastProvider } from "../lib/toast";
 import { ChatSessionProvider } from "../lib/chatStore";
 import type { InferenceHeadsResponse } from "../lib/types";
 import type { McpTool, PluginEvent } from "../lib/mcpClient";
+import { postToChat } from "../lib/chatInbox";
 
 const headQuery = vi.hoisted(() => ({
   data: undefined as InferenceHeadsResponse | undefined,
@@ -374,6 +375,22 @@ describe("Chat with plugin tools", () => {
     expect(screen.getByText("pronto")).toBeTruthy();
     fireEvent.click(screen.getByTestId("chat-calm-toggle"));
     expect(screen.getByTestId("chat-tool-calls")).toBeTruthy();
+  });
+
+  it("a plugin's turns wait for the Chat, run one after the other with its tools and hand back each reply", async () => {
+    // sent before the Chat is mounted, and the second while the first is answered
+    const first = postToChat("abre um agente", { from: "jarvis", instruction: "fale pouco" });
+    const second = postToChat("e agora?", { from: "jarvis" });
+    mountChat();
+    await expect(first).resolves.toEqual({ text: "pronto" });
+    await expect(second).resolves.toEqual({ text: "pronto" });
+    expect(stream.bodies).toHaveLength(2);
+    const asked = (stream.bodies[0].messages as Array<{ role: string; content: string }>).at(-1)!;
+    expect(asked.content).toBe("abre um agente\n\n(fale pouco)");
+    // the Chat's own tools go with a plugin's turn
+    expect(toolNames(stream.bodies[0])).toContain("pom__open_plugin");
+    // the person's draft is left alone
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
   });
 
   it("an event of an agent this conversation started goes back to the model, which answers", async () => {
