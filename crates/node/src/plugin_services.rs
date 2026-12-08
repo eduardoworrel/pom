@@ -111,6 +111,55 @@ pub(crate) struct PluginService {
     /// (`audio.rs`), as the plugin publishes them in `models`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio_models: Vec<AudioModel>,
+    /// For a service of kind `speech`: the voices it speaks (`speech.rs`), as
+    /// the plugin publishes them in `voices`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub voices: Vec<SpeechVoice>,
+    /// For a service of kind `speech`: the utterances being made now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_flight: Option<u32>,
+}
+
+/// One voice a `speech` service speaks (`pom-plugin-tts`): `id` is
+/// `<engine>:<name>`, the name the Chat and `/v1/audio/speech` ask for.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub(crate) struct SpeechVoice {
+    pub id: String,
+    #[serde(default)]
+    pub engine: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub lang: String,
+    #[serde(default)]
+    pub gender: String,
+}
+
+/// Most voices one speech service may publish.
+const MAX_VOICES: usize = 256;
+
+fn parse_voices(kind: &str, value: &Value) -> Vec<SpeechVoice> {
+    if kind != "speech" {
+        return Vec::new();
+    }
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_VOICES)
+        .filter_map(|v| {
+            let id =
+                text(&v["id"]).filter(|id| id.len() <= 128 && !id.contains(char::is_whitespace))?;
+            let field = |key: &str| text(&v[key]).unwrap_or_default();
+            Some(SpeechVoice {
+                id,
+                engine: field("engine"),
+                name: field("name"),
+                lang: field("lang"),
+                gender: field("gender"),
+            })
+        })
+        .collect()
 }
 
 /// One audio model an `audio` service serves (`pom-plugin-whisper.cpp`).
@@ -270,6 +319,8 @@ impl PluginService {
             acp: None,
             logs: false,
             audio_models: Vec::new(),
+            voices: Vec::new(),
+            in_flight: None,
         }
     }
 }
@@ -754,6 +805,13 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
             acp,
             logs: entry["logs"] == true,
             audio_models: parse_audio_models(&kind_for_audio, &entry["models"]),
+            voices: parse_voices(&kind_for_audio, &entry["voices"]),
+            in_flight: (kind_for_audio == "speech").then(|| {
+                entry["in_flight"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .min(u64::from(u32::MAX)) as u32
+            }),
         });
     }
     services
@@ -1099,6 +1157,31 @@ mod tests {
         assert!(services[1].audio_models.is_empty());
         let published = serde_json::to_value(&services[0]).unwrap();
         assert_eq!(published["audio_models"][0]["state"], "ready");
+    }
+
+    #[test]
+    fn voices_are_parsed_from_a_speech_service_and_reach_the_speech_router() {
+        let services = parse_services(
+            "tts",
+            &json!({"services": [
+                {"id": "speech", "kind": "speech", "name": "Text to Speech", "status": "ready", "in_flight": 1,
+                 "voices": [
+                    {"id": "piper:pt_BR-faber-medium", "engine": "piper", "name": "faber", "lang": "pt-BR", "gender": "male"},
+                    {"id": "bad id"},
+                    {"engine": "kokoro"}]},
+                {"id": "other", "kind": "rag", "name": "R", "status": "ready", "voices": [{"id": "x:y"}]}
+            ]}),
+        );
+        assert_eq!(services[0].voices.len(), 1);
+        assert_eq!(services[0].in_flight, Some(1));
+        assert!(services[1].voices.is_empty());
+        assert_eq!(services[1].in_flight, None);
+        // what `node_services` hands to `speech::voices_of`, here and over the wire
+        let published = serde_json::to_value(&services).unwrap();
+        let voices = crate::speech::voices_of("n", "h", published.as_array().unwrap());
+        assert_eq!(voices.len(), 1);
+        assert_eq!(voices[0].id, "piper:pt_BR-faber-medium");
+        assert_eq!(voices[0].in_flight, 1);
     }
 
     #[test]
