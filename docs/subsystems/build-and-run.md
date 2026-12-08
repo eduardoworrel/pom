@@ -550,8 +550,14 @@ loses offload on the first click.
   to the visible devices. `pom` starts the host as a child only when a plugin
   is installed, passing the artifact as an argument and connecting stdin/stdout
   through length-prefixed JSON frames. So there is no Unix socket and no extra
-  IPC volume. `bash scripts/test-docker-entrypoint.sh` covers the entrypoint's
-  forwarding; `python3 scripts/test-docker-compose.py` validates the variant
+  IPC volume. Before that it takes `/usr/local/cuda/compat` off
+  `LD_LIBRARY_PATH` when the kernel driver (`/proc/driver/nvidia/version`) is
+  as new as or newer than the compat folder's `libcuda.so.<version>`: that
+  folder is CUDA forward compatibility for an older host driver, and an older
+  copy ahead of a newer kernel driver made every CUDA program (a plugin's
+  engine included) fail with error 803, "system has unsupported display driver
+  / cuda driver combination". `bash scripts/test-docker-entrypoint.sh` covers the entrypoint's
+  forwarding and that choice; `python3 scripts/test-docker-compose.py` validates the variant
   selection and the resulting Compose devices.
 - The `target/` cache also keeps `CMakeCache.txt` and llama.cpp's native tree.
   Since the fork collects `src/models/*.cpp` through `file(GLOB ...)` without
