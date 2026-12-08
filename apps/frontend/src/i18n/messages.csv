@@ -178,6 +178,9 @@ audioDeploy.partial,Serving; some machines could not join,Servindo; algumas máq
 audioDeploy.pickFile,Choose a file,Escolha um arquivo
 audioDeploy.subtitle,"Speech to text with Whisper, served on /v1/audio/transcriptions and in the Chat.","Fala para texto com Whisper, servido em /v1/audio/transcriptions e no Chat."
 audioDeploy.title,Audio model,Modelo de áudio
+audioMap.coverage,"{ready} of {total} machines ready","{ready} de {total} máquinas prontas"
+audioMap.routing,"Each transcription goes to a ready machine of this deployment; the device beside each name is where the model runs.","Cada transcrição vai para uma máquina pronta desta implantação; o dispositivo ao lado de cada nome é onde o modelo roda."
+audioMap.stage,Speech to text,Fala para texto
 audioModels.columnMachines,Machines,Máquinas
 audioModels.columnWhisper,Whisper model,Modelo Whisper
 audioModels.emptyDetail,No whisper files (ggml-*.bin) were found in the model folders. Put one there and rescan; the Whisper plugin serves them.,Nenhum arquivo whisper (ggml-*.bin) foi encontrado nas pastas de modelos. Coloque um lá e reescaneie; o plugin Whisper os serve.
@@ -755,6 +758,7 @@ dashboard.inFlight,In flight,Em voo
 dashboard.inFlightUnavailable,in-flight count unavailable,carga em voo indisponível
 dashboard.incompletePipeline,pipeline incomplete,pipeline incompleto
 dashboard.inference,Inference,Inferência
+dashboard.kindText,Text model,Modelo de texto
 dashboard.kvCache,KV cache,Cache de KV
 dashboard.kvCacheClear,Clear cache,Limpar cache
 dashboard.kvCacheClearConfirm,Clear cache,Limpar cache

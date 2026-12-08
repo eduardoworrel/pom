@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 /**
- * Audio models outside the Deploy screen: the Dashboard's strip (which
- * machines serve each one, Undeploy for an admin behind a confirmation) and
- * the Models screen's Audio tab (the network's whisper files).
+ * Audio models outside the Deploy screen: the Dashboard's audio map (which
+ * machines serve each one, with the machine meters), Undeploy behind a
+ * confirmation and the Models screen's Audio tab (the network's whisper files).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AudioDashboardStrip, AudioDeployStudio, AudioModelTable, audioCatalogOf, type AudioDeployment } from "./AudioDeployStudio";
+import { AudioDeployStudio, AudioUndeployButton, AudioModelTable, audioCatalogOf, type AudioDeployment } from "./AudioDeployStudio";
+import { AudioPipelineMap } from "./AudioPipelineMap";
 import { LocaleProvider } from "../i18n/provider";
 import { ToastProvider } from "../lib/toast";
 
@@ -54,35 +55,48 @@ function mount(node: React.ReactNode) {
   );
 }
 
-describe("AudioDashboardStrip", () => {
+describe("AudioPipelineMap", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
   });
 
-  it("shows each deployment with every machine's state and calls in flight", async () => {
-    stubApi({ "/api/ui/audio-deployments": { deployments: [deployment] } });
-    mount(<AudioDashboardStrip isAdmin={false} />);
-    const card = await screen.findByTestId("dashboard-audio-card");
-    expect(card.textContent).toContain("ggml-base");
-    expect(card.textContent).toContain("Serving");
-    expect(card.textContent).toMatch(/atena · ready · 2 in flight/);
-    expect(card.textContent).toMatch(/zeus · loading/);
-    // Only an admin takes a model off the air.
-    expect(screen.queryByRole("button", { name: "Undeploy" })).toBeNull();
+  const models = [
+    { id: "qwen", label: "qwen" },
+    { id: "audio:aud-1", label: "ggml-base", kind: "audio" as const },
+  ];
+
+  it("draws a machine card per replica with its state, device, calls in flight and meters", () => {
+    mount(<AudioPipelineMap deployment={{ ...deployment, replicas: [{ ...deployment.replicas[0], device: "gpu:1" }, deployment.replicas[1]] }} models={models} onModelChange={() => {}} />);
+    const card = screen.getByTestId("audio-replica-a");
+    expect(card.textContent).toContain("atena");
+    expect(card.textContent).toContain("ready");
+    expect(card.textContent).toContain("GPU 1");
+    expect(card.textContent).toContain("2 in flight");
+    expect(card.textContent).toContain("VRAM");
+    expect(screen.getByTestId("audio-replica-b").textContent).toContain("loading");
+    expect(screen.getByText("1 of 2 machines ready")).toBeTruthy();
   });
 
-  it("draws nothing while no audio model is deployed", async () => {
-    const calls = stubApi({ "/api/ui/audio-deployments": { deployments: [] } });
-    mount(<AudioDashboardStrip isAdmin />);
-    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
-    expect(screen.queryByTestId("dashboard-audio")).toBeNull();
+  it("lists the model in the same bar as the others and switches from it", () => {
+    const picked: string[] = [];
+    mount(<AudioPipelineMap deployment={deployment} models={models} onModelChange={(id) => picked.push(id)} />);
+    expect(screen.getByRole("button", { name: /ggml-base/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /qwen/ }));
+    expect(picked).toEqual(["qwen"]);
+  });
+});
+
+describe("AudioUndeployButton", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
-  it("undeploys for an admin only after the confirmation", async () => {
-    const calls = stubApi({ "/api/ui/audio-deployments": { deployments: [deployment] }, "/api/ui/audio-undeploy": {} });
-    mount(<AudioDashboardStrip isAdmin />);
-    fireEvent.click(await screen.findByRole("button", { name: "Undeploy" }));
+  it("undeploys only after the confirmation", async () => {
+    const calls = stubApi({ "/api/ui/audio-undeploy": {} });
+    mount(<AudioUndeployButton deployment={deployment} />);
+    fireEvent.click(screen.getByRole("button", { name: "Undeploy" }));
     expect(calls.some((c) => c.url.includes("/api/ui/audio-undeploy"))).toBe(false);
     expect(screen.getByText(/atena, zeus/)).toBeTruthy();
     const buttons = screen.getAllByRole("button", { name: "Undeploy" });
@@ -177,16 +191,5 @@ describe("AudioDeployStudio devices", () => {
     await waitFor(() => expect(calls.some((c) => c.url.includes("/api/ui/audio-deploy"))).toBe(true));
     const body = JSON.parse(calls.find((c) => c.url.includes("/api/ui/audio-deploy"))!.body!);
     expect(body.devices).toEqual({ a: "gpu:1", b: "cpu" });
-  });
-
-  it("names the device beside each replica", async () => {
-    stubApi({
-      "/api/ui/audio-deployments": {
-        deployments: [{ ...deployment, replicas: [{ ...deployment.replicas[0], device: "gpu:1" }] }],
-      },
-    });
-    mount(<AudioDashboardStrip isAdmin={false} />);
-    const card = await screen.findByTestId("dashboard-audio-card");
-    expect(card.textContent).toContain("GPU 1");
   });
 });

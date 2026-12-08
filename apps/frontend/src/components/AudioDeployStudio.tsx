@@ -6,7 +6,7 @@
 // one replica per machine, no stages. Each machine runs it on one device:
 // one of its GPUs, its CPU, or the plugin's own pick (`devices`).
 import { useQuery } from "@tanstack/react-query";
-import { AudioLines, FolderSearch } from "lucide-react";
+import { AudioLines, FolderSearch, PowerOff } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useI18n } from "../i18n/provider";
 import { api, ApiError } from "../lib/api";
@@ -260,8 +260,9 @@ export function AudioUndeployButton({ deployment }: { deployment: AudioDeploymen
   const machines = deployment.replicas.map((r) => r.hostname).join(", ") || "-";
   return (
     <>
-      <Button size="sm" variant="danger" onClick={() => setOpen(true)}>
-        {t("audioTable.undeploy")}
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        <PowerOff className="h-3.5 w-3.5" />
+        {t("undeploy.button")}
       </Button>
       <Confirm
         open={open}
@@ -316,58 +317,6 @@ export function AudioDeploymentsTable({ deployments }: { deployments: AudioDeplo
           ))}
         </tbody>
       </table>
-    </section>
-  );
-}
-
-/**
- * The Dashboard's audio strip: one card per audio deployment with each
- * machine's state and calls in flight, and Undeploy for an admin. Nothing is
- * drawn while the network serves no audio model (or the node refuses the read).
- */
-export function AudioDashboardStrip({ isAdmin }: { isAdmin: boolean }) {
-  const { t } = useI18n();
-  const deployments = useAudioDeployments().data?.deployments ?? [];
-  if (deployments.length === 0) return null;
-  return (
-    <section
-      data-testid="dashboard-audio"
-      aria-label={t("audioDash.title")}
-      className="flex shrink-0 items-stretch gap-2 overflow-x-auto overscroll-x-contain border-b border-line bg-surface/80 px-3 py-2"
-    >
-      <span className="eyebrow flex shrink-0 items-center gap-1.5">
-        <AudioLines className="h-3.5 w-3.5" />
-        {t("audioDash.title")}
-      </span>
-      {deployments.map((d) => (
-        <div
-          key={d.deploy_id}
-          data-testid="dashboard-audio-card"
-          className="flex shrink-0 items-center gap-3 rounded-lg border border-line bg-raised/75 px-3 py-1.5"
-        >
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-fg">{d.name}</span>
-              <Badge tone={d.serving ? "lime" : "amber"}>
-                {d.serving ? t("audioTable.serving") : t("audioTable.notServing")}
-              </Badge>
-            </div>
-            <p className="text-[0.7rem] text-muted">{d.file}</p>
-          </div>
-          <ul className="flex flex-wrap items-center gap-1.5">
-            {d.replicas.map((r) => (
-              <li key={r.node_id} title={r.node_id}>
-                <Badge tone={replicaTone(r.status)}>
-                  {r.hostname} · {r.status}
-                  {r.device ? ` · ${deviceLabel(r.device, t)}` : ""}
-                  {r.in_flight ? ` · ${t("audioDash.inFlight", { count: r.in_flight })}` : ""}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-          {isAdmin && d.recorded && <AudioUndeployButton deployment={d} />}
-        </div>
-      ))}
     </section>
   );
 }

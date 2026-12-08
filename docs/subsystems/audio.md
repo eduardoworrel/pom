@@ -71,11 +71,12 @@ One replica per machine, no stages, no versions.
 The screens (`apps/frontend/src/components/AudioDeployStudio.tsx`): the Deploy
 screen's Audio model mode deploys, with a device select beside each machine
 (Automatic, each of its GPUs, CPU; an older node that reports no GPUs offers
-Automatic and CPU); the Dashboard's audio strip
-(`AudioDashboardStrip`, under the toolbar) and the Deployments screen's audio
-rows show each deployment with every replica's state and calls in flight, and
-undeploy behind a confirmation (`AudioUndeployButton`, admin only on the
-Dashboard); the Models screen's Audio tab (`AudioModelTable`) lists the whisper
+Automatic and CPU); the Dashboard lists each audio deployment in the same
+model bar as the LLMs and image models (`AudioPipelineMap.tsx`: one machine
+card per replica with its state, device, calls in flight and the machine's
+VRAM, memory and load) and the Deployments screen's audio rows show the same
+replicas; both undeploy behind a confirmation (`AudioUndeployButton`, admin
+only on the Dashboard); the Models screen's Audio tab (`AudioModelTable`) lists the whisper
 files, every machine's through `/api/ui/audio-machines` for an admin, this
 machine's through `/api/ui/audio/files` for anyone else.
 

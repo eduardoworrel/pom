@@ -737,7 +737,7 @@ other Chat test files mock `McpClient.connect` to fail at once.
   on the right, using the same layout and the same values configured in the Deploy
   Studio. On the `admin` profile, `DeploymentLogDock` stays collapsed in the footer and
   expands upwards with the logs in real time and auto-scroll.
-- `Dashboard.tsx` - audio deployments show in `AudioDashboardStrip` (`components/AudioDeployStudio.tsx`) under the toolbar, not on the map: replicas with their state and calls in flight, Undeploy for an admin; not drawn on another network's Dashboard.
+- `Dashboard.tsx` - audio deployments (`useAudioDeployments`) sit in the same model bar after the image ones as `audio:<deploy_id>`; picking one (or having neither an LLM nor an image model served) draws `components/AudioPipelineMap.tsx` and puts `AudioUndeployButton` in the toolbar's Undeploy place (admin, recorded deployments). Not listed on another network's Dashboard. Image and audio maps draw each machine with `ServingMachineCard`, the LLM card's meters.
 - `Dashboard.tsx` - image deployments (`useImageDeployments`) are listed after the LLMs in the map's model chip as `image:<deploy_id>` (`ModelNetworkCanvas` `extraModels`); picking one, or having no LLM served, draws `components/ImagePipelineMap.tsx` (three stage columns, replicas with status, RTT from this node and in-flight calls) and swaps Add/Undeploy for `ImageAddReplicaButton` and `ImageUndeploy`.
 - In `Dashboard`, node and infer profiles do not reuse the administrator's
   cluster verdict: they show the local model, its real layer slice and local

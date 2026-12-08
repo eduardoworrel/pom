@@ -1060,12 +1060,22 @@ Key logic carriers:
   identity name + size), a name and the machines, each with a device select
   (Automatic, one of its GPUs, or CPU; sent as `devices`, `devicesOf` leaving
   Automatic out), deployed with `POST /api/ui/audio-deploy`; `deviceLabel`
-  names a replica's device in the strip and the table. `AudioDeploymentsTable` is the Deployments
-  screen's audio rows; `AudioDashboardStrip` is the Dashboard's strip under
-  the toolbar (one card per deployment, each replica's state toned by
-  `replicaTone` and its calls in flight, nothing drawn without a deployment);
-  both undeploy through `AudioUndeployButton`, behind a `Confirm` naming the
-  machines (the strip only for an admin). `AudioModelTable` is the Models
+  names a replica's device on the map and in the table. `AudioDeploymentsTable` is the Deployments
+  screen's audio rows; both it and the Dashboard undeploy through
+  `AudioUndeployButton` (the same outline PowerOff "Undeploy" as the LLM and
+  image ones), behind a `Confirm` naming the machines.
+- `AudioPipelineMap.tsx` - an audio deployment on the Dashboard (`audio:<deploy_id>`
+  chips, `audioModelId`/`deployIdOfAudioModel`): the shared model bar, then one
+  `ServingMachineCard` per replica with its state, device and calls in flight.
+- `ServingMachineCard.tsx` - a machine serving an image or audio component,
+  drawn like the LLM map's card (`ModelNetworkCanvas` exports `Meter` for it):
+  VRAM, memory and load meters and one temperature row per GPU, from the
+  cluster peer. `ImagePipelineMap` and `AudioPipelineMap` use it, so the three
+  model kinds show a machine the same way.
+- `ImagePipelineMap.tsx` `ModelChips`/`ModelKindIcon`/`chipKind` - the model
+  bar of the image and audio maps; every chip carries its kind's icon (text,
+  image, audio), and `ModelNetworkCanvas`'s own bar draws the same icons
+  (`extraModels[].kind`). `AudioModelTable` is the Models
   screen's Audio tab: the whisper files joined by name + size
   (`audioCatalogOf`) with their machines, every machine's for an admin
   (`/api/ui/audio-machines`), this machine's otherwise (`/api/ui/audio/files`).
