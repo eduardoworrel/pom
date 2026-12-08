@@ -83,6 +83,11 @@ the Python code. Authoritative: read the files; this is a map.
   (`pom-<v>-x86_64-unknown-linux-gnu-{cpu|cuda}.AppImage`) by
   `make-linux-appimage.sh`, with appimagetool kept in the cache's `tools/`;
   Windows stays a zip. Called by `.github/workflows/release-ksia.yml`.
+- `linux-release-build.sh` - compiles `pom` + `pom-plugin-host` for the Linux
+  release inside the Ubuntu 24.04 toolchain image (`packaging/linux-build/`),
+  as the caller's uid, into `target-linux-release/`; trims `CUDAARCHS` for
+  CUDA 13 and fails when the binary needs a glibc newer than 24.04's. Called
+  by `release-linux.yml`; see `build-and-run.md`, "Self-hosted runners".
 - `make-linux-appimage.sh` - packs `pom` + `pom-plugin-host` into an AppImage
   (AppRun, desktop entry, icons, and `LICENSE` + `THIRD-PARTY-NOTICES.txt` in
   `usr/share/doc/pom/`). The optional fifth argument names the file;
@@ -219,6 +224,10 @@ updating the manual art to keep every platform aligned.
 
 ## Defects noted
 
+- `release-ksia.sh` still compiles its Linux AppImages on the runner itself,
+  whose Ubuntu is newer than the packages support, so they need the runner's
+  glibc (2.43) and do not start on Ubuntu 24.04. `release-linux.yml` builds in
+  `linux-release-build.sh`'s container for that reason; this script does not yet.
 - `test-release-ksia.sh` fails at its `linux-cuda` check: it still expects
   `--features cuda,embed-ui,desktop`, and `release-ksia.sh` builds with
   `cuda-no-vmm` since `d0a01c1a`. Every check after that line does not run.

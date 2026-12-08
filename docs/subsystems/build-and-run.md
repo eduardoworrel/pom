@@ -910,7 +910,7 @@ Linux and macOS run on our own machines, so they **use no quota**:
 
 | Runner | Machine | Labels | Service |
 |---|---|---|---|
-| Linux (CUDA build server) | Ubuntu 24.04 x86_64, 8 cores, 46 GB | `self-hosted, Linux, X64, ksia, cuda` | systemd, user `github-runner` |
+| Linux (CUDA build server) | Ubuntu 26.04 x86_64, 8 cores, 46 GB | `self-hosted, Linux, X64, ksia, cuda` | systemd, user `github-runner` |
 | macOS (Apple Silicon laptop) | macOS arm64 | `self-hosted, macOS, ARM64, macbook, metal` | LaunchAgent, at the user's login |
 
 **The Linux runner runs as `github-runner`, without sudo, and that is
@@ -919,6 +919,22 @@ branch of the repository; as root, anyone able to open a branch here would get
 root on the machine. Without sudo, the damage is limited to the runner's user.
 For the same reason dependencies are provisioned **once on the machine** and the
 workflow only checks they are there, instead of installing on every run.
+
+**The machine's glibc is not the release's.** A Linux binary needs at least the
+glibc it was linked against, and this runner moved to a newer Ubuntu than the
+one the packages support: the v1.0.5 AppImage, compiled on the machine, asked
+for `GLIBC_2.43` and did not start in the Docker Hub image (Ubuntu 24.04) nor
+on any older system. `release-linux.yml` therefore compiles in the Ubuntu 24.04
+toolchain image of `packaging/linux-build/Dockerfile` (CUDA devel base, the
+llama.cpp, Vulkan and WebKitGTK build packages, rustup), through
+`scripts/linux-release-build.sh`: the runner's user only needs Docker. The
+script runs the container with the runner's uid (files in the workspace stay
+removable), mounts every path at its own absolute path, writes to its own
+target folder (`target-linux-release/`, since objects and build scripts built on
+the host would be reused by cargo and need the host's glibc), and fails when
+`objdump -T` shows the binary asking for a glibc newer than `GLIBC_2.39`. Keep
+the toolchain base and `UBUNTU` of `packaging/docker/Dockerfile` on the same
+Ubuntu release. sccache is not used inside the container.
 
 On macOS the runner runs in the user's own account - inherent to self-hosted on
 a personal machine: a workflow has the same access as the logged-in user. That
