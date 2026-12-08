@@ -441,7 +441,16 @@ serves, so components are a registry of their own.
   (`[{path, strength}]`): each path is one of this node's image files too and
   each strength is within -10..10, and any other component with `loras` is
   refused. The plugin applies them over the model in order
-  (`pom_components._diffusion`, as ComfyUI's `LoraLoaderModelOnly`). The node opens the plugin if it is on demand and asks
+  (`pom_components._diffusion`, as ComfyUI's `LoraLoaderModelOnly`). An
+  optional `device` (`cpu` or `gpu:<index>`, the node's GPU index) picks where
+  the component runs: the node refuses a GPU it does not have
+  (`components::check_device`) and sends the plugin that GPU's entry as
+  `gpu_devices`; the plugin runs one ComfyUI per device. On the deploy screen
+  each machine dropped on a stage has a device select (Automatic, one of its
+  GPUs - the plan's verdict carries the machine's `gpus` - or CPU), sent as
+  the stage's `devices` (`node_id` -> device); a GPU the machine lacks blocks
+  the plan, and the record's replica keeps its `device`, shown on the live
+  view. The LoRAs follow the diffusion's device. The node opens the plugin if it is on demand and asks
   `component.serve`; a refusal (`{"status": "refused", "error"}`, or no answer)
   is 502 with the reason and nothing is stored. Accepted, the assignment is kept
   in the `pom.db` setting `served_components`, replacing the same component of

@@ -1217,7 +1217,10 @@ cluster measurement.
 component on this node (`release` takes an optional `component`).
 `POST /api/ui/image-deploy/plan`, `POST /api/ui/image-deploy` (answers
 `{deploy_id, job_id}` and runs a `deploy` job),
-`POST /api/ui/image-deploy/:deploy_id/{add,remove,redeploy}`,
+`POST /api/ui/image-deploy/:deploy_id/{add,remove,redeploy}` (a stage's
+optional `devices` and `add`'s optional `device` pick `cpu` or `gpu:<index>`
+per machine; each plan verdict carries the machine's `gpus` and the
+`device`, each live replica its `device`),
 `GET /api/ui/image-deployments` and `POST /api/ui/image-undeploy`
 (`AnyAdmin`, except the list's GET, `ServingMember`: a worker's Dashboard
 shows the image models without any image plugin on it, since the view asks

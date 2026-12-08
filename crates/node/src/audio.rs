@@ -321,7 +321,7 @@ pub(crate) async fn release_assignment(
 }
 
 /// Whether `devices` (a node's `gpu_devices`) has the GPU of that index.
-fn has_gpu(devices: &[Value], index: u32) -> bool {
+pub(crate) fn has_gpu(devices: &[Value], index: u32) -> bool {
     devices
         .iter()
         .any(|device| device["index"].as_u64() == Some(u64::from(index)))

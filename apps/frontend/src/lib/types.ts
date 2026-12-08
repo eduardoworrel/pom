@@ -1450,6 +1450,8 @@ export interface ImageReplicaView {
   /** `ready`, `loading`, `error`, or `missing` when no live service lists it. */
   status: string;
   in_flight: number | null;
+  /** The device the record gave this replica; absent: automatic. */
+  device?: string;
 }
 
 export interface ImageStageView {
@@ -1498,6 +1500,8 @@ export interface ImageStageRequest {
   node_ids: string[];
   /** The diffusion stage only: every machine of the stage must hold each one. */
   loras?: ImageLoraChoice[];
+  /** The device per machine (`cpu` or `gpu:<index>`); a machine left out is automatic. */
+  devices?: Record<string, string>;
 }
 
 export interface ImagePlanRequest {
@@ -1513,6 +1517,10 @@ export interface ImageMachineVerdict {
   reason?: string;
   path?: string;
   lora_paths?: string[];
+  /** The device the request chose on this machine. */
+  device?: string;
+  /** The machine's GPUs, for the device choice. */
+  gpus?: Array<{ index: number; vendor?: string; name?: string; vram_total_mb?: number }>;
 }
 
 export interface ImageStagePlan {

@@ -354,31 +354,48 @@ pub(crate) async fn before_llm_reload() {
     }
 }
 
-/// Asks this node's ComfyUI to move its models off the GPU.
+/// Asks this node's ComfyUI processes to move their models off the GPU: every
+/// one the plugin runs (`component.upstreams`: its main ComfyUI and one per
+/// device a component was given), or the main one alone from a plugin before
+/// devices (`ui.upstream`). True when at least one moved.
 async fn release_local_images(state: &GatewayState) -> bool {
     let code = crate::components::IMAGE_PLUGIN;
-    let Some(upstream) = state
+    let upstreams = match state
         .plugins
-        .query_audit(code, "ui.upstream", serde_json::json!({}))
+        .query_audit(code, "component.upstreams", serde_json::json!({}))
         .await
-    else {
-        return false;
+    {
+        Some(answer) if answer["upstreams"].is_array() => {
+            answer["upstreams"].as_array().cloned().unwrap_or_default()
+        }
+        _ => match state
+            .plugins
+            .query_audit(code, "ui.upstream", serde_json::json!({}))
+            .await
+        {
+            Some(upstream) => vec![upstream],
+            None => return false,
+        },
     };
-    let (Some(port), token) = (
-        upstream["port"].as_u64(),
-        upstream["token"].as_str().unwrap_or_default().to_owned(),
-    ) else {
-        return false;
-    };
-    state
-        .peer_http
-        .plain()
-        .post(format!("http://127.0.0.1:{port}/pom/gpu/yield"))
-        .header("x-pom-plugin-token", token)
-        .timeout(Duration::from_secs(60))
-        .send()
-        .await
-        .is_ok_and(|r| r.status().is_success())
+    let mut released = false;
+    for upstream in upstreams {
+        let (Some(port), token) = (
+            upstream["port"].as_u64(),
+            upstream["token"].as_str().unwrap_or_default().to_owned(),
+        ) else {
+            continue;
+        };
+        released |= state
+            .peer_http
+            .plain()
+            .post(format!("http://127.0.0.1:{port}/pom/gpu/yield"))
+            .header("x-pom-plugin-token", token)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success());
+    }
+    released
 }
 
 async fn from_live_member(auth: &crate::auth::InternalNodeAuth, state: &GatewayState) -> bool {

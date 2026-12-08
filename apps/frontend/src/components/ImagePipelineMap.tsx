@@ -14,6 +14,7 @@ import { useToast } from "../lib/toast";
 import type { ChatTelemetryRtt, ImageDeployment, ImageStageName } from "../lib/types";
 import { Confirm, Modal } from "./Confirm";
 import { Button, Select } from "./ui";
+import { deviceLabel } from "./AudioDeployStudio";
 
 export interface ChipModel {
   id: string;
@@ -90,6 +91,7 @@ export function ImagePipelineMap({
                         <span className={clsx("h-2 w-2 shrink-0 rounded-full", statusTone[replica.status] ?? "bg-faint")} />
                         <ServerCog className="h-3.5 w-3.5 shrink-0 text-faint" />
                         <span className="min-w-0 flex-1 truncate text-[0.72rem] text-fg">{replica.hostname}</span>
+                        {replica.device && <span className="shrink-0 font-mono text-[0.6rem] text-faint" data-testid={`map-device-${stage.component}-${replica.node_id}`}>{deviceLabel(replica.device as Parameters<typeof deviceLabel>[0], t)}</span>}
                       </div>
                       <p className="font-mono text-[0.58rem] text-faint">
                         {t(`imageDeploy.status.${replica.status}`)} · {ms == null ? "RTT -" : `${ms.toFixed(1)} ms`}
