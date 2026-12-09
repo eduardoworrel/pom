@@ -589,8 +589,9 @@ loses offload on the first click.
   store in `/build/target/kache`, inside the `target/` cache mount: it survives
   between builds, inherits the same `id` (fork, CUDA, architecture, toolchain)
   and sits on the same file system as the targets, which lets kache link the
-  artifacts instead of copying them. A build can skip the cache with
-  `KACHE_DISABLED=1`.
+  artifacts instead of copying them. `KACHE_PRESERVE_INCREMENTAL=1` keeps
+  Cargo's incremental compilation on under the wrapper. A build can skip the
+  cache with `KACHE_DISABLED=1`.
 - **`scripts/build-docker.sh`**: reads the commit **on the host**
   (`git rev-parse --short HEAD`, suffix `-dirty` if the tree has changes),
   resolves the fork mode (published release by default or local source),

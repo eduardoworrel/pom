@@ -169,6 +169,9 @@ ARG POM_CUDA_ARCH_CACHE_KEY="86-120"
 # Cargo output, and keeps store and targets on one filesystem so kache can link
 # cached artifacts instead of copying them.
 ENV XDG_CACHE_HOME=/build/target
+# Keep Cargo's incremental compilation when kache wraps rustc, instead of
+# kache turning it off to make the artifacts cacheable.
+ENV KACHE_PRESERVE_INCREMENTAL=1
 # Build one executable with all runtime backends. GGML CPU/Vulkan/CUDA modules
 # load dynamically; POM's custom CUDA MoE kernels are linked into this executable.
 # `kache init` sets Cargo's `rustc-wrapper` and the build-script C/C++ `[env]`
