@@ -230,7 +230,10 @@ Per-file list:
   on the screens; always shown, with a chevron at its end that hides it and
   leaves a thin bar at the bottom edge to bring it back (kept in `localStorage`,
   `dock-hidden`); POM's own screens first, then a divider, resident
-  apps, a divider and the closable ones; below `lg` a single row the user scrolls sideways by touch, from `lg` up it wraps and centres), `systemApps.tsx` (POM's screens as
+  apps, a divider and the closable ones; plugins with `surface: "service"`
+  (`pluginSurface` from `lib/pluginUi.ts`) stay out of the app tiles and get a
+  settings-gear button at the dock's right that opens their settings window,
+  while `app` plugins remain as before; below `lg` a single row the user scrolls sideways by touch, from `lg` up it wraps and centres), `systemApps.tsx` (POM's screens as
   dock apps: the menu's sections from `navForProfile`, so the dock follows the
   menu's permissions, less Pieces and a plugin's single entry, with My Network
   and Settings gathered into one Settings app whose `panes` list both menus;

@@ -626,7 +626,11 @@ spawned with a 2 s timeout and dropped on timeout.
 `ui.manifest` (`PluginUiManifest::parse`, `validate_catalog` for the i18n
 catalogs), and serves `GET /api/ui/plugins/ui` (only active plugins with a valid
 manifest) and `GET /api/ui/plugins/:code/assets/*path` (only listed assets, via
-`ui.asset`). The manifest may declare `icon_image` as the menu's PNG,
+`ui.asset`). The manifest accepts `surface`: `"app"` (the default) pins the
+plugin as an app icon in the dock/Pieces, `"service"` keeps the process running
+but hides the app icon (the shell draws a settings gear for it); `service`
+requires `lifecycle: "resident"` - the parser refuses `surface: "service"`
+with `lifecycle: "on_demand"`. The manifest may declare `icon_image` as the menu's PNG,
 `documentation` with guides and Markdown reference under `docs/`, `description`
 per language, `screenshots` (repository paths or `https://`, never served by the
 node) and `menu[].children` for submenus; MIME types and declarations are checked
