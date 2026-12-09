@@ -13,6 +13,7 @@
  * happened: whoever received saw the bar move and then nothing, whoever sent
  * got no notice at all that the other end had accepted or refused.
  */
+import { NoticeAnswer, type NoticeAnswerBody } from "./NoticeAnswer";
 import { reloadPanel } from "../lib/windowFrame";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
@@ -175,10 +176,10 @@ function noticeOpen(notice: PluginNotice): boolean {
  * Answers a confirmation notice (`POST /api/ui/notifications/:id/answer`).
  * The first answer wins: a `409` means another tab answered or it expired.
  */
-async function answerNotice(id: string, action: string) {
+async function answerNotice(id: string, body: NoticeAnswerBody, label?: string) {
   try {
-    await api.post(`/api/ui/notifications/${encodeURIComponent(id)}/answer`, { action });
-    markPluginNoticeAnswered(id, action);
+    await api.post(`/api/ui/notifications/${encodeURIComponent(id)}/answer`, body);
+    markPluginNoticeAnswered(id, body.action ?? body.actions?.[0] ?? "text", label);
   } catch (error) {
     const status = (error as { status?: unknown } | null)?.status;
     if (status === 409 || status === 404) {
@@ -509,21 +510,28 @@ export function Notifications({ variant = "popover", open: centerOpen = false, o
                   detail={notice.body || undefined}
                   footer={
                     <>
-                      {notice.actions && noticeOpen(notice) && notice.actions.map((action, index) => (
+                      {notice.actions && noticeOpen(notice) && (notice.multiple || notice.allowText || notice.actions.some((action) => action.recommended) ? (
+                        <NoticeAnswer
+                          options={notice.actions}
+                          multiple={notice.multiple}
+                          allowText={notice.allowText}
+                          onAnswer={(body, label) => void answerNotice(notice.id, body, label)}
+                        />
+                      ) : notice.actions.map((action, index) => (
                         <Button
                           key={action.id}
                           size="sm"
                           variant={index === 0 ? "primary" : "ghost"}
-                          onClick={() => void answerNotice(notice.id, action.id)}
+                          onClick={() => void answerNotice(notice.id, { action: action.id })}
                         >
                           {action.label}
                         </Button>
-                      ))}
+                      )))}
                       {notice.actions && !noticeOpen(notice) && (
                         <span className="text-xs text-muted">
                           {notice.answered && notice.answered !== "expired"
                             ? t("notifications.pluginNoticeAnswered", {
-                              action: notice.actions.find((action) => action.id === notice.answered)?.label ?? notice.answered,
+                              action: notice.answeredLabel ?? notice.actions.find((action) => action.id === notice.answered)?.label ?? notice.answered,
                             })
                             : t("notifications.pluginNoticeExpired")}
                         </span>

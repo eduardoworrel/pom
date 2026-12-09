@@ -1556,7 +1556,9 @@ mod tests {
             State(state.clone()),
             axum::extract::Path(id.to_owned()),
             Json(crate::plugins::NoticeAnswerBody {
-                action: action.to_owned(),
+                action: Some(action.to_owned()),
+                actions: Vec::new(),
+                text: None,
             }),
         )
         .await

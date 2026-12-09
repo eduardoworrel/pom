@@ -160,9 +160,20 @@ export interface NodeNotice {
   level: "info" | "success" | "warning" | "error";
   createdAt: string;
   /** Confirmation buttons (`notify.actions`), answered from the bell. */
-  actions?: { id: string; label: string }[];
+  actions?: NoticeOption[];
   /** When an unanswered confirmation expires (ISO 8601). */
   expiresAt?: string;
+  /** More than one option may be chosen (the node's `pom.ask_user`). */
+  multiple?: boolean;
+  /** A free text answer is taken (the node's `pom.ask_user`). */
+  allowText?: boolean;
+}
+
+/** One option of a notice; `recommended` is the one the asker suggests. */
+export interface NoticeOption {
+  id: string;
+  label: string;
+  recommended?: boolean;
 }
 
 /**
@@ -190,19 +201,27 @@ export function readNodeNotice(value: unknown): NodeNotice | null | undefined {
   };
 }
 
-function readNoticeActions(payload: Record<string, unknown>): Pick<NodeNotice, "actions" | "expiresAt"> {
-  if (!Array.isArray(payload.actions)) return {};
-  const actions = payload.actions.filter(
-    (action): action is { id: string; label: string } =>
-      typeof action === "object" && action !== null
-      && typeof (action as { id?: unknown }).id === "string"
-      && typeof (action as { label?: unknown }).label === "string",
-  ).map(({ id, label }) => ({ id, label }));
-  if (actions.length === 0) return {};
+function readNoticeActions(payload: Record<string, unknown>): Pick<NodeNotice, "actions" | "expiresAt" | "multiple" | "allowText"> {
+  const actions = readNoticeOptions(payload.actions);
+  const allowText = payload.allow_text === true;
+  if (actions.length === 0 && !allowText) return {};
   return {
     actions,
     expiresAt: typeof payload.expires_at === "string" ? payload.expires_at : undefined,
+    ...(payload.multiple === true && { multiple: true }),
+    ...(allowText && { allowText: true }),
   };
+}
+
+/** The well-formed options of a notice's `actions`. */
+export function readNoticeOptions(value: unknown): NoticeOption[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (action): action is NoticeOption =>
+      typeof action === "object" && action !== null
+      && typeof (action as { id?: unknown }).id === "string"
+      && typeof (action as { label?: unknown }).label === "string",
+  ).map(({ id, label, recommended }) => ({ id, label, ...(recommended === true && { recommended: true }) }));
 }
 
 /** A `notification.answer` the node published: which notice closed and how. */

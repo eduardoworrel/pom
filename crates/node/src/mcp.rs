@@ -39,6 +39,13 @@ const CALL_TOOL: &str = "pom.call";
 const READ_FILE_TOOL: &str = "pom.read_file";
 const EDIT_FILE_TOOL: &str = "pom.edit_file";
 const LIST_MODELS_TOOL: &str = "pom.list_models";
+const ASK_USER_TOOL: &str = "pom.ask_user";
+/// How long one `pom.ask_user` call waits by default, and at most: under the
+/// usual MCP client timeouts. An open question is waited on again with `notice_id`.
+const ASK_WAIT_DEFAULT_S: u64 = 50;
+const ASK_WAIT_MAX_S: u64 = 110;
+/// How long the question stays open in the bell by default (an hour).
+const ASK_EXPIRY_DEFAULT_S: u64 = 3600;
 /// A session nobody used for this long is closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
@@ -274,6 +281,30 @@ fn built_in_tools() -> Vec<Value> {
             true,
         ),
         tool(
+            ASK_USER_TOOL,
+            "Asks the person running this POM node a question and waits for the answer: a notice in the panel's bell with up to 6 options (mark the one you recommend), more than one choice when multiple is true, and a free text answer when allow_text is true. Use it when you need a decision or are unsure, not for routine progress. Waits up to wait_s seconds; if the person has not answered yet it says so with a notice_id: call again with only notice_id to keep waiting. The answer names the chosen options (and their numbers) and any text, or says the question expired.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "The question, one line (at most 200 bytes)" },
+                    "details": { "type": "string", "description": "Context shown under the question" },
+                    "options": {
+                        "type": "array",
+                        "items": { "type": "string", "maxLength": 40 },
+                        "maxItems": 6,
+                        "description": "0 to 6 short options; none needs allow_text"
+                    },
+                    "recommended": { "type": "integer", "minimum": 1, "maximum": 6, "description": "The number (1-based) of the option you recommend" },
+                    "multiple": { "type": "boolean", "description": "The person may choose more than one option" },
+                    "allow_text": { "type": "boolean", "description": "The person may also answer in their own words" },
+                    "expires_in_s": { "type": "integer", "minimum": 60, "maximum": 86400, "description": "How long the question stays open (default 3600)" },
+                    "wait_s": { "type": "integer", "minimum": 0, "maximum": 110, "description": "How long this call waits for the answer (default 50)" },
+                    "notice_id": { "type": "string", "description": "Keep waiting on a question asked before, instead of asking a new one" },
+                },
+            }),
+            false,
+        ),
+        tool(
             READ_FILE_TOOL,
             "Reads a text file of this node's workspace, whole or a range of lines, each line numbered. The path is relative to the workspace (or absolute inside it); .. and secrets (.env, keys, certificates, credentials) are refused.",
             json!({
@@ -303,6 +334,130 @@ fn built_in_tools() -> Vec<Value> {
             true,
         ),
     ]
+}
+
+/// `pom.ask_user`: asks (or, with `notice_id`, keeps waiting) and describes the answer.
+async fn ask_user(state: &GatewayState, arguments: &Value) -> CallToolResult {
+    let wait = std::time::Duration::from_secs(
+        arguments
+            .get("wait_s")
+            .and_then(Value::as_u64)
+            .unwrap_or(ASK_WAIT_DEFAULT_S)
+            .min(ASK_WAIT_MAX_S),
+    );
+    let (notice_id, labels) = match arguments.get("notice_id").and_then(Value::as_str) {
+        Some(id) => (id.to_owned(), None),
+        None => {
+            let Some(question) = arguments.get("question").and_then(Value::as_str) else {
+                return text_result("question is required (or notice_id to keep waiting)", true);
+            };
+            let options: Vec<String> = match arguments.get("options") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(items)) => {
+                    let labels: Vec<String> = items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect();
+                    if labels.len() != items.len() {
+                        return text_result("options must be strings", true);
+                    }
+                    labels
+                }
+                Some(_) => return text_result("options must be an array of strings", true),
+            };
+            let flag = |key: &str| arguments.get(key).and_then(Value::as_bool).unwrap_or(false);
+            let asked = crate::plugins::CoreQuestion {
+                question: question.to_owned(),
+                details: arguments
+                    .get("details")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .filter(|details| !details.trim().is_empty()),
+                recommended: arguments
+                    .get("recommended")
+                    .and_then(Value::as_u64)
+                    .and_then(|number| (number as usize).checked_sub(1)),
+                multiple: flag("multiple"),
+                allow_text: flag("allow_text"),
+                expires_in_s: arguments
+                    .get("expires_in_s")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(ASK_EXPIRY_DEFAULT_S),
+                options: options.clone(),
+            };
+            match state.plugins.ask_user(&asked) {
+                Ok(id) => (id, Some(options)),
+                Err(_) => {
+                    return text_result(
+                        format!(
+                            "invalid question: a question of at most 200 bytes, 0 to {} options of at most 40 characters (none only with allow_text), recommended among them, expires_in_s from 60 to 86400",
+                            crate::plugins::MAX_QUESTION_OPTIONS
+                        ),
+                        true,
+                    )
+                }
+            }
+        }
+    };
+    match state.plugins.wait_answer(&notice_id, wait).await {
+        Err(_) => text_result(
+            format!("no open question {notice_id} on this node (it was answered long ago, or never asked here)"),
+            true,
+        ),
+        Ok(None) => text_result(
+            format!("The person has not answered yet (notice_id: {notice_id}). Call pom.ask_user again with notice_id to keep waiting."),
+            false,
+        ),
+        Ok(Some(answer)) => text_result(describe_answer(&answer, labels.as_deref()), false),
+    }
+}
+
+/// The answer to a `pom.ask_user` question in words: the options chosen, by
+/// number and label when the labels are known, and the free text.
+fn describe_answer(answer: &Value, labels: Option<&[String]>) -> String {
+    if answer["action"] == "expired" {
+        return "The question expired without an answer.".to_owned();
+    }
+    let mut chosen: Vec<String> = match answer.get("actions").and_then(Value::as_array) {
+        Some(actions) => actions
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        None => answer["action"]
+            .as_str()
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
+    };
+    chosen.retain(|action| action != "text");
+    let named: Vec<String> = chosen
+        .iter()
+        .map(|action| {
+            let number = action
+                .strip_prefix("opt_")
+                .and_then(|number| number.parse::<usize>().ok());
+            match (number, labels) {
+                (Some(number), Some(labels)) if number >= 1 && number <= labels.len() => {
+                    format!("{number}. {}", labels[number - 1])
+                }
+                (Some(number), _) => format!("option {number}"),
+                _ => action.clone(),
+            }
+        })
+        .collect();
+    let mut parts = Vec::new();
+    if !named.is_empty() {
+        parts.push(format!("Chosen: {}", named.join("; ")));
+    }
+    if let Some(text) = answer["text"].as_str() {
+        parts.push(format!("Their words: {text}"));
+    }
+    if parts.is_empty() {
+        "The person answered without choosing.".to_owned()
+    } else {
+        parts.join("\n")
+    }
 }
 
 fn text_result(text: impl Into<String>, is_error: bool) -> CallToolResult {
@@ -438,6 +593,9 @@ impl PomMcp {
     ) -> CallToolResult {
         if name == LIST_MODELS_TOOL {
             return text_result(models_text(state).await, false);
+        }
+        if name == ASK_USER_TOOL {
+            return ask_user(state, arguments).await;
         }
         if name == PLUGINS_TOOL {
             let groups = plugin_tools::groups(&state.plugins).await;
@@ -683,6 +841,7 @@ impl ServerHandler for PomMcp {
                 | CLOSE_TOOL
                 | PLUGIN_TOOLS_TOOL
                 | CALL_TOOL
+                | ASK_USER_TOOL
                 | READ_FILE_TOOL
                 | EDIT_FILE_TOOL
                 | LIST_MODELS_TOOL
@@ -882,16 +1041,159 @@ mod tests {
             .to_owned()
     }
 
-    const BUILT_IN: [&str; 8] = [
+    const BUILT_IN: [&str; 9] = [
         LIST_MODELS_TOOL,
         PLUGINS_TOOL,
         OPEN_TOOL,
         CLOSE_TOOL,
         PLUGIN_TOOLS_TOOL,
         CALL_TOOL,
+        ASK_USER_TOOL,
         READ_FILE_TOOL,
         EDIT_FILE_TOOL,
     ];
+
+    /// The id of the node's last `pom.ask_user` notice, from the panel's event feed.
+    fn last_question(state: &GatewayState) -> Value {
+        let (_, events) = state.plugins.events_after(Some(0));
+        events
+            .into_iter()
+            .map(|(_, event)| event)
+            .filter(|event| event["type"] == "plugin.notice")
+            .last()
+            .expect("a notice")
+    }
+
+    #[tokio::test]
+    async fn ask_user_waits_for_several_options_and_a_text() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let (client, _) = connect(&fixture, "").await;
+        let state = fixture.state.clone();
+        let answering = tokio::spawn(async move {
+            loop {
+                let (_, events) = state.plugins.events_after(Some(0));
+                if events
+                    .iter()
+                    .any(|(_, event)| event["type"] == "plugin.notice")
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            let notice = last_question(&state);
+            let payload = &notice["payload"];
+            assert_eq!(payload["plugin_code"], "pom");
+            assert_eq!(payload["multiple"], true);
+            assert_eq!(payload["allow_text"], true);
+            assert_eq!(
+                payload["actions"][1],
+                json!({"id": "opt_2", "label": "Frontend", "recommended": true})
+            );
+            let id = payload["message_id"].as_str().unwrap().to_owned();
+            // more than one option and a text: rejected for an unknown option, then taken
+            let wrong = crate::plugins::NoticeReply {
+                actions: vec!["opt_9".into()],
+                text: None,
+            };
+            assert!(state
+                .plugins
+                .answer_notice_with(&id, wrong, "operator")
+                .await
+                .is_err());
+            let reply = crate::plugins::NoticeReply {
+                actions: vec!["opt_1".into(), "opt_2".into()],
+                text: Some("and the docs".into()),
+            };
+            state
+                .plugins
+                .answer_notice_with(&id, reply, "operator")
+                .await
+                .unwrap();
+        });
+        let result = call(
+            &client,
+            ASK_USER_TOOL,
+            json!({
+                "question": "Which areas change?",
+                "options": ["Node", "Frontend", "Plugins"],
+                "recommended": 2,
+                "multiple": true,
+                "allow_text": true,
+                "wait_s": 20,
+            }),
+        )
+        .await;
+        answering.await.unwrap();
+        assert_eq!(result.is_error, Some(false), "{}", text(&result));
+        assert_eq!(
+            text(&result),
+            "Chosen: 1. Node; 2. Frontend\nTheir words: and the docs"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_question_is_waited_on_again_by_its_id() {
+        let _serial = REAL_HOST.lock().await;
+        let fixture = fixture(false).await;
+        let (client, _) = connect(&fixture, "").await;
+        let first = call(
+            &client,
+            ASK_USER_TOOL,
+            json!({"question": "Ship it?", "options": ["Yes", "No"], "wait_s": 0}),
+        )
+        .await;
+        let said = text(&first);
+        assert!(said.contains("has not answered yet"), "{said}");
+        let id = last_question(&fixture.state)["payload"]["message_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(said.contains(&id));
+        // a single-choice question refuses two options and a text it does not take
+        let two = crate::plugins::NoticeReply {
+            actions: vec!["opt_1".into(), "opt_2".into()],
+            text: None,
+        };
+        assert!(fixture
+            .state
+            .plugins
+            .answer_notice_with(&id, two, "operator")
+            .await
+            .is_err());
+        let text_only = crate::plugins::NoticeReply {
+            actions: vec![],
+            text: Some("maybe".into()),
+        };
+        assert!(fixture
+            .state
+            .plugins
+            .answer_notice_with(&id, text_only, "operator")
+            .await
+            .is_err());
+        fixture
+            .state
+            .plugins
+            .answer_notice(&id, "opt_2", "operator")
+            .await
+            .unwrap();
+        let again = call(
+            &client,
+            ASK_USER_TOOL,
+            json!({"notice_id": id, "wait_s": 5}),
+        )
+        .await;
+        assert_eq!(text(&again), "Chosen: option 2");
+        let unknown = call(
+            &client,
+            ASK_USER_TOOL,
+            json!({"notice_id": "nope", "wait_s": 0}),
+        )
+        .await;
+        assert_eq!(unknown.is_error, Some(true));
+        let invalid = call(&client, ASK_USER_TOOL, json!({"question": "No options?"})).await;
+        assert_eq!(invalid.is_error, Some(true));
+    }
 
     #[tokio::test]
     async fn initialize_returns_a_session_with_tools_list_changed() {
@@ -941,6 +1243,7 @@ mod tests {
                 CLOSE_TOOL,
                 PLUGIN_TOOLS_TOOL,
                 CALL_TOOL,
+                ASK_USER_TOOL,
                 READ_FILE_TOOL,
                 EDIT_FILE_TOOL,
                 "chat.send_message",
@@ -1014,7 +1317,7 @@ mod tests {
         let fixture = fixture(true).await;
         let (client, _) = connect(&fixture, "?plugins=chat,nope").await;
         let listed = names(&client).await;
-        assert_eq!(listed.len(), 11, "{listed:?}");
+        assert_eq!(listed.len(), 12, "{listed:?}");
         assert!(listed.contains(&"chat.send_message".to_owned()));
         plugin_tools_uninstall(&fixture.chat).await;
     }
@@ -1326,7 +1629,7 @@ mod tests {
         let _serial = REAL_HOST.lock().await;
         let fixture = fixture(true).await;
         let (client, recorder) = connect(&fixture, "?plugins=chat").await;
-        assert_eq!(names(&client).await.len(), 11);
+        assert_eq!(names(&client).await.len(), 12);
         plugin_tools_uninstall(&fixture.chat).await;
         recorder.wait_changed(1).await;
         assert_eq!(names(&client).await, BUILT_IN);
