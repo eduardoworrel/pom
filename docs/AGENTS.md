@@ -198,6 +198,11 @@ Notable pairs:
   own sandbox on Linux, macOS and Windows, applied by `pom-plugin-host`: the
   manifest's `sandbox` section, the shared workspace and plugin-to-plugin
   messages through `host_api`.
+- `2026-12-09-engine-operations-design.md` - proposed: operations an
+  inference engine plugin declares beyond generation, served at
+  `/v1/engines/<code>/<operation>` with media allowlists, key scopes,
+  per-operation metering and routing between machines; model package folders
+  (`pom-model.json`) in the catalog.
 
 Plans worth knowing: `2026-09-12-windows-crash-root-cause.md` (`model_loaded`
 tracing and the native `/health` boundaries),
