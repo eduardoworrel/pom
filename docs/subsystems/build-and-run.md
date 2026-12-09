@@ -590,8 +590,14 @@ loses offload on the first click.
   between builds, inherits the same `id` (fork, CUDA, architecture, toolchain)
   and sits on the same file system as the targets, which lets kache link the
   artifacts instead of copying them. `KACHE_PRESERVE_INCREMENTAL=1` keeps
-  Cargo's incremental compilation on under the wrapper. A build can skip the
-  cache with `KACHE_DISABLED=1`.
+  Cargo's incremental compilation on under the wrapper; it only matters with
+  `POM_CARGO_PROFILE=release-dev`, because the `release` profile compiles
+  without incremental. A build can skip the cache with `KACHE_DISABLED=1`.
+- **`POM_CARGO_PROFILE`** (build argument, default `release`) picks the Cargo
+  profile of the image's Rust build. `release-dev` (root `Cargo.toml`) inherits
+  `release` and turns on incremental compilation: faster rebuilds for
+  development images, slightly slower Rust code. The CUDA and C/C++ engine code
+  is not affected. Published images keep `release`.
 - **`scripts/build-docker.sh`**: reads the commit **on the host**
   (`git rev-parse --short HEAD`, suffix `-dirty` if the tree has changes),
   resolves the fork mode (published release by default or local source),
