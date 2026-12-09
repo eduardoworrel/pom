@@ -582,6 +582,10 @@ mod generation_pump_tests {
 /// conversation moves (its session is then fetched by the new head only if that transfer pays, see `plugin_session`).
 const SESSION_MOVE_LOAD_GAP: u32 = 2;
 
+/// The same allowance for a new conversation drawn by a prompt start another head read: none, it goes there only when
+/// that head is among the least busy, otherwise it takes the rotation.
+const PROMPT_START_LOAD_GAP: u32 = 0;
+
 /// The first stage an unpinned request starts from. A pin (the Chat's explicit head) stays as it is. Without one, and with
 /// more than one layer-0 head of the model, the heads take turns in round robin, and a busy head is passed over for the
 /// next free one (`fastest::rotate_head`). `None` when there is nothing to choose between.
@@ -618,9 +622,9 @@ async fn auto_head(
     let least = queue.values().copied().min().unwrap_or(0);
     // a head that holds what this request continues keeps it unless it is clearly busier than the least busy one;
     // then the rotation below picks a free head, and that head fetches the session only when the transfer pays
-    let keeps = |holder: &str, what: &str| {
+    let keeps = |holder: &str, what: &str, gap: u32| {
         let load = queue.get(holder).copied().unwrap_or(0);
-        if load <= least + SESSION_MOVE_LOAD_GAP {
+        if load <= least + gap {
             info!("first stage: {what} is already on {holder}");
             return true;
         }
@@ -631,15 +635,18 @@ async fn auto_head(
         if let Some(holder) =
             crate::plugin_session::holder_of(model, key).filter(|head| heads.contains(head))
         {
-            if keeps(&holder, &format!("the conversation {key}")) {
+            if keeps(&holder, &format!("the conversation {key}"), SESSION_MOVE_LOAD_GAP) {
                 return Some(holder);
             }
         }
-        // a new conversation that begins with most of a prompt a head read recently: that head reuses what it read
+        // a new conversation that begins with most of a prompt a head read recently: that head reuses what it read,
+        // but only while it is as free as the least busy head. What it shares is a common start (agents of one app
+        // send the same system prompt and tools), cheap to read anywhere; holding new conversations on one busy head
+        // for it put every agent on one machine while the others stood idle.
         if let Some(holder) = crate::plugin_session::holder_of_prompt_start(model, prompt)
             .filter(|head| heads.contains(head))
         {
-            if keeps(&holder, "the start of this prompt") {
+            if keeps(&holder, "the start of this prompt", PROMPT_START_LOAD_GAP) {
                 return Some(holder);
             }
         }

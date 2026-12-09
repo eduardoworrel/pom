@@ -2821,9 +2821,13 @@ the plugin in `engine.load` (`role`) and is announced as
   whose prompt begins with three quarters of a prompt a head read recently
   (`plugin_session::note_prompt_start`, recorded when the turn ends, from
   16 KiB of prompt) goes to that head, which reuses what it read; any other
-  takes the rotation by queue, so the machines share the conversations. Both
-  affinities give way when that head has more than two requests in flight
-  beyond the least busy one (`SESSION_MOVE_LOAD_GAP`).
+  takes the rotation by queue, so the machines share the conversations. A
+  conversation gives way when its head has more than two requests in flight
+  beyond the least busy one (`SESSION_MOVE_LOAD_GAP`); a prompt start gives
+  way as soon as its head is busier than the least busy one
+  (`PROMPT_START_LOAD_GAP`, 0): the agents of one app share a long system
+  prompt and tools, and holding every new conversation on the head that read
+  it last put them all on one machine.
 - **The balance** (`plugin_engine::prefill_peer`), per turn, by queue: the
   load of a machine is the larger of this gateway's in-flight count and the
   `active_generations` its `/health` reports, and the head's count includes
