@@ -165,7 +165,8 @@ ENV CMAKE_CUDA_ARCHITECTURES=${POM_CUDA_ARCHITECTURES}
 ARG LLAMA_CPP_CACHE_KEY="unknown"
 ARG POM_CUDA_ARCH_CACHE_KEY="86-120"
 # Cargo profile of the Rust build: `release` (published images) or
-# `release-dev` (incremental, for development images).
+# `release-dev` (no fat LTO, many codegen units: faster rebuilds for
+# development images).
 ARG POM_CARGO_PROFILE=release
 # kache keeps its store in `$XDG_CACHE_HOME/kache`. Pointing it at the target
 # cache mount persists the store across builds, under the same cache key as the
