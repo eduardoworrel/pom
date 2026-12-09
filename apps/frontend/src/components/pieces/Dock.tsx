@@ -125,11 +125,10 @@ export function Dock() {
   }, [visible]);
 
   if (gone) return null;
-  // A `service` plugin keeps running but is not an app icon: it never appears as
-  // a pinned/closable tile. The shell draws a settings gear for it instead.
-  const isService = (plugin: ActivePluginUi) => pluginSurface(plugin.code) === "service";
-  const appDocked = docked.filter((plugin) => !isService(plugin));
-  const services = docked.filter(isService);
+  // A `service` plugin keeps running but is not an app icon: it never appears
+  // as a pinned/closable tile here. The Notification Center lists it instead
+  // (`BackgroundServicesWidget`), where its settings gear lives.
+  const appDocked = docked.filter((plugin) => pluginSurface(plugin.code) !== "service");
   const pinned = inOrder(appDocked.filter((plugin) => !plugin.on_demand), (plugin) => `plugin:${plugin.code}`, order);
   const closable = inOrder(appDocked.filter((plugin) => plugin.on_demand), (plugin) => `plugin:${plugin.code}`, order);
   const groups = [system.map((app) => `system:${app.key}`), pinned.map((p) => `plugin:${p.code}`), closable.map((p) => `plugin:${p.code}`)];
@@ -292,32 +291,6 @@ export function Dock() {
     );
   };
 
-  // A `service` plugin is not an app icon: a single gear that opens its
-  // configuration window. It stays on the dock's right, beside `shell.dock`.
-  const serviceTile = (plugin: ActivePluginUi) => {
-    const name = nameOf(plugin);
-    return (
-      <li key={`service:${plugin.code}`} className="flex items-center">
-        <button
-          type="button"
-          data-testid={`dock-service-${plugin.code}`}
-          onClick={() => pieces.openSettings(plugin.code)}
-          aria-label={t("backgroundServices.settingsNamed", { name })}
-          title={name}
-          className="group relative flex h-9 w-9 items-center justify-center rounded-[10px] bg-surface/45 text-muted shadow backdrop-blur-2xl backdrop-saturate-150 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aqua/70"
-        >
-          <Settings2 size={16} aria-hidden="true" />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-3 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-black/70 px-2 py-0.5 text-xs font-medium text-white opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100"
-          >
-            {name}
-          </span>
-        </button>
-      </li>
-    );
-  };
-
   return (
     <>
       {/* A hidden dock leaves a thin bar at the bottom edge that brings it back. */}
@@ -355,11 +328,8 @@ export function Dock() {
           {pinned.length > 0 && closable.length > 0 && divider("apps-divider")}
           {closable.map(tile)}
         </ul>
-        {/* A `service` plugin's settings gear, and a plugin's badge (`shell.dock`). */}
-        <span className="flex items-end gap-1.5">
-          {services.map(serviceTile)}
-          <ShellDockSlot />
-        </span>
+        {/* A plugin's badge on the dock's right (`shell.dock`). */}
+        <ShellDockSlot />
         <button
           type="button"
           data-testid="dock-hide"

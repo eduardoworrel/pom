@@ -232,9 +232,10 @@ Per-file list:
   leaves a thin bar at the bottom edge to bring it back (kept in `localStorage`,
   `dock-hidden`); POM's own screens first, then a divider, resident
   apps, a divider and the closable ones; plugins with `surface: "service"`
-  (`pluginSurface` from `lib/pluginUi.ts`) stay out of the app tiles and get a
-  settings-gear button at the dock's right that opens their settings window,
-  while `app` plugins remain as before; below `lg` a single row the user scrolls sideways by touch, from `lg` up it wraps and centres), `systemApps.tsx` (POM's screens as
+  (`pluginSurface` from `lib/pluginUi.ts`) never appear on the dock: the
+  Notification Center's `BackgroundServicesWidget` lists them (with or without
+  a route of their own) and its gear opens their settings window, while `app`
+  plugins remain as before; below `lg` a single row the user scrolls sideways by touch, from `lg` up it wraps and centres), `systemApps.tsx` (POM's screens as
   dock apps: the menu's sections from `navForProfile`, so the dock follows the
   menu's permissions, less Pieces and a plugin's single entry, with My Network
   and Settings gathered into one Settings app whose `panes` list both menus;
@@ -557,7 +558,7 @@ Per-file list:
   for it, with an amber/rose dot near or over a ceiling; a click opens a
   popover like the bell's with each plan's spend and when it turns over, the
   reset credits and a link to `/config/usage` to reset or ask for more; the
-  drawing is `QuotaParts.tsx`, shared with that screen) and the bell (`Notifications`), no longer drawn in the bar (`UsageButton` is unused since): on every screen size the date and time (only the time below `sm`) at the end of the bar open `pieces/NotificationCenter.tsx`, full width on a phone, a column of translucent widgets (`.pom-widget` in `index.css`) over the right edge - the language and the theme (`PreferencesWidget`, which took them off the desktop bar), usage as rings (`QuotaWidget`), the bell's activity (`Notifications variant="center"`, drawn only when it has items, which also reports the unread count to the button) and the apps running in the background with no screen (`BackgroundServicesWidget`, which left the Pieces desk); the panel is portalled to `document.body` because the bar's backdrop blur would contain a fixed child. The network badge opens POM Cloud (`/public-networks`), as a window outside full screen mode. The `Este nó` ("This node") button is not
+  drawing is `QuotaParts.tsx`, shared with that screen) and the bell (`Notifications`), no longer drawn in the bar (`UsageButton` is unused since): on every screen size the date and time (only the time below `sm`) at the end of the bar open `pieces/NotificationCenter.tsx`, full width on a phone, a column of translucent widgets (`.pom-widget` in `index.css`) over the right edge - the language and the theme (`PreferencesWidget`, which took them off the desktop bar), usage as rings (`QuotaWidget`), the bell's activity (`Notifications variant="center"`, drawn only when it has items, which also reports the unread count to the button) and the apps running in the background - those with no screen, and the `surface: "service"` plugins that stay off the dock (`BackgroundServicesWidget`, which left the Pieces desk); the panel is portalled to `document.body` because the bar's backdrop blur would contain a fixed child. The network badge opens POM Cloud (`/public-networks`), as a window outside full screen mode. The `Este nó` ("This node") button is not
   rendered.
   Mobile drawer renders `SidebarContent` inside an animated
   panel whose fixed backdrop unmounts synchronously when navigation closes it,
