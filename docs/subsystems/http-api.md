@@ -1427,6 +1427,8 @@ then each live admin through the signed peer call
 `POST /api/internal/plugins/logs/peer/quota.check` (1.5 s each, with the
 request body cut to the system prompt and the newest turns so a project can be
 recognized); the first answer from a plugin with budgets configured decides.
+A plugin engine route call (`/v1/engines/<code>/<path>`) is admitted with `gpu_ms: 1` in the `quota.check` payload and its verdict cached apart (`<owner>|gpu`): the logs plugin measures it against the plan's GPU milliseconds budget, fed by the `usage.gpu_ms` the POM records for each call (bounded by its wall time), never its tokens. The cost is known only after the call, so the call that crosses the budget runs and the next ones are refused.
+
 A ComfyUI generation on network components is admitted the same way (`POST /api/plugin-host/image-job/begin`, `plugins-ui.md`), with `images` in the `quota.check` payload (`quota::check_params`): the logs plugin measures it against the plan's image budget, never its tokens. A refusal is HTTP 429 in the route's own error shape (`rate_limit_error` for
 Anthropic), with `Retry-After` when the window's end is known, and is recorded
 in the audit as a rejected request. With no plugin answering the request goes
