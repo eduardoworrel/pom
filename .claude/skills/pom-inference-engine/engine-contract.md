@@ -168,6 +168,16 @@ posts a signed envelope (`content_type`, the body in base64, the caller) to
 the target's `/api/internal/plugins/<code>/engine/route/<path>`, and the
 target posts it to its own engine, so the plugin still sees loopback only.
 
+What the operator sees: the install and update dialogs list each route with
+its unit; the Logs plugin lists the calls as the `engine` kind with the input,
+the answer (media played back when kept) and the usage; its Quota screen
+limits GPU milliseconds per window (`gpu_ms_limit`), counted from the
+`gpu_ms` the node recorded, so report `gpu_ms` honestly even on a route
+metered in `work` or `tokens` if you want the operator's GPU budget to see it.
+A budget is checked before the call and the cost known after it, so the call
+that crosses it still runs. A worked example is `pom-plugin-base`: an `echo`
+route, a button on its screen that calls it, and the record in the Logs plugin.
+
 ## Typed decisions (`probe`)
 
 `probe.labels`: answer the probability of each label for the first generated
