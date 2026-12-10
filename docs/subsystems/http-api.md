@@ -367,12 +367,20 @@ last):
   model. Same API key authentication as the rest of `/v1`. See
   `inference.md` 3.9.
 - **Engine routes** (`plugin_engine_route.rs`): `POST /v1/engines/:code/*path`,
-  the routes a plugin's inference service declares in `host.services`
-  (`routes`). Body: a JSON object whose `model` picks the machine; the body
-  goes to the engine unchanged and its status, `content-type` and body come
-  back streamed (limit 64 MiB, as the chat routes). Same API key
-  authentication as the rest of `/v1`; refusals carry `error.code`:
-  `unknown_route` (404, a path that is not a relative route path),
+  the routes a plugin engine declares in its release manifest
+  (`engine_routes`, shown at install) and repeats in its running service
+  (`routes`). Only an API key whose `engine_scopes` opens the engine
+  (`*`, `<code>` or `<code>/<path>`; `403 engine_scope_required` otherwise)
+  gets in. Body: a JSON object whose `model` picks the machine, or a media
+  body (`audio/*`, `image/*`, `video/*` from the route's `accept`) with
+  `?model=`; at most 4 MiB, each route's `max_body_kb` checked on the serving
+  machine (413), an undeclared media type 415. The answer has a listed status
+  (200, 400, 404, 409, 413, 422, 429, 503; any other 502), a media type the
+  route declares in `produce` (never one a browser runs), and headers the
+  node sets (`nosniff`, `content-security-policy: sandbox; default-src
+  'none'`, `no-store`); an engine error keeps only its message. Every call is
+  audited with its input and answer (`inference.md` 7.1). Other refusals
+  carry `error.code`: `unknown_route` (404, a path that is not a relative route path),
   `model_required` / `invalid_json` (400), `model_not_found` and
   `model_not_served` (404), `engine_mismatch` (409, the model is not served by
   plugin `:code`), `route_not_declared` (404), `engine_unavailable` (503),
@@ -1046,9 +1054,11 @@ runs through `POST /api/internal/plugins/:code/engine/generate` on the machine
 that serves it: a signed call from a live peer, whose NDJSON answer streams
 back from the plugin's loopback generation server. A route its service
 declares (`POST /v1/engines/:code/*path`) travels as
-`POST /api/internal/plugins/:code/engine/route/*path` (body up to 64 MiB, the
-engine's status, `content-type` and body streamed back), to a machine that
-announces `engine/plugin-routes-v1`. Its conversation sessions
+`POST /api/internal/plugins/:code/engine/route/*path` (a signed JSON envelope
+with the media type, the body in base64 and the caller; the serving machine
+checks the route against its own plugin and sends back the checked answer with
+the route's unit and audit rule), to a machine that announces
+`engine/plugin-routes-v1`. Its conversation sessions
 travel the same way: `POST /api/internal/plugins/:code/engine/session/file?key=&kind=`
 (one raw file, up to 1 GiB, `kind` = `full`, `delta`, `full_ids` or `delta_meta`)
 and `POST /api/internal/plugins/:code/engine/session/apply` (`{key}`), with the
@@ -1332,6 +1342,14 @@ tool-call loop against POM; the gateway never runs a tool inside
   `{created, data}`.
 
 ### `/mcp`: installed plugins' tools over MCP
+
+A key's `engine_scopes` (`ApiKey.engine_scopes`, the `api_keys.engine_scopes`
+column, a JSON list, empty for keys from before it) are the plugin engine
+routes it opens at `/v1/engines/:code/*path`: `*`, `<code>` or
+`<code>/<path>`. Set them at creation (`POST /admin/api-keys {engine_scopes}`)
+or on an active key (`POST /admin/api-keys/:id/engine-scopes {scopes}` - an
+empty list closes them, 404 for an unknown or revoked key). The API keys
+screen offers one switch, "Engine routes", which sets `*`.
 
 `GET`/`POST`/`DELETE /mcp` is an MCP server (streamable HTTP, protocol
 versions 2024-11-05 to 2025-11-25) that serves the tools active plugins

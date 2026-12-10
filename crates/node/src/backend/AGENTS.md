@@ -1093,7 +1093,9 @@ change lands in the right place.
   `DELETE /admin/nodes/:id`, `POST /admin/regenerate-key`, `GET+POST /admin/api-keys`,
   `DELETE /admin/api-keys/:key`, `POST /admin/api-keys/:key/plugin-tools {enabled}` (turns the
   `/mcp` permission on or off for an existing active key; 404 for an unknown or revoked one;
-  `PomDb::set_api_key_plugin_tools`), `GET /admin/transfer-offers` (the same offers as
+  `PomDb::set_api_key_plugin_tools`), `POST /admin/api-keys/:key/engine-scopes {scopes}` (the plugin
+  engine routes a key opens, `*`, `<code>`, `<code>/<path>`; `PomDb::set_api_key_engine_scopes`, the
+  `api_keys.engine_scopes` JSON column), `GET /admin/transfer-offers` (the same offers as
   `transfer.rs::list_offers`), `GET /admin/slots` (local `/health` view of KV snapshots plus
   `prefix_auto_cache` index stats when Phase 3 is on) and
   `POST /admin/slots/:name?action=save|restore|erase` (the deployment-wide KV snapshot via

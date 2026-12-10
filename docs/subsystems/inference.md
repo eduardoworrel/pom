@@ -2679,35 +2679,51 @@ runs it through that plugin or fails.
   generation server from `engine.upstream` (`{status, port, token}`) and
   streams the answer back unchanged. The plugin's server never listens beyond
   loopback.
-- **Routes beyond generation.** An engine that is not a text generator lists
-  the routes it serves in its `host.services` entry (`routes`: `[{"path":
-  "decide"}]`, relative paths of lowercase letters, digits, `.`, `_`, `-` and
-  `/`, no `..`, at most 32; `plugin_services::parse_routes`). A client calls
-  one at `POST /v1/engines/:code/*path` with a JSON body that names its
-  `model` (`crates/node/src/inference/plugin_engine_route.rs`). The gateway
-  authenticates the key like the rest of `/v1`, reads only `model`, resolves
-  it as chat does (`model@network`, `model_not_found`, `ambiguous_model`),
-  plans it (`resolve_plan_for_model_from_head`) and requires that
-  `plugin_of_plan` names `:code` (409 `engine_mismatch` otherwise). When the
-  gateway itself serves the model, the body goes unchanged to the engine's
-  loopback server at `POST /pom/route/<path>` with the bearer token of
-  `engine.upstream`; a path the service does not declare is a 404
-  (`route_not_declared`). When another machine serves it, the gateway posts the
-  body, signed, to `POST /api/internal/plugins/:code/engine/route/*path` on
-  that machine (`plugin_engine_route::internal_route`: signed live peer, body
-  up to 64 MiB, the same `check_peer_call` as the generation route), which
-  checks the path against its own service, counts the request for idle
-  unloading and posts it to its engine; the gateway posts only to a machine
-  that announces `engine/plugin-routes-v1` (409 `engine_routes_unsupported`
-  otherwise), so a network that mixes versions keeps working. The engine's
-  status and `content-type` come back
-  with its body, streamed; when the client goes away the request to the engine
-  is dropped. A route has no prompt, so the gateway counts no tokens: the
-  request audit records the route (`/v1/engines/<code>/<path>`), model, machine,
-  status, bytes in and out and duration, and `quota::admit` counts one request
-  with no prompt. The request is in the serving machine's load while it runs.
-  A model of another network (`model@network`) is not reached through this
-  route (the membership delegation covers the chat and decision routes only).
+- **Routes beyond generation.** An engine that is not a text generator
+  declares its routes in its release manifest (`engine_routes`,
+  `enterprise_protocol::engine_routes`: path, description, `max_body_kb`,
+  `accept`, `produce`, `timeout_s`, `usage`, `log_input`; validated before
+  install and shown in the install dialog) and repeats their paths in its
+  `host.services` entry (`routes`, `plugin_services::parse_routes`); a route is
+  served only while both declare it (`PluginManager::engine_route_spec` and
+  `plugin_engine_route::declares`). A client calls one at `POST
+  /v1/engines/:code/*path` (`crates/node/src/inference/plugin_engine_route.rs`)
+  with an API key whose `engine_scopes` opens it (403
+  `engine_scope_required`), a JSON body naming its `model` or a media body
+  with `?model=`. The gateway resolves the model as chat does (`model@network`,
+  `model_not_found`, `ambiguous_model`), plans it
+  (`resolve_plan_for_model_from_head`) and requires that `plugin_of_plan`
+  names `:code` (409 `engine_mismatch`). The serving machine (`call_engine`)
+  checks the route, the body size (413) and the media type (415), and posts
+  the body to its engine's `POST /pom/route/<path>` with the bearer token of
+  `engine.upstream`, the route's timeout (504) and the caller in `x-pom-*`
+  headers (role from the trust chain, key id, user id, gateway node, request
+  id). When another machine serves the model, the gateway posts a signed
+  envelope (media type, body in base64, caller) to `POST
+  /api/internal/plugins/:code/engine/route/*path` there (`internal_route`,
+  the same `check_peer_call` as generation), which proves the caller's role
+  itself, checks the route against its own plugin and sends back the checked
+  answer with the route's unit (`x-pom-route-usage`) and audit rule
+  (`x-pom-route-log-input`); the gateway posts only to a machine that
+  announces `engine/plugin-routes-v1` (409 `engine_routes_unsupported`).
+  `checked_answer` relays a listed status (200, 400, 404, 409, 413, 422, 429
+  with `retry-after`, 503; any other 502), only a media type the route
+  declares in `produce`, and reduces an error to its message (300
+  characters); every answer carries `nosniff`, a sandbox CSP and `no-store`.
+  A non-stream answer is cut at 8 MiB. **Every call is audited**
+  (`Relayed`, `gateway::record_finished`), refusals included: the input
+  (JSON whole and as the record's prompt; media with type, size, SHA-256 and
+  base64, or without the content when the route declares `log_input: false`)
+  and the answer (JSON whole, SSE as the array of its events, media with
+  type, size, SHA-256 and base64, kept up to 8 MiB). The telemetry carries
+  `wall_ms`, the route's `usage_unit` and the usage the engine reported in
+  `x_pom.usage` (or an `x-pom-usage` header for media): `gpu_ms` never above
+  `wall_ms`, `input_tokens`/`output_tokens` (also the record's token counts)
+  or `work`, with `usage_reported`. Charging is free by default:
+  `quota::admit` counts one request with no prompt. The request is in the
+  serving machine's load while it runs. A model of another network
+  (`model@network`) is not reached through this route (the membership
+  delegation covers the chat and decision routes only).
 - **Conversation sessions.** A chat request may name its conversation
   (`session`, a file-name stem of up to 96 characters). The machine that ran the
   turn saves the conversation in the engine's K/V sessions, and its `done` line

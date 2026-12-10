@@ -120,20 +120,52 @@ Between machines the gateway posts the same body to the target's
 `/api/internal/plugins/<code>/engine/generate` (signed); the plugin sees only
 loopback.
 
-## Routes beyond generation (`routes`, `POST /pom/route/<path>`)
+## Routes beyond generation (`engine_routes`, `routes`, `POST /pom/route/<path>`)
 
 An engine whose API is not a text generator (embeddings, a classifier, a
-decision engine) lists the routes it serves in the service's `routes`: relative
-paths (lowercase letters, digits, `.`, `_`, `-`, `/`; no `..`; at most 32). A client calls
-`POST /v1/engines/<code>/<path>` with a JSON body that has a `model`; the node
-authenticates the key, finds the machine that serves that model and posts the
-body, unchanged, to `POST /pom/route/<path>` on `engine.upstream` with the same
-`Authorization: Bearer <token>` as `/pom/generate`. Answer with any status,
-`content-type` and body (it is streamed back as is). The node reads nothing but
-`model`, counts no tokens (the audit records bytes, duration and status) and
-never calls a path the service did not declare. Close the request when the
-connection drops. Between machines the gateway posts the body to the target's
-`/api/internal/plugins/<code>/engine/route/<path>` (signed, JSON), and the
+decision engine) declares its routes **in its release manifest**, in the
+`engine_routes` section the operator sees before installing, and repeats the
+paths in its service's `routes` at run time. A route is served only while
+both declare it.
+
+```json
+"engine_routes": {"list": [
+  {"path": "decide", "description": "Answers typed questions",
+   "max_body_kb": 256, "accept": ["application/json"], "produce": ["application/json"],
+   "timeout_s": 60, "usage": {"unit": "work", "name": "decisions"}, "log_input": true}
+]}
+```
+
+Paths are relative (lowercase letters, digits, `.`, `_`, `-`, `/`; no empty or
+dot-only segment; at most 32 routes). `max_body_kb` 1..4096 (256),
+`timeout_s` 1..600 (60). `accept` from `application/json`, `audio/wav|ogg|webm`,
+`image/png|jpeg|webp`, `video/mp4|webm`; `produce` from `application/json`,
+`text/event-stream`, `audio/wav|ogg` - never a type a browser runs.
+`usage.unit` is how the route is metered: `gpu_ms`, `tokens` or `work` (with
+a `name`). `log_input: false` is allowed only for a route that takes no JSON.
+The node refuses a manifest whose section breaks a rule.
+
+A client calls `POST /v1/engines/<code>/<path>` with an API key whose
+`engine_scopes` opens the engine, a JSON body with a `model` (or a media body
+and `?model=`). The node finds the machine that serves the model; that
+machine checks the body size, the media type and the route, and posts the body
+to `POST /pom/route/<path>` on `engine.upstream` with the bearer token of
+`/pom/generate`, the request's `content-type`, and who calls:
+`x-pom-caller-role` (`principal`, `admin`, `member`, `visitor`, proved by the
+trust chain), `x-pom-key-id`, `x-pom-user-id` (when a person signed in),
+`x-pom-gateway-node` and `x-pom-request-id`. A plugin that charges uses them.
+
+Answer `200` with one of the route's `produce` types, or an error status
+(`400`, `404`, `409`, `413`, `422`, `429` with `retry-after`, `503`) with
+`{"error": {"message"}}`: the node relays only the message (300 characters),
+any other status becomes `502`, and an undeclared type is refused. Report the
+usage in the route's unit in `x_pom.usage` of a JSON answer or of the last SSE
+event (`{"gpu_ms"}`, `{"input_tokens", "output_tokens"}` or `{"work"}`), or in
+an `x-pom-usage` header (JSON) of a media answer; the node never records more
+GPU time than the call took. Every call is audited with its input and answer.
+Close the request when the connection drops. Between machines the gateway
+posts a signed envelope (`content_type`, the body in base64, the caller) to
+the target's `/api/internal/plugins/<code>/engine/route/<path>`, and the
 target posts it to its own engine, so the plugin still sees loopback only.
 
 ## Typed decisions (`probe`)

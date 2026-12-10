@@ -928,6 +928,10 @@ pub(crate) struct PluginStatus {
     /// screen must not claim an isolation the node does not give yet.
     #[serde(default)]
     pub sandbox_enforced: bool,
+    /// The engine routes the installed release declares (`engine_routes`),
+    /// listed on the plugin's card; `None` when it declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_routes: Option<enterprise_protocol::EngineRoutes>,
     /// The level the running host reported: `baseline` or `pid_namespace`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox_level: Option<enterprise_protocol::SandboxLevel>,
@@ -974,6 +978,7 @@ impl PluginStatus {
             preferences: None,
             sandbox: None,
             sandbox_enforced: false,
+            engine_routes: None,
             sandbox_level: None,
             on_demand: false,
             lifecycle_default: None,
@@ -1544,6 +1549,7 @@ impl PluginRuntime {
             .filter(|installed| installed.fingerprint == self.fingerprint);
         status.development_install = development_install.is_some();
         status.sandbox = self.installed_sandbox().await;
+        status.engine_routes = self.installed_engine_routes().await;
         let level = self
             .host
             .lock()
@@ -2019,6 +2025,7 @@ impl PluginRuntime {
         persisted.preferences_schema = manifest.manifest.preferences.clone();
         persisted.sandbox = manifest.manifest.sandbox.clone();
         persisted.tools = manifest.manifest.tools.clone();
+        persisted.engine_routes = manifest.manifest.engine_routes.clone();
         persisted.installation_error = None;
         persisted.last_success_at = Some(chrono::Utc::now().to_rfc3339());
         if let Some(database) = &self.database {
@@ -3135,6 +3142,7 @@ impl PluginRuntime {
         persisted.preferences_schema = manifest.manifest.preferences.clone();
         persisted.sandbox = manifest.manifest.sandbox.clone();
         persisted.tools = manifest.manifest.tools.clone();
+        persisted.engine_routes = manifest.manifest.engine_routes.clone();
         persisted.installed_at = Some(chrono::Utc::now().to_rfc3339());
         persisted.last_success_at = Some(chrono::Utc::now().to_rfc3339());
         if let Some(database) = &self.database {
