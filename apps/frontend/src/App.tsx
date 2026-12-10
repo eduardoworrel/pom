@@ -28,6 +28,7 @@ import { SEE_THROUGH, SettingsWindow } from "./components/pieces/SettingsWindow"
 import { WindowLeadInset } from "./components/pieces/WindowLeadInset";
 import { PluginLoading } from "./components/PluginLoading";
 import { PluginBridge, PluginContextBridge } from "./components/PluginBridge";
+import { ShellOverlay } from "./components/ShellOverlay";
 import { syncPluginCatalogs } from "./lib/pluginI18n";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Sidebar } from "./components/Sidebar";
@@ -837,6 +838,9 @@ export default function App() {
         */}
         <ErrorBoundary fallback={null}>
           <PluginBridge />
+        </ErrorBoundary>
+        <ErrorBoundary fallback={null}>
+          <ShellOverlay />
         </ErrorBoundary>
         {isDemoUser() && (
           <ErrorBoundary fallback={null}>

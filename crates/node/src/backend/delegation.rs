@@ -407,7 +407,10 @@ fn relay(answer: reqwest::Response, spend: Option<Spend>) -> Response {
         .status(status)
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CACHE_CONTROL, "no-cache")
-        .body(Body::from_stream(tap_payment(answer.bytes_stream(), spend)))
+        .body(Body::from_stream(futures::StreamExt::fuse(tap_payment(
+            answer.bytes_stream(),
+            spend,
+        ))))
         .unwrap_or_else(|_| {
             refuse(
                 StatusCode::BAD_GATEWAY,

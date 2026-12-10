@@ -55,7 +55,7 @@ export function SliceModels() {
   const invalidate = useInvalidate();
   const pomDevMode = node.data?.pom_dev_mode === true;
 
-  // Only GGUF files are sliced; a model folder (Hugging Face, or a package) runs whole.
+  // Only GGUF files are sliced; a model folder (Hugging Face, or a package) or a Basalt pack runs whole.
   const models = (catalog.data?.models ?? []).filter((model) => isWholeModel(model) && defaultEngineRunsModel(model.format ?? null));
   const [path, setPath] = useState(params.get("path") ?? "");
   const [tpSize, setTpSize] = useState("2");

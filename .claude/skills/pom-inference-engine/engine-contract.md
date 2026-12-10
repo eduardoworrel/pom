@@ -14,6 +14,8 @@ by the plugin code.
  "architectures": ["<GGUF general.architecture>", "..."],
  "hf_architectures"?: ["<Hugging Face config.json model_type>", "..."],
  "folder_formats"?: ["<format of a model package folder (pom-model.json)>", "..."],
+ "basalt_architectures"?: ["<general.architecture of a .basalt pack>", "..."],
+ "gpu_compute_capabilities"?: ["12.0", "12.1"],
  "settings": [{"key", "type": "number|integer|boolean|select", "label": {"en","pt-BR"},
                "description": {"en","pt-BR"}, "min"?, "max"?, "options"?, "placement"?: "pom"}],
  "stages"?: true, "vision"?: true, "logs": true,
@@ -29,8 +31,15 @@ cataloged with `format: "safetensors"` and `architecture` = the folder's
 gets a folder. `folder_formats` does the same for a model package, a folder of
 the engine's own files that carries a `pom-model.json` descriptor
 (`{"format", "architecture", "total_layers"?, "context_length"?, "hidden_size"?}`,
-`deployment.md` 1.6.2); the catalog lists it with that `format`, and
-`engine.load.model_path` is the folder. `settings` are the engine's, drawn
+`deployment.md` 1.6.3); the catalog lists it with that `format`, and
+`engine.load.model_path` is the folder. `basalt_architectures` does the same for Basalt packs
+(`*.basalt`, `format: "basalt"`): `model_path` is the pack file.
+`gpu_compute_capabilities` names the NVIDIA compute capabilities the engine
+runs on: the deploy screen offers only those cards (from the node's
+`gpu_ids[].compute_capability`, read with `nvidia-smi`; a card of unknown
+capability stays) and the node leaves the others out of `gpus` and
+`gpu_devices` (`plugin_engine::compatible_gpus`), refusing the load when no
+chosen card is left. Empty: any GPU. `settings` are the engine's, drawn
 in the inspector and sent back in `engine.load.settings`; `pom_settings` names
 POM settings that apply to this engine's deployments.
 

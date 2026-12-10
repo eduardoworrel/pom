@@ -374,6 +374,16 @@ partial progress, the error audit gets the partial trace observed by the
 pipeline; unobserved fields and `timings` stay null, with no substitute
 estimate.
 
+The gateway waits for each `remote-stream` callback at most
+`prefill::step::callback_deadline`: the round's own work over every hop
+(`relay::frame_deadline_for`, which reads the generation's measured step
+budget again at each round) plus one default prefill chunk per hop that the
+round may wait behind. A hop's engine runs one frame at a time, so a decode
+round queues behind another session's prompt chunk on the same peer; without
+that allowance a generation failed at its first token ("remote head did not
+deliver the round in 1.25s") while the peer was only busy. A head that went
+down is caught by the stream's end, not by this deadline.
+
 In `remote-stream`, the head sends the downstream peers' `hop_timings` together
 with the token batch. Normal mode aggregates frames, bytes, open, lifetime,
 first delivery, latencies, remote processing and wait with bounded-sample
@@ -2811,9 +2821,13 @@ the plugin in `engine.load` (`role`) and is announced as
   whose prompt begins with three quarters of a prompt a head read recently
   (`plugin_session::note_prompt_start`, recorded when the turn ends, from
   16 KiB of prompt) goes to that head, which reuses what it read; any other
-  takes the rotation by queue, so the machines share the conversations. Both
-  affinities give way when that head has more than two requests in flight
-  beyond the least busy one (`SESSION_MOVE_LOAD_GAP`).
+  takes the rotation by queue, so the machines share the conversations. A
+  conversation gives way when its head has more than two requests in flight
+  beyond the least busy one (`SESSION_MOVE_LOAD_GAP`); a prompt start gives
+  way as soon as its head is busier than the least busy one
+  (`PROMPT_START_LOAD_GAP`, 0): the agents of one app share a long system
+  prompt and tools, and holding every new conversation on the head that read
+  it last put them all on one machine.
 - **The balance** (`plugin_engine::prefill_peer`), per turn, by queue: the
   load of a machine is the larger of this gateway's in-flight count and the
   `active_generations` its `/health` reports, and the head's count includes

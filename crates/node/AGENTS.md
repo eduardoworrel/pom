@@ -595,7 +595,7 @@ one `StreamableHttpService` kept in `GatewayState.mcp` (`McpSessions`). Each
 session is a `PomMcp` handler with its own open-plugin set and peer: a new
 session lists only `pom.plugins`, `pom.open_plugin`, `pom.close_plugin`,
 `pom.plugin_tools {code}` (describes a plugin's tools and schemas, opens
-nothing) and `pom.call {tool, arguments}` (runs `<code>.<name>` through the
+nothing) and `pom.ask_user` (a question to this machine's operator in the bell and the Chat, options, `multiple`, `allow_text`, waits up to 110 s and is re-waited by `notice_id`; `PluginManager::ask_user`/`wait_answer`, origin `CORE_NOTICE_ORIGIN`) and `pom.call {tool, arguments}` (runs `<code>.<name>` through the
 same `run_plugin_tool` as a direct call, without opening the plugin; `pom.*`
 refused), for clients that do not refresh tools on `list_changed`, and
 `pom.read_file {path, start_line?, end_line?}`, which reads a text file of
@@ -626,7 +626,11 @@ spawned with a 2 s timeout and dropped on timeout.
 `ui.manifest` (`PluginUiManifest::parse`, `validate_catalog` for the i18n
 catalogs), and serves `GET /api/ui/plugins/ui` (only active plugins with a valid
 manifest) and `GET /api/ui/plugins/:code/assets/*path` (only listed assets, via
-`ui.asset`). The manifest may declare `icon_image` as the menu's PNG,
+`ui.asset`). The manifest accepts `surface`: `"app"` (the default) pins the
+plugin as an app icon in the dock/Pieces, `"service"` keeps the process running
+but hides the app icon (the shell draws a settings gear for it); `service`
+requires `lifecycle: "resident"` - the parser refuses `surface: "service"`
+with `lifecycle: "on_demand"`. The manifest may declare `icon_image` as the menu's PNG,
 `documentation` with guides and Markdown reference under `docs/`, `description`
 per language, `screenshots` (repository paths or `https://`, never served by the
 node) and `menu[].children` for submenus; MIME types and declarations are checked

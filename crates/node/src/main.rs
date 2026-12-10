@@ -62,6 +62,7 @@ pub use llama_engine::{collective, gguf, kv_budget, llm, mtp, multipart, sysmon,
 mod admin_trust;
 #[path = "network/anon_tunnel.rs"]
 mod anon_tunnel;
+mod audio;
 #[path = "backend/capabilities.rs"]
 mod capabilities;
 #[path = "models/catalog.rs"]
@@ -154,9 +155,6 @@ mod local_discovery_tests;
 #[cfg(target_os = "macos")]
 mod macos_status;
 mod mcp;
-mod provider_secrets;
-mod providers;
-mod workspace_files;
 mod membership;
 mod memberships;
 #[path = "backend/messages.rs"]
@@ -238,6 +236,8 @@ pub(crate) mod profile;
 #[cfg(test)]
 #[path = "profile_tests.rs"]
 mod profile_tests;
+mod provider_secrets;
+mod providers;
 #[path = "network/public_directory.rs"]
 mod public_directory;
 #[path = "network/quic.rs"]
@@ -272,6 +272,7 @@ mod serve;
 mod session;
 #[path = "inference/spec_lab.rs"]
 mod spec_lab;
+mod speech;
 #[path = "models/splitter.rs"]
 mod splitter;
 #[path = "models/storage.rs"]
@@ -301,6 +302,7 @@ pub(crate) mod windows_firewall;
 mod windows_firewall_tests;
 #[cfg(any(windows, test))]
 mod windows_status;
+mod workspace_files;
 
 use anyhow::{bail, Context, Result};
 use clap::Parser;

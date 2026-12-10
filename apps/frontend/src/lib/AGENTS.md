@@ -26,6 +26,28 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   reconnects an MCP session that failed at mount.
   `queries.ts` `useChatAgents` reads `GET /api/ui/chat/agents`.
 
+- `chatAudio.ts` - the Chat's attached audio: `isAudioFile` (WAV, MP3, FLAC, Ogg),
+  `audioModels` and `transcribe` over `/api/ui/chat/audio-models` and
+  `/api/ui/chat/transcribe` with the node's chat key (`chatImage.ts` `withKey`).
+- `chatSpeech.ts` - the network's voices: `speechVoices` and `speakText` (a WAV
+  blob) over `/api/ui/chat/voices` and `/api/ui/chat/speak` with the chat key;
+  host SDK 13 `plugin(code).speech` (`docs/subsystems/speech.md`).
+- `chatInbox.ts` - text a plugin hands to the Chat (`plugin(code).chat.send`, host
+  version 11): a queue on the panel's top window that `routes/Chat.tsx` drains while
+  mounted (`subscribeChatInbox`), sending a turn or filling the composer; with no
+  Chat mounted it opens `/chat`. Host version 14: a submitted text resolves with
+  the reply (waiters keyed by reply id, settled by the Chat when its stream
+  ends), carries an `instruction` added to the request, and `onChatReply` hears
+  the replies to events of a conversation the plugin spoke in.
+- `chatAsk.ts` - `askChat`, a plugin's turn answered without the Chat screen
+  (`plugin(code).chat.ask`, host version 12): streams `/v1/chat/completions`
+  with the chat key and keeps the turns in the plugin's conversation
+  (`ChatSession.askedBy`) through `chatStore.ts` `saveChatSession`, which
+  writes outside React and tells every `useChatSessions` with a same-tab event.
+  An optional `system` instruction (host version 14) goes first and is not kept.
+- `voiceLeader.ts` - which tab of the browser may listen to the microphone
+  (`plugin(code).voice.leader`, host version 12): the tab focused last leads,
+  over a `BroadcastChannel`; tests in `voiceLeader.test.ts`.
 - `api.ts` - fetch wrapper over relative paths with same-origin credentials,
   connection-key auth, administrative-password auth only for `/api/ui/**`,
   `/api/transfer/**` and `/admin/**`, conditional JSON GETs with ETag caching, the SSE reader and the deployment
@@ -72,6 +94,9 @@ relative path (`api.ts`) and the browser never learns a peer's address.
   `open`/`close`, `onEvent` (`notifications/message` data `{plugin, type,
   payload}`), `onToolsChanged`, `dispose`. `openAiTools`/`toOpenAiName` turn
   `harness.send_message` into the OpenAI-safe `harness__send_message` and back.
+  `chatVoice.ts` `splitVoice` takes a reply's `[voice]...[/voice]` parts (the
+  voice assistant's spoken text) out of the drawn text, for the Chat's Voice
+  chip; while streaming it also hides an open part and a half written tag.
   `chatMcp.ts` `useChatMcp` is the Chat's session: one connection per mount,
   the server's open plugins synced to `ChatSession.openPlugins`. A
   `chatStore` `onToolCalls` that returns `{messages, tools?}` continues the
