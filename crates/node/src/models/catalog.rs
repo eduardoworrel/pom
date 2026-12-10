@@ -1172,6 +1172,19 @@ fn identity_tokens(value: &str) -> Vec<String> {
 /// Validate an explicitly persisted projector against the selected GGUF. This
 /// catches stale configurations before the inference server is touched.
 pub(crate) fn validate_mmproj_pair(model: &Path, projector: &Path) -> anyhow::Result<()> {
+    // A Basalt pack carries its projector (`describe_basalt`): only the pack
+    // itself is its projector, never a GGUF beside it.
+    if model
+        .extension()
+        .is_some_and(|extension| extension == "basalt")
+    {
+        anyhow::ensure!(
+            projector == model,
+            "a Basalt pack reads images through its own projector; choose the pack, not {}",
+            projector.display()
+        );
+        return Ok(());
+    }
     let model_info = gguf::read_info(model)
         .map_err(|error| anyhow::anyhow!("could not read the model GGUF: {error:#}"))?;
     let projector_info = gguf::read_info(projector)
@@ -1657,13 +1670,16 @@ pub(crate) fn describe_basalt(library: &Path, file: &Path) -> Option<DiscoveredM
         .display()
         .to_string();
     let path = file.display().to_string();
+    // A pack with a `vision` section carries its own projector: the pack is
+    // its projector, so a deployment with images needs no other file.
+    let own_projector = meta.get("vision").is_some_and(|vision| vision.is_object());
     let mut model = DiscoveredModel {
         id: format!("basalt:{path}"),
         name,
         source: ModelSource::Folder,
         source_label: ModelSource::Folder.label(),
+        mmproj_path: own_projector.then(|| path.clone()),
         path,
-        mmproj_path: None,
         mmproj_candidates: Vec::new(),
         mmproj_reason: None,
         identity_names: Vec::new(),
@@ -3812,10 +3828,30 @@ mod part_naming_tests {
         assert_eq!(model.context_length, Some(1048576));
         assert_eq!(model.embedding_length, Some(2048));
         assert!(model.is_moe);
+        assert_eq!(model.mmproj_path, None, "no vision section, no projector");
         assert_eq!(model.size_bytes, pack.len() as u64);
         let mut enriched = found[0].clone();
         assert!(matches!(enrich_model(&mut enriched), EnrichResult::Ready));
         assert!(metadata_is_current(&enriched));
+    }
+
+    #[test]
+    fn a_basalt_pack_with_vision_is_its_own_projector() {
+        let library = tempfile::tempdir().unwrap();
+        let file = library.path().join("v.basalt");
+        std::fs::write(
+            &file,
+            basalt_pack(r#"{"gguf_kv":{"general.architecture":"qwen4exp"},"vision":{"mmproj":"vision/mmproj"}}"#),
+        )
+        .unwrap();
+        let mut found = Vec::new();
+        scan_basalt_dir(library.path(), &mut found);
+        assert_eq!(
+            found[0].mmproj_path.as_deref(),
+            Some(file.to_str().unwrap())
+        );
+        assert!(validate_mmproj_pair(&file, &file).is_ok());
+        assert!(validate_mmproj_pair(&file, &library.path().join("mmproj.gguf")).is_err());
     }
 
     #[test]

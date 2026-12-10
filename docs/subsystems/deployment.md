@@ -444,7 +444,10 @@ its `gguf_kv` gives `general.architecture` and `<arch>.block_count`,
 `context_length`, `embedding_length` and `expert_count`. Only a plugin
 service whose `basalt_architectures` names that architecture runs it, whole,
 with the file as `model_path`; the pack carries its own drafter and
-projector, so the apply looks for no MTP sibling. The Deploy screen hides
+projector, so the apply looks for no MTP sibling. A pack whose `meta` has a
+`vision` section is its own projector (`mmproj_path` is the pack itself), and
+`validate_mmproj_pair` accepts only the pack as a pack's projector, never a
+GGUF `mmproj` beside it. The Deploy screen hides
 packs from llama.cpp and matches them by `basalt_architectures`
 (`serviceRunsModel`); a pack is never sliced and gets no GGUF actions on the
 Models screen.
