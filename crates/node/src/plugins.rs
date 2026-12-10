@@ -3501,7 +3501,14 @@ struct Confirms {
     events: Arc<PluginEventHub>,
     runtimes: Arc<StdRwLock<HashMap<String, Arc<PluginRuntime>>>>,
     database: Option<Arc<crate::db::PomDb>>,
+    /// The answer that closed each recent confirmation (`{action, actions?,
+    /// text?, by}`), for whoever waits on it in this process (`pom.ask_user`).
+    answers: StdMutex<HashMap<String, serde_json::Value>>,
+    answered: tokio::sync::Notify,
 }
+
+/// The origin of the node's own questions (`pom.ask_user`), in the place of a plugin code.
+pub(crate) const CORE_NOTICE_ORIGIN: &str = "pom";
 
 /// Local setting with the confirmation ids a plugin has open, kept so a node
 /// restart can tell the plugin they expired.
@@ -3521,10 +3528,14 @@ impl Confirms {
     }
 
     /// Writes the plugin's open ids to the local store (none: the key goes).
+    /// The node's own questions are not kept: nobody waits on them after a restart.
     fn persist(&self, plugin: &str) {
         let Some(database) = &self.database else {
             return;
         };
+        if plugin == CORE_NOTICE_ORIGIN {
+            return;
+        }
         // The lock is held across computing and writing, so an older snapshot
         // can never be written after a newer one.
         let pending = self.lock();
@@ -3583,6 +3594,7 @@ impl Confirms {
         notice_id: &str,
         action: &str,
         by: serde_json::Value,
+        reply: Option<&NoticeReply>,
     ) -> Result<(), NoticeAnswerError> {
         let plugin = {
             let mut pending = self.lock();
@@ -3601,12 +3613,29 @@ impl Confirms {
         tokio::spawn(async move {
             tokio::time::sleep(CLOSED_CONFIRM_GRACE).await;
             confirms.lock().remove(&id);
+            confirms
+                .answers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&id);
         });
-        let envelope = plugin_event_envelope(
-            "notification.answer",
-            &plugin,
-            serde_json::json!({ "notice_id": notice_id, "action": action, "by": by }),
-        );
+        // `actions` (more than one choice) and `text` (a free answer) are
+        // added only when given, so a plugin reading `action` sees no change.
+        let mut answer = serde_json::json!({ "notice_id": notice_id, "action": action, "by": by });
+        if let Some(reply) = reply {
+            if reply.actions.len() > 1 {
+                answer["actions"] = serde_json::json!(reply.actions);
+            }
+            if let Some(text) = &reply.text {
+                answer["text"] = serde_json::json!(text);
+            }
+        }
+        self.answers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(notice_id.to_owned(), answer.clone());
+        self.answered.notify_waiters();
+        let envelope = plugin_event_envelope("notification.answer", &plugin, answer);
         self.events.push(envelope.clone());
         let runtime = self
             .runtimes
@@ -3626,6 +3655,9 @@ impl Confirms {
 pub(crate) struct NoticeAction {
     pub id: String,
     pub label: String,
+    /// The option the asker recommends; the interface marks it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recommended: bool,
 }
 
 /// A plugin notice with buttons the operator has not answered yet.
@@ -3634,6 +3666,92 @@ struct PendingConfirm {
     plugin: String,
     actions: Vec<String>,
     closed: bool,
+    /// More than one option may be chosen (`pom.ask_user`'s `multiple`).
+    multiple: bool,
+    /// A free text answer is taken (`pom.ask_user`'s `allow_text`).
+    text: bool,
+}
+
+/// An answer beyond one button: several options, a free text, or both.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NoticeReply {
+    pub actions: Vec<String>,
+    pub text: Option<String>,
+}
+
+/// What `pom.ask_user` asks: a question with 0 to 6 options.
+#[derive(Debug, Clone)]
+pub(crate) struct CoreQuestion {
+    pub question: String,
+    pub details: Option<String>,
+    pub options: Vec<String>,
+    /// Index into `options` of the recommended one.
+    pub recommended: Option<usize>,
+    pub multiple: bool,
+    pub allow_text: bool,
+    pub expires_in_s: u64,
+}
+
+/// The most options `pom.ask_user` offers (a plugin's notice keeps 3).
+pub(crate) const MAX_QUESTION_OPTIONS: usize = 10;
+/// The longest `pom.ask_user` question: a model writes a sentence or two, the
+/// bell folds it and its details open on a click.
+pub(crate) const MAX_QUESTION_BYTES: usize = 1000;
+/// The longest `pom.ask_user` option: a model describes each choice in a
+/// sentence; the bell and the Chat wrap it (a plugin's actions keep 40).
+pub(crate) const MAX_QUESTION_OPTION_CHARS: usize = 300;
+/// The longest free text answer.
+const MAX_ANSWER_TEXT_CHARS: usize = 4000;
+
+/// What is wrong with a `pom.ask_user` question, in words the model can fix.
+pub(crate) fn question_problem(question: &CoreQuestion) -> Option<String> {
+    let title = question.question.trim();
+    if title.is_empty() {
+        return Some("the question is empty".into());
+    }
+    if title.len() > MAX_QUESTION_BYTES {
+        return Some(format!(
+            "the question has {} bytes, at most {MAX_QUESTION_BYTES}: put the rest in details",
+            title.len()
+        ));
+    }
+    if question
+        .details
+        .as_ref()
+        .is_some_and(|details| details.len() > MAX_NOTICE_BODY_BYTES)
+    {
+        return Some(format!("details are at most {MAX_NOTICE_BODY_BYTES} bytes"));
+    }
+    if question.options.len() > MAX_QUESTION_OPTIONS {
+        return Some(format!(
+            "{} options, at most {MAX_QUESTION_OPTIONS}",
+            question.options.len()
+        ));
+    }
+    if question.options.is_empty() && !question.allow_text {
+        return Some("no options: give options or allow_text true".into());
+    }
+    if let Some((number, _)) = question.options.iter().enumerate().find(|(_, label)| {
+        label.trim().is_empty() || label.chars().count() > MAX_QUESTION_OPTION_CHARS
+    }) {
+        return Some(format!(
+            "option {} is empty or longer than {MAX_QUESTION_OPTION_CHARS} characters",
+            number + 1
+        ));
+    }
+    if question
+        .recommended
+        .is_some_and(|index| index >= question.options.len())
+    {
+        return Some(format!(
+            "recommended must be the number of an option (1 to {})",
+            question.options.len()
+        ));
+    }
+    if !(1..=MAX_CONFIRM_EXPIRY_S).contains(&question.expires_in_s) {
+        return Some(format!("expires_in_s is 60 to {MAX_CONFIRM_EXPIRY_S}"));
+    }
+    None
 }
 
 /// How long a confirmation waits when the plugin names no expiry.
@@ -3663,7 +3781,8 @@ pub(crate) enum NoticeAnswerError {
     NotFound,
     /// Answered already, or expired.
     Closed,
-    /// Not one of the notice's buttons.
+    /// Not one of the notice's buttons, several for a single choice, or a
+    /// text the notice does not take.
     InvalidAction,
 }
 
@@ -3847,6 +3966,8 @@ impl PluginManager {
                     plugin: from.to_owned(),
                     actions: actions.iter().map(|action| action.id.clone()).collect(),
                     closed: false,
+                    multiple: false,
+                    text: false,
                 },
             );
             self.confirms.persist(from);
@@ -3855,7 +3976,7 @@ impl PluginManager {
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(expires_in_s)).await;
                 let _ = confirms
-                    .close(&notice_id, "expired", serde_json::Value::Null)
+                    .close(&notice_id, "expired", serde_json::Value::Null, None)
                     .await;
             });
         }
@@ -3883,8 +4004,148 @@ impl PluginManager {
             }
         }
         self.confirms
-            .close(notice_id, action, serde_json::json!(by))
+            .close(notice_id, action, serde_json::json!(by), None)
             .await
+    }
+
+    /// An answer with several options and/or a free text (the bell's answer
+    /// to a `pom.ask_user` question). `action` stays the first chosen option,
+    /// or `text` when only a text was given.
+    pub(crate) async fn answer_notice_with(
+        &self,
+        notice_id: &str,
+        reply: NoticeReply,
+        by: &str,
+    ) -> Result<(), NoticeAnswerError> {
+        let reply = NoticeReply {
+            actions: reply.actions,
+            text: reply
+                .text
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty()),
+        };
+        {
+            let confirms = self.confirms.lock();
+            let pending = confirms.get(notice_id).ok_or(NoticeAnswerError::NotFound)?;
+            if pending.closed {
+                return Err(NoticeAnswerError::Closed);
+            }
+            let mut seen = HashSet::new();
+            let known = reply.actions.iter().all(|action| {
+                pending.actions.iter().any(|known| known == action) && seen.insert(action)
+            });
+            let text_ok = match &reply.text {
+                None => true,
+                Some(text) => pending.text && text.chars().count() <= MAX_ANSWER_TEXT_CHARS,
+            };
+            if !known
+                || !text_ok
+                || (reply.actions.len() > 1 && !pending.multiple)
+                || (reply.actions.is_empty() && reply.text.is_none())
+            {
+                return Err(NoticeAnswerError::InvalidAction);
+            }
+        }
+        let action = reply
+            .actions
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "text".to_owned());
+        self.confirms
+            .close(notice_id, &action, serde_json::json!(by), Some(&reply))
+            .await
+    }
+
+    /// Raises the node's own question (`pom.ask_user`) in the bell: options
+    /// `opt_1`..`opt_6`, the recommended one marked, and the payload fields
+    /// `multiple` and `allow_text` the interface reads. Answers the notice id.
+    pub(crate) fn ask_user(&self, question: &CoreQuestion) -> Result<String, PluginMessageError> {
+        if question_problem(question).is_some() {
+            return Err(PluginMessageError::Invalid);
+        }
+        let title = question.question.trim();
+        let actions: Vec<NoticeAction> = question
+            .options
+            .iter()
+            .enumerate()
+            .map(|(index, label)| NoticeAction {
+                id: format!("opt_{}", index + 1),
+                label: label.trim().to_owned(),
+                recommended: question.recommended == Some(index),
+            })
+            .collect();
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let expires_at =
+            chrono::Utc::now() + chrono::Duration::seconds(question.expires_in_s as i64);
+        let payload = serde_json::json!({
+            "message_id": id,
+            "plugin_code": CORE_NOTICE_ORIGIN,
+            "title": title,
+            "body": question.details.as_deref().unwrap_or_default(),
+            "level": "info",
+            "sent_at": chrono::Utc::now().to_rfc3339(),
+            "actions": actions,
+            "expires_at": expires_at.to_rfc3339(),
+            "multiple": question.multiple,
+            "allow_text": question.allow_text,
+        });
+        self.confirms.lock().insert(
+            id.clone(),
+            PendingConfirm {
+                plugin: CORE_NOTICE_ORIGIN.to_owned(),
+                actions: actions.iter().map(|action| action.id.clone()).collect(),
+                closed: false,
+                multiple: question.multiple,
+                text: question.allow_text,
+            },
+        );
+        let confirms = self.confirms.clone();
+        let notice_id = id.clone();
+        let expires_in_s = question.expires_in_s;
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(expires_in_s)).await;
+            let _ = confirms
+                .close(&notice_id, "expired", serde_json::Value::Null, None)
+                .await;
+        });
+        self.events.push(plugin_event_envelope(
+            "plugin.notice",
+            CORE_NOTICE_ORIGIN,
+            payload,
+        ));
+        Ok(id)
+    }
+
+    /// Waits up to `timeout` for the answer to the node's own question:
+    /// `Ok(Some(answer))` once answered or expired, `Ok(None)` while it is still
+    /// open, `Err(NotFound)` for an id this node never asked (or forgot).
+    pub(crate) async fn wait_answer(
+        &self,
+        notice_id: &str,
+        timeout: std::time::Duration,
+    ) -> Result<Option<serde_json::Value>, NoticeAnswerError> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let notified = self.confirms.answered.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if let Some(answer) = self
+                .confirms
+                .answers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(notice_id)
+            {
+                return Ok(Some(answer.clone()));
+            }
+            match self.confirms.lock().get(notice_id) {
+                Some(pending) if pending.plugin == CORE_NOTICE_ORIGIN => {}
+                _ => return Err(NoticeAnswerError::NotFound),
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                return Ok(None);
+            }
+        }
     }
 
     /// Events with a sequence greater than `after`. Without `after`, only the
@@ -3962,6 +4223,8 @@ impl PluginManager {
             events: events.clone(),
             runtimes: runtimes.clone(),
             database: database.clone(),
+            answers: StdMutex::default(),
+            answered: tokio::sync::Notify::new(),
         });
         let manager = Arc::new(Self {
             fingerprint,
@@ -5260,7 +5523,15 @@ pub(crate) async fn list_plugin_events(
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct NoticeAnswerBody {
-    pub action: String,
+    /// One button (every notice). Optional when `actions` or `text` answer.
+    #[serde(default)]
+    pub action: Option<String>,
+    /// Several options, for a question that takes more than one.
+    #[serde(default)]
+    pub actions: Vec<String>,
+    /// A free answer, for a question that takes one.
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 /// Whether a request comes from the panel itself, not from another process
@@ -5357,11 +5628,19 @@ pub(crate) async fn answer_plugin_notice(
             "only this machine's operator answers",
         );
     }
-    match state
-        .plugins
-        .answer_notice(&id, &body.action, "operator")
-        .await
-    {
+    let answered = match (body.action, body.actions.is_empty(), body.text) {
+        (Some(action), true, None) => state.plugins.answer_notice(&id, &action, "operator").await,
+        (action, _, text) => {
+            let mut actions: Vec<String> = action.into_iter().collect();
+            actions.extend(body.actions);
+            actions.dedup();
+            state
+                .plugins
+                .answer_notice_with(&id, NoticeReply { actions, text }, "operator")
+                .await
+        }
+    };
+    match answered {
         Ok(()) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
         Err(NoticeAnswerError::NotFound) => refuse(StatusCode::NOT_FOUND, "no such notice"),
         Err(NoticeAnswerError::Closed) => refuse(StatusCode::CONFLICT, "already_answered"),
@@ -5566,6 +5845,7 @@ pub(crate) fn spawn_host_context(state: crate::gateway::GatewayState) {
                     let call =
                         crate::components::live_plugins(std::sync::Arc::clone(&state.plugins));
                     crate::components::restore(&state.database, &call).await;
+                    crate::audio::restore(&state.database, &call).await;
                     REFRESH
                 }
                 Err(error) => {

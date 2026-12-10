@@ -22,6 +22,7 @@ import { Notifications } from "../Notifications";
 import { USAGE_ROUTE } from "../nav";
 import { until, useNow, type QuotaStatus } from "../QuotaParts";
 import { usePiecesOptional } from "./PiecesProvider";
+import { pluginSurface } from "../../lib/pluginUi";
 import { AppIcon, formatMemory } from "./shared";
 
 /** A ring that fills with `ratio`, the percentage inside, like the macOS battery widget. */
@@ -118,13 +119,20 @@ export function PreferencesWidget() {
   );
 }
 
-/** The apps running in the background with no screen (inference engines). */
+/**
+ * The apps running in the background: the ones with no screen of their own
+ * (an inference engine) and the `service` plugins, which keep their screen but
+ * are not dock apps - the dock shows no tile for them, so this widget is where
+ * their settings gear lives.
+ */
 export function BackgroundServicesWidget() {
   const { t } = useI18n();
   const pieces = usePiecesOptional();
   if (!pieces) return null;
   const { plugins, isOpen, routeOf, launching, busy, nameOf, entryOf, engines, serving, servedModel } = pieces;
-  const headless = plugins.filter((plugin) => isOpen(plugin) && !routeOf(plugin.code) && launching !== plugin.code);
+  const headless = plugins.filter(
+    (plugin) => isOpen(plugin) && launching !== plugin.code && (!routeOf(plugin.code) || pluginSurface(plugin.code) === "service"),
+  );
   if (headless.length === 0) return null;
   return (
     <section data-testid="services-notifications" className="pom-widget px-2 py-2">

@@ -182,6 +182,8 @@ export interface NodeConfig {
   unload_if_idle?: boolean;
   /** The GPU arbiter may unload this model while no request is in flight, for an image on the same card (POM settings, off by default). */
   yield_gpu_to_images?: boolean;
+  /** The model unloads and leaves the route while a Jupyter plugin leases one of its cards (POM settings, off by default). */
+  yield_gpu_to_jupyter?: boolean;
   idle_minutes?: number;
   /** Every routed MoE expert stays in RAM and the CPU computes it (llama.cpp `--cpu-moe`). */
   moe_experts_in_ram?: boolean;
@@ -865,6 +867,10 @@ export interface PluginService {
   draft_architectures?: string[];
   /** Kind `inference`: the Hugging Face `model_type`s whose model folders its engine runs whole. */
   hf_architectures?: string[];
+  /** Kind `inference`: the source GGUF architectures whose Basalt packs (`*.basalt`) its engine runs whole. */
+  basalt_architectures?: string[];
+  /** Kind `inference`: the NVIDIA compute capabilities its engine runs on; absent: any GPU. */
+  gpu_compute_capabilities?: string[];
   /** Kind `inference`: the POM deployment settings that apply to its engine. */
   pom_settings?: PomSetting[];
   /** Kind `inference`: its engine reads images through the deployment's vision projector (`mmproj`). */
@@ -1448,6 +1454,8 @@ export interface ImageReplicaView {
   /** `ready`, `loading`, `error`, or `missing` when no live service lists it. */
   status: string;
   in_flight: number | null;
+  /** The device the record gave this replica; absent: automatic. */
+  device?: string;
 }
 
 export interface ImageStageView {
@@ -1496,6 +1504,8 @@ export interface ImageStageRequest {
   node_ids: string[];
   /** The diffusion stage only: every machine of the stage must hold each one. */
   loras?: ImageLoraChoice[];
+  /** The device per machine (`cpu` or `gpu:<index>`); a machine left out is automatic. */
+  devices?: Record<string, string>;
 }
 
 export interface ImagePlanRequest {
@@ -1511,6 +1521,10 @@ export interface ImageMachineVerdict {
   reason?: string;
   path?: string;
   lora_paths?: string[];
+  /** The device the request chose on this machine. */
+  device?: string;
+  /** The machine's GPUs, for the device choice. */
+  gpus?: Array<{ index: number; vendor?: string; name?: string; vram_total_mb?: number }>;
 }
 
 export interface ImageStagePlan {
@@ -2435,6 +2449,10 @@ export interface DeployMachineGpu {
   index: number;
   name: string;
   vram_total_mb?: number | null;
+  /** `nvidia`, `amd`, ...; absent from older nodes. */
+  vendor?: string | null;
+  /** NVIDIA compute capability (`12.0`); absent when the node does not say. */
+  compute_capability?: string | null;
 }
 
 export type DeployStrategy = "simple" | "complete";
@@ -2545,6 +2563,8 @@ export interface RuntimeParams {
   unload_if_idle?: boolean;
   /** The GPU arbiter may unload this model while no request is in flight, for an image on the same card (POM settings, off by default). */
   yield_gpu_to_images?: boolean;
+  /** The model unloads and leaves the route while a Jupyter plugin leases one of its cards (POM settings, off by default). */
+  yield_gpu_to_jupyter?: boolean;
   idle_minutes?: number;
   /** Every routed MoE expert stays in RAM and the CPU computes it (llama.cpp `--cpu-moe`). */
   moe_experts_in_ram?: boolean;

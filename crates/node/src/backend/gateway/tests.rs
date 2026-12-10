@@ -3332,6 +3332,7 @@ mod budget_tests {
             adaptive_prefill_chunks: true,
             unload_if_idle: false,
             yield_gpu_to_images: false,
+            yield_gpu_to_jupyter: false,
             idle_minutes: 60,
             tp: None,
             speculative_k: 4,
@@ -3669,6 +3670,7 @@ mod peer_visibility_tests {
             tp: None,
             runtime_capacity: None,
             idle: false,
+            lent: false,
             direct_only: false,
             instance: None,
         }
@@ -4555,6 +4557,7 @@ pub(crate) mod testkit {
                 max_new_tokens: 256,
             }),
             idle: false,
+            lent: false,
             direct_only: false,
             instance: None,
         }
@@ -4846,6 +4849,7 @@ pub(crate) mod testkit {
             adaptive_prefill_chunks: true,
             unload_if_idle: false,
             yield_gpu_to_images: false,
+            yield_gpu_to_jupyter: false,
             idle_minutes: 60,
             tp: None,
             speculative_k: 4,

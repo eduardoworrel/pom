@@ -655,6 +655,44 @@ const ROUTE_RULES: &[RouteRule] = &[
         method: None,
         scope: RouteScope::AnyAdmin,
     },
+    // Audio models (`crate::audio`): serving one is an admin's act like an
+    // image component; reading a machine's whisper files and the network's
+    // audio deployments is a serving member's.
+    RouteRule {
+        prefix: "/api/ui/audio",
+        method: None,
+        scope: RouteScope::AnyAdmin,
+    },
+    RouteRule {
+        prefix: "/api/ui/audio/files",
+        method: Some(Method::GET),
+        scope: RouteScope::ServingMember,
+    },
+    RouteRule {
+        prefix: "/api/ui/audio-deploy",
+        method: None,
+        scope: RouteScope::AnyAdmin,
+    },
+    RouteRule {
+        prefix: "/api/ui/audio-undeploy",
+        method: None,
+        scope: RouteScope::AnyAdmin,
+    },
+    RouteRule {
+        prefix: "/api/ui/audio-machines",
+        method: None,
+        scope: RouteScope::AnyAdmin,
+    },
+    RouteRule {
+        prefix: "/api/ui/audio-deployments",
+        method: Some(Method::GET),
+        scope: RouteScope::ServingMember,
+    },
+    RouteRule {
+        prefix: "/api/ui/audio-deployments",
+        method: None,
+        scope: RouteScope::AnyAdmin,
+    },
     RouteRule {
         prefix: "/api/ui/launch",
         method: None,
@@ -834,6 +872,7 @@ pub(crate) fn node_to_node_scope(
 const VISITOR_REFUSES: &[&str] = &[
     "/api/ui/apply",
     "/api/ui/components",
+    "/api/ui/audio/apply",
     "/api/ui/launch",
     "/api/ui/deploy",
     "/api/ui/instances",

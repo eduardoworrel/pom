@@ -7,6 +7,11 @@ import { McpClient, type McpPluginInfo, type McpTool, type PluginEvent } from ".
 export interface ChatMcp {
   client: McpClient | null;
   plugins: McpPluginInfo[];
+  /**
+   * The first connection settled: the plugin list is read, or there is no
+   * MCP. A turn sent before it would go without the plugin tools.
+   */
+  ready: boolean;
   /** Resolves once the server's open set matches `openPlugins`, then lists the tools. */
   currentTools: () => Promise<McpTool[]>;
   /** The model opened or closed a plugin itself: keep the synced set in step. */
@@ -24,6 +29,7 @@ export function useChatMcp(openPlugins: string[], onEvent: (event: PluginEvent) 
   const [client, setClient] = useState<McpClient | null>(null);
   const [plugins, setPlugins] = useState<McpPluginInfo[]>([]);
   const [attempt, setAttempt] = useState(0);
+  const [ready, setReady] = useState(false);
   const clientRef = useRef<McpClient | null>(null);
   const opened = useRef(new Set<string>());
   const sync = useRef<Promise<void>>(Promise.resolve());
@@ -40,7 +46,10 @@ export function useChatMcp(openPlugins: string[], onEvent: (event: PluginEvent) 
         clientRef.current = c;
         setClient(c);
       })
-      .catch(() => undefined); // no /mcp, no session: the Chat works without plugin tools
+      .catch(() => {
+        // no /mcp, no session: the Chat works without plugin tools
+        if (alive) setReady(true);
+      });
     return () => {
       alive = false;
       connected?.dispose();
@@ -51,7 +60,12 @@ export function useChatMcp(openPlugins: string[], onEvent: (event: PluginEvent) 
 
   useEffect(() => {
     if (!client) return;
-    const refresh = () => void client.plugins().then(setPlugins).catch(() => undefined);
+    const refresh = () =>
+      void client
+        .plugins()
+        .then(setPlugins)
+        .catch(() => undefined)
+        .finally(() => setReady(true));
     refresh();
     const offTools = client.onToolsChanged(refresh);
     const offEvents = client.onEvent((event) => eventRef.current(event));
@@ -101,5 +115,5 @@ export function useChatMcp(openPlugins: string[], onEvent: (event: PluginEvent) 
     void current.plugins().then(setPlugins).catch(() => undefined);
   }, []);
 
-  return { client, plugins, currentTools, markOpened, markClosed, refresh };
+  return { client, plugins, ready, currentTools, markOpened, markClosed, refresh };
 }

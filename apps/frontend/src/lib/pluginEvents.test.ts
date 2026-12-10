@@ -246,9 +246,16 @@ describe("pom-plugin-events/v1", () => {
     });
 
     it("is host version 8, with api.post", () => {
-      expect(buildPluginHost().version).toBe(10);
+      expect(buildPluginHost().version).toBe(15);
       expect(typeof buildPluginHost().components.Terminal).toBe("function");
       expect(typeof buildPluginHost().api.post).toBe("function");
+    });
+
+    it("hands a plugin's audio and Chat helpers to its scoped API (version 11)", () => {
+      const scoped = buildPluginHost().plugin("whisper");
+      expect(typeof scoped.audio.models).toBe("function");
+      expect(typeof scoped.audio.transcribe).toBe("function");
+      expect(typeof scoped.chat.send).toBe("function");
     });
   });
 });

@@ -23,7 +23,12 @@ Pending/Serving/Idle in `models/lastslice.rs`). When the per-deployment policy
 asks for idle unloading, `RequestActivity` is evaluated by the existing monitor
 off the inference path; the restore receives `reload_model` (`NodeRuntime::wake_from_idle`
 starts the load and returns; `reload_from_idle` also waits, for the local
-node), keeps `idle` announced while the model loads, waits for the runtime's
+node), keeps `idle` announced while the model loads (and refuses while the node
+is `lent`: a lease watcher, `NodeRuntime::lease_tick` every 2 s beside the idle
+evaluator, unloads a deployment with `yield_gpu_to_jupyter` once quiet for
+`gpu_arbiter::GRACE` when a plugin leases one of its cards, and clears `lent`,
+leaving it idle, when the lease ends; `wake_from_idle` and `apply_locked` also read the
+lease registry directly - `deployment.md`), waits for the runtime's
 `/health` and announces `serving` again. The supervisor only starts the next
 generation after the previous supervisor finishes the shutdown, including the
 native release of the model, and that release runs in `spawn_blocking` so it

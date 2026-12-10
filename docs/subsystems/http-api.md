@@ -1232,7 +1232,10 @@ cluster measurement.
 component on this node (`release` takes an optional `component`).
 `POST /api/ui/image-deploy/plan`, `POST /api/ui/image-deploy` (answers
 `{deploy_id, job_id}` and runs a `deploy` job),
-`POST /api/ui/image-deploy/:deploy_id/{add,remove,redeploy}`,
+`POST /api/ui/image-deploy/:deploy_id/{add,remove,redeploy}` (a stage's
+optional `devices` and `add`'s optional `device` pick `cpu` or `gpu:<index>`
+per machine; each plan verdict carries the machine's `gpus` and the
+`device`, each live replica its `device`),
 `GET /api/ui/image-deployments` and `POST /api/ui/image-undeploy`
 (`AnyAdmin`, except the list's GET, `ServingMember`: a worker's Dashboard
 shows the image models without any image plugin on it, since the view asks
@@ -1243,6 +1246,17 @@ node. The contracts are
 and undeploy through its loopback host API (`/api/plugin-host/image-*`,
 `plugins-ui.md`) only when its node is a principal or admin: the plugin acts
 with that node's own authority, and any other role answers 403.
+
+### Audio models
+
+`/api/ui/audio/{files,apply,release}`, `/api/ui/audio-{machines,deploy,undeploy,deployments}`,
+`POST /v1/audio/transcriptions`, `POST /v1/audio/translations`, `GET /v1/audio/models`,
+`POST /api/ui/chat/transcribe`, `GET /api/ui/chat/audio-models` and the internal
+`POST /api/internal/plugins/whisper/audio/transcribe`: scopes, bodies and refusals in
+`audio.md`.
+`POST /v1/audio/speech`, `GET /v1/audio/voices`, `POST /api/ui/chat/speak`,
+`GET /api/ui/chat/voices` and the internal
+`POST /api/internal/plugins/tts/speech/speak`: in `speech.md`.
 
 ### GPU arbiter
 
@@ -1361,7 +1375,7 @@ node's config - are refused, `src/workspace_files.rs`) and
 `pom.edit_file {path, old_string, new_string, replace_all?}` (destructive:
 replaces a string that must occur once unless `replace_all`, in a UTF-8 text
 file under the same rules, and answers how many replacements and the first
-line), and `pom.list_models` (the `/v1/models` rows one per line - id, `provider` for `model@provider`, context, output limit, vision - with the providers of the node's own keys, `backend/openai.rs` `model_rows`); opening a plugin adds its tools, named
+line), `pom.ask_user {question, details?, options?, recommended?, multiple?, allow_text?, expires_in_s?, wait_s?, notice_id?}` (asks this machine's operator in the bell and in the Chat: up to 6 options, `recommended` 1-based marks one, `multiple` lets several be chosen with a Send button, `allow_text` adds a free answer; the notice comes from origin `pom`, never persisted across restarts, expires after `expires_in_s` (default 3600). The call waits up to `wait_s` (default 50, at most 110) and returns the chosen labels and the person's words; unanswered it returns the `notice_id`, and calling again with it waits on the same question. `POST /api/ui/notifications/:id/answer` takes `{action}` or `{actions?, text?}`, and the `notification.answer` event carries `actions` and `text` when given; `PluginManager::ask_user`/`wait_answer`), and `pom.list_models` (the `/v1/models` rows one per line - id, `provider` for `model@provider`, context, output limit, vision - with the providers of the node's own keys, `backend/openai.rs` `model_rows`); opening a plugin adds its tools, named
 `<code>.<name>`, and sends `notifications/tools/list_changed`. `?plugins=a,b`
 on the `initialize` request opens those plugins, and calling a closed plugin's
 tool opens it. The sessionless revision (2026-07-28, which Goose speaks) is

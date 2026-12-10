@@ -537,7 +537,7 @@ plus the open plugins' ones; `pom.plugin_tools` and `pom.call`, the way in for c
 `openAiTools`). A plugin call runs through MCP (a `destructiveHint` tool asks
 first in a `Confirm`), the results go back as `tool` messages and the model
 writes again on the same reply (`chatStore` tool rounds, at most 8); the reply
-keeps them in `toolRuns`. A Calm mode button in the title bar (`useCalmMode`, per browser) hides the chips, the event groups and the telemetry, leaving the conversation and the agents' questions. An event whose payload carries `notice: {id, actions, body}` (the node adds it to a confirmation's event, e.g. an agent's `ask_user`) is drawn under the answer by `components/ChatNoticeQuestion.tsx`, whose buttons answer that same notice (`POST /api/ui/notifications/:id/answer`; 409/404 reads as answered elsewhere or expired). Above each answer `AnswerActivity` draws up to three closed chips - thinking, tool calls (a count, red when one failed) and events - each only when it has something, and one opens its panel below the row. In a mixed round each
+keeps them in `toolRuns`. A Calm mode button in the title bar (`useCalmMode`, per browser) hides the chips, the event groups and the telemetry, leaving the conversation and the agents' questions. An event whose payload carries `notice: {id, actions, body}` (the node adds it to a confirmation's event, e.g. an agent's `ask_user`) is drawn under the answer by `components/ChatNoticeQuestion.tsx` (the node's own `pom.ask_user`, raised while this turn streams, is drawn under the conversation by `components/ChatPendingQuestions.tsx` from the bell's inbox, answering the same notice; long options stack as wrapping rows in `NoticeAnswer`, and a long notice in the bell folds behind More details), whose buttons answer that same notice (`POST /api/ui/notifications/:id/answer`; 409/404 reads as answered elsewhere or expired). Above each answer `AnswerActivity` draws up to four closed chips - thinking, tool calls (a count, red when one failed), Voice and events - each only when it has something, and one opens its panel below the row. A plugin's turn sent with `said` (a voice routine's step, host 15) shows what the person said as their message, with the request the model got in a closed chip under it (`DelegatedRequest`, `ChatMessage.delegated`); an empty `said` draws the chip alone. Voice holds the reply's `[voice]...[/voice]` parts, the text the voice assistant says aloud, which `lib/chatVoice.ts` `splitVoice` takes out of the drawn text (an open part and a tag half streamed included). In a mixed round each
 call goes to its own runner (image or MCP); two tools that map to the same
 OpenAI name keep the first and warn in the console. Earlier turns' tool calls
 and results are not replayed: only the reply text is sent in later turns. A
@@ -737,6 +737,7 @@ other Chat test files mock `McpClient.connect` to fail at once.
   on the right, using the same layout and the same values configured in the Deploy
   Studio. On the `admin` profile, `DeploymentLogDock` stays collapsed in the footer and
   expands upwards with the logs in real time and auto-scroll.
+- `Dashboard.tsx` - audio deployments (`useAudioDeployments`) sit in the same model bar after the image ones as `audio:<deploy_id>`; picking one (or having neither an LLM nor an image model served) draws `components/AudioPipelineMap.tsx` and puts `AudioUndeployButton` in the toolbar's Undeploy place (admin, recorded deployments). Not listed on another network's Dashboard. Image and audio maps draw each machine with `ServingMachineCard`, the LLM card's meters.
 - `Dashboard.tsx` - image deployments (`useImageDeployments`) are listed after the LLMs in the map's model chip as `image:<deploy_id>` (`ModelNetworkCanvas` `extraModels`); picking one, or having no LLM served, draws `components/ImagePipelineMap.tsx` (three stage columns, replicas with status, RTT from this node and in-flight calls) and swaps Add/Undeploy for `ImageAddReplicaButton` and `ImageUndeploy`.
 - In `Dashboard`, node and infer profiles do not reuse the administrator's
   cluster verdict: they show the local model, its real layer slice and local
@@ -1021,7 +1022,8 @@ other Chat test files mock `McpClient.connect` to fail at once.
   `SidecarLinkEditor` in a window. `ScannedRoots`
   lists the scanned folders and per-folder file counts. Full-bleed shell.
   The `Tabs` under the header switch among "LLM (GGUF)", "Image", "Vision
-  (mmproj)" and "MTP drafts"; `?kind=` preserves the choice across reloads.
+  (mmproj)", "MTP drafts" and "Audio" (`components/AudioDeployStudio.tsx`
+  `AudioModelTable`, the whisper files); `?kind=` preserves the choice across reloads.
   Multipart LLMs keep one logical model row; a "N files" toggle beside the
   name (folded by default) opens a nested card listing each
   physical `multipart_parts` file, its one-based `0001-of-0004` index, path and

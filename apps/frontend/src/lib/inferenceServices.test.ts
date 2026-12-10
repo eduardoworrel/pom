@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultEngineRunsModel, inferenceServicesOf, serviceCutsRanges, serviceRunsModel, serviceRunsSlices, serviceTakesDraft, type InferenceServiceEntry } from "./inferenceServices";
+import { defaultEngineRunsModel, serviceGpus, inferenceServicesOf, serviceCutsRanges, serviceRunsModel, serviceRunsSlices, serviceTakesDraft, type InferenceServiceEntry } from "./inferenceServices";
 import type { PeerView } from "./types";
 
 const peer = (node_id: string, services: unknown[]) =>
@@ -18,7 +18,7 @@ describe("inferenceServicesOf", () => {
     ]);
     expect(services).toEqual([
       { code: "strata", name: "Strata", architectures: ["qwen4exp"], settings: [], pomSettings: [], nodeIds: ["a", "c"], stages: false, stageArchitectures: [], stageRanges: [], draftArchitectures: [],
-        hfArchitectures: [], vision: false },
+        hfArchitectures: [], basaltArchitectures: [], gpuComputeCapabilities: [], vision: false },
     ]);
     expect(serviceRunsModel(services[0], "qwen4exp")).toBe(true);
     expect(serviceRunsModel(services[0], "llama")).toBe(false);
@@ -106,6 +106,28 @@ describe("serviceRunsModel and Hugging Face folders", () => {
     expect(serviceRunsModel(service, "qwen35", "safetensors")).toBe(false);
     expect(serviceRunsModel(service, "qwen35", null)).toBe(true);
     expect(defaultEngineRunsModel("safetensors")).toBe(false);
+    expect(defaultEngineRunsModel("basalt")).toBe(false);
     expect(defaultEngineRunsModel(null)).toBe(true);
+  });
+});
+
+describe("serviceRunsModel and Basalt packs", () => {
+  const service = { architectures: ["qwen4exp"], hfArchitectures: [], basaltArchitectures: ["gemma4"] } as unknown as InferenceServiceEntry;
+  it("matches a pack by basalt_architectures only", () => {
+    expect(serviceRunsModel(service, "gemma4", "basalt")).toBe(true);
+    expect(serviceRunsModel(service, "qwen4exp", "basalt")).toBe(false);
+  });
+});
+
+describe("serviceGpus", () => {
+  const gpus = [
+    { index: 0, compute_capability: "8.6" },
+    { index: 1, compute_capability: "12.0" },
+    { index: 2 },
+  ];
+  it("keeps the listed capabilities and the unknown ones", () => {
+    expect(serviceGpus({ gpuComputeCapabilities: ["12.0", "12.1"] }, gpus).map((g) => g.index)).toEqual([1, 2]);
+    expect(serviceGpus({ gpuComputeCapabilities: [] }, gpus)).toHaveLength(3);
+    expect(serviceGpus(null, gpus)).toHaveLength(3);
   });
 });

@@ -85,6 +85,18 @@ pub(crate) struct PluginService {
     /// (`plugin_engine_route`). Empty: the engine serves generation only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<EngineRoute>,
+    /// Kind `inference`: the architectures (`general.architecture` of the
+    /// source GGUF) whose Basalt packs (`*.basalt`,
+    /// `catalog::describe_basalt`) its engine runs whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub basalt_architectures: Vec<String>,
+    /// Kind `inference`: the NVIDIA compute capabilities its engine runs on
+    /// (`"12.0"`, `"12.1"`). Empty: any GPU. The deploy screen offers only
+    /// the cards whose `gpu_ids` capability is listed (a card whose
+    /// capability is unknown stays offered) and the node hands the engine
+    /// only those (`plugin_engine::chosen_gpus`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gpu_compute_capabilities: Vec<String>,
     /// For a service of kind `inference`: its engine reads images through the
     /// deployment's vision projector (`mmproj_path`), so the deploy screen
     /// offers the projector for it.
@@ -113,6 +125,104 @@ pub(crate) struct PluginService {
     /// the `log` its `status` returns.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub logs: bool,
+    /// For a service of kind `audio`: the audio models it serves now
+    /// (`audio.rs`), as the plugin publishes them in `models`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_models: Vec<AudioModel>,
+    /// For a service of kind `speech`: the voices it speaks (`speech.rs`), as
+    /// the plugin publishes them in `voices`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub voices: Vec<SpeechVoice>,
+    /// For a service of kind `speech`: the utterances being made now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_flight: Option<u32>,
+}
+
+/// One voice a `speech` service speaks (`pom-plugin-tts`): `id` is
+/// `<engine>:<name>`, the name the Chat and `/v1/audio/speech` ask for.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub(crate) struct SpeechVoice {
+    pub id: String,
+    #[serde(default)]
+    pub engine: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub lang: String,
+    #[serde(default)]
+    pub gender: String,
+}
+
+/// Most voices one speech service may publish.
+const MAX_VOICES: usize = 256;
+
+fn parse_voices(kind: &str, value: &Value) -> Vec<SpeechVoice> {
+    if kind != "speech" {
+        return Vec::new();
+    }
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_VOICES)
+        .filter_map(|v| {
+            let id =
+                text(&v["id"]).filter(|id| id.len() <= 128 && !id.contains(char::is_whitespace))?;
+            let field = |key: &str| text(&v[key]).unwrap_or_default();
+            Some(SpeechVoice {
+                id,
+                engine: field("engine"),
+                name: field("name"),
+                lang: field("lang"),
+                gender: field("gender"),
+            })
+        })
+        .collect()
+}
+
+/// One audio model an `audio` service serves (`pom-plugin-whisper.cpp`).
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub(crate) struct AudioModel {
+    pub deploy_id: String,
+    pub name: String,
+    pub file: String,
+    /// `loading`, `ready` or `error`.
+    pub state: String,
+    #[serde(default)]
+    pub in_flight: u32,
+}
+
+/// Most audio models one service may publish.
+const MAX_AUDIO_MODELS: usize = 64;
+
+fn parse_audio_models(kind: &str, value: &Value) -> Vec<AudioModel> {
+    if kind != "audio" {
+        return Vec::new();
+    }
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_AUDIO_MODELS)
+        .filter_map(|m| {
+            let deploy_id = m["deploy_id"]
+                .as_str()
+                .filter(|id| crate::audio::valid_deploy_id(id))?;
+            let state = m["state"]
+                .as_str()
+                .filter(|s| ["loading", "ready", "error"].contains(s))?;
+            Some(AudioModel {
+                deploy_id: deploy_id.to_owned(),
+                name: text(&m["name"]).unwrap_or_else(|| deploy_id.to_owned()),
+                file: text(&m["file"]).unwrap_or_default(),
+                state: state.to_owned(),
+                in_flight: m["in_flight"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .min(u64::from(u32::MAX)) as u32,
+            })
+        })
+        .collect()
 }
 
 /// One route an inference service serves beyond generation: a relative
@@ -275,12 +385,17 @@ impl PluginService {
             draft_architectures: Vec::new(),
             hf_architectures: Vec::new(),
             routes: Vec::new(),
+            basalt_architectures: Vec::new(),
+            gpu_compute_capabilities: Vec::new(),
             vision: false,
             pom_settings: Vec::new(),
             components: Vec::new(),
             workflows: Vec::new(),
             acp: None,
             logs: false,
+            audio_models: Vec::new(),
+            voices: Vec::new(),
+            in_flight: None,
         }
     }
 }
@@ -695,6 +810,7 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
         let components = parse_components(&kind, &entry["components"]);
         let workflows = parse_workflows(&kind, &entry["workflows"]);
         let routes = parse_routes(&kind, &entry["routes"]);
+        let kind_for_audio = kind.clone();
         services.push(PluginService {
             plugin_code: plugin_code.to_owned(),
             id,
@@ -714,6 +830,30 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
                 .unwrap_or_default(),
             settings: parse_settings(&entry["settings"]),
             hf_architectures: entry["hf_architectures"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(slug)
+                        .take(MAX_ARCHITECTURES)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            gpu_compute_capabilities: entry["gpu_compute_capabilities"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|value| value.as_str())
+                        .filter(|cap| {
+                            !cap.is_empty()
+                                && cap.len() <= 8
+                                && cap.chars().all(|c| c.is_ascii_digit() || c == '.')
+                        })
+                        .map(str::to_owned)
+                        .take(MAX_ARCHITECTURES)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            basalt_architectures: entry["basalt_architectures"]
                 .as_array()
                 .map(|list| {
                     list.iter()
@@ -765,6 +905,14 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
             workflows,
             acp,
             logs: entry["logs"] == true,
+            audio_models: parse_audio_models(&kind_for_audio, &entry["models"]),
+            voices: parse_voices(&kind_for_audio, &entry["voices"]),
+            in_flight: (kind_for_audio == "speech").then(|| {
+                entry["in_flight"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .min(u64::from(u32::MAX)) as u32
+            }),
         });
     }
     services
@@ -1090,6 +1238,51 @@ mod tests {
             .unwrap()
             .get("acp")
             .is_none());
+    }
+
+    #[test]
+    fn audio_models_are_parsed_from_an_audio_service_only() {
+        let services = parse_services(
+            "whisper",
+            &json!({"services": [
+                {"id": "whisper", "kind": "audio", "name": "Whisper", "status": "ready", "models": [
+                    {"deploy_id": "aud-1", "name": "W", "file": "ggml-base.bin", "state": "ready", "in_flight": 2},
+                    {"deploy_id": "bad id", "name": "X", "state": "ready"},
+                    {"deploy_id": "aud-2", "state": "sleeping"}]},
+                {"id": "other", "kind": "rag", "name": "R", "status": "ready",
+                 "models": [{"deploy_id": "aud-3", "state": "ready"}]}
+            ]}),
+        );
+        assert_eq!(services[0].audio_models.len(), 1);
+        assert_eq!(services[0].audio_models[0].in_flight, 2);
+        assert!(services[1].audio_models.is_empty());
+        let published = serde_json::to_value(&services[0]).unwrap();
+        assert_eq!(published["audio_models"][0]["state"], "ready");
+    }
+
+    #[test]
+    fn voices_are_parsed_from_a_speech_service_and_reach_the_speech_router() {
+        let services = parse_services(
+            "tts",
+            &json!({"services": [
+                {"id": "speech", "kind": "speech", "name": "Text to Speech", "status": "ready", "in_flight": 1,
+                 "voices": [
+                    {"id": "piper:pt_BR-faber-medium", "engine": "piper", "name": "faber", "lang": "pt-BR", "gender": "male"},
+                    {"id": "bad id"},
+                    {"engine": "kokoro"}]},
+                {"id": "other", "kind": "rag", "name": "R", "status": "ready", "voices": [{"id": "x:y"}]}
+            ]}),
+        );
+        assert_eq!(services[0].voices.len(), 1);
+        assert_eq!(services[0].in_flight, Some(1));
+        assert!(services[1].voices.is_empty());
+        assert_eq!(services[1].in_flight, None);
+        // what `node_services` hands to `speech::voices_of`, here and over the wire
+        let published = serde_json::to_value(&services).unwrap();
+        let voices = crate::speech::voices_of("n", "h", published.as_array().unwrap());
+        assert_eq!(voices.len(), 1);
+        assert_eq!(voices[0].id, "piper:pt_BR-faber-medium");
+        assert_eq!(voices[0].in_flight, 1);
     }
 
     #[test]

@@ -55,7 +55,7 @@ export function SliceModels() {
   const pomDevMode = node.data?.pom_dev_mode === true;
 
   // Only GGUF files are sliced; a Hugging Face folder runs whole.
-  const models = (catalog.data?.models ?? []).filter((model) => isWholeModel(model) && model.format !== "safetensors");
+  const models = (catalog.data?.models ?? []).filter((model) => isWholeModel(model) && model.format == null);
   const [path, setPath] = useState(params.get("path") ?? "");
   const [tpSize, setTpSize] = useState("2");
   const [plan, setPlan] = useState<TpSlicePlan | null>(null);
