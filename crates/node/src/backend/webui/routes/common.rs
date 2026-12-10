@@ -107,7 +107,7 @@ pub(super) fn routes() -> Router<GatewayState> {
         .route(
             "/api/internal/plugins/:code/engine/route/*path",
             post(crate::plugin_engine_route::internal_route).layer(
-                axum::extract::DefaultBodyLimit::max(crate::plugin_engine::MAX_GENERATION_BODY),
+                axum::extract::DefaultBodyLimit::max(crate::plugin_engine_route::MAX_ENVELOPE_BODY),
             ),
         )
         .route(

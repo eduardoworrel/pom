@@ -814,6 +814,8 @@ pub(crate) struct PersistedPluginState {
     /// The installed release's MCP tools; `None` when it declares none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<enterprise_protocol::PluginTools>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_routes: Option<enterprise_protocol::EngineRoutes>,
     /// Last installation/handshake failure, without changing the license state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installation_error: Option<String>,
@@ -840,6 +842,8 @@ struct PublicPluginInstallState {
     sandbox: Option<enterprise_protocol::PluginSandbox>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tools: Option<enterprise_protocol::PluginTools>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    engine_routes: Option<enterprise_protocol::EngineRoutes>,
     installed_at: String,
 }
 
@@ -857,6 +861,8 @@ struct DevelopmentPluginInstallState {
     sandbox: Option<enterprise_protocol::PluginSandbox>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tools: Option<enterprise_protocol::PluginTools>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    engine_routes: Option<enterprise_protocol::EngineRoutes>,
 }
 
 /// A version update available for installation - of the plugin itself, never of
@@ -1307,6 +1313,31 @@ impl PluginRuntime {
             .as_ref()
             .filter(|installed| installed.fingerprint == self.fingerprint)
             .and_then(|installed| installed.tools.clone())
+    }
+
+    /// The engine routes the installed release declares in its manifest
+    /// (`engine_routes`); `None` when it declares none.
+    pub(crate) async fn installed_engine_routes(
+        &self,
+    ) -> Option<enterprise_protocol::EngineRoutes> {
+        if let Some(development) = self
+            .development_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+        {
+            return development.engine_routes.clone();
+        }
+        if let Some(persisted) = self.persisted.lock().await.as_ref() {
+            return persisted.engine_routes.clone();
+        }
+        self.public_install
+            .lock()
+            .await
+            .as_ref()
+            .filter(|installed| installed.fingerprint == self.fingerprint)
+            .and_then(|installed| installed.engine_routes.clone())
     }
 
     /// Confirmations that were open when the node last stopped
@@ -2138,6 +2169,7 @@ impl PluginRuntime {
             preferences_schema: response.plugin_manifest.preferences.clone(),
             sandbox: response.plugin_manifest.sandbox.clone(),
             tools: response.plugin_manifest.tools.clone(),
+            engine_routes: response.plugin_manifest.engine_routes.clone(),
             installation_error: None,
         };
         if let Some(database) = &self.database {
@@ -3201,6 +3233,7 @@ impl PluginRuntime {
             preferences_schema: manifest.preferences.clone(),
             sandbox: manifest.sandbox.clone(),
             tools: manifest.tools.clone(),
+            engine_routes: manifest.engine_routes.clone(),
             installed_at: chrono::Utc::now().to_rfc3339(),
         };
         if let Some(old_host) = self.host.lock().await.take() {
@@ -3293,9 +3326,10 @@ impl PluginRuntime {
         bytes: &[u8],
         sandbox: Option<enterprise_protocol::PluginSandbox>,
         tools: Option<enterprise_protocol::PluginTools>,
+        engine_routes: Option<enterprise_protocol::EngineRoutes>,
     ) -> Result<String, LicenseClientError> {
         let result = self
-            .install_development_artifact_inner(bytes, sandbox, tools)
+            .install_development_artifact_inner(bytes, sandbox, tools, engine_routes)
             .await;
         self.notify_tools_changed();
         result
@@ -3306,6 +3340,7 @@ impl PluginRuntime {
         bytes: &[u8],
         sandbox: Option<enterprise_protocol::PluginSandbox>,
         tools: Option<enterprise_protocol::PluginTools>,
+        engine_routes: Option<enterprise_protocol::EngineRoutes>,
     ) -> Result<String, LicenseClientError> {
         let _guard = self.update_lock.lock().await;
         if bytes.is_empty() || bytes.len() as u64 > 512 * 1024 * 1024 {
@@ -3392,6 +3427,7 @@ impl PluginRuntime {
             installed_at: installed_at.clone(),
             sandbox,
             tools,
+            engine_routes,
         };
 
         let save_result = if let Some(database) = &self.database {
@@ -4425,6 +4461,21 @@ impl PluginManager {
         crate::process_memory::resident_tree_bytes(pid)
     }
 
+    /// The engine route `path` of plugin `code`, as its installed release's
+    /// manifest declares it; `None` when the plugin is not active or does not
+    /// declare it.
+    pub(crate) async fn engine_route_spec(
+        &self,
+        code: &str,
+        path: &str,
+    ) -> Option<enterprise_protocol::EngineRouteSpec> {
+        let runtime = self.runtime_for(code)?;
+        if !runtime.status().await.active {
+            return None;
+        }
+        runtime.installed_engine_routes().await?.get(path).cloned()
+    }
+
     pub(crate) fn runtime_for(&self, code: &str) -> Option<Arc<PluginRuntime>> {
         self.runtimes
             .read()
@@ -4544,7 +4595,12 @@ impl PluginManager {
                 exit_code: None,
             })?;
         let installed_at = runtime
-            .install_development_artifact(&built.bytes, built.sandbox.clone(), built.tools.clone())
+            .install_development_artifact(
+                &built.bytes,
+                built.sandbox.clone(),
+                built.tools.clone(),
+                built.engine_routes.clone(),
+            )
             .await
             .map_err(|_| crate::plugin_dev::DevPluginError {
                 code: crate::plugin_dev::DevPluginErrorCode::InstallFailed,
@@ -6911,6 +6967,11 @@ fn validate_manifest_for_runtime(
             .validate()
             .map_err(|error| LicenseClientError::new(LicenseErrorCode::ServerError, error))?;
     }
+    if let Some(routes) = &manifest.engine_routes {
+        routes
+            .validate()
+            .map_err(|error| LicenseClientError::new(LicenseErrorCode::ServerError, error))?;
+    }
     Ok(())
 }
 
@@ -7469,6 +7530,7 @@ pub(crate) mod tests {
             installed_at: "now".into(),
             sandbox: None,
             tools: None,
+            engine_routes: None,
         };
         let key = format!("{DEVELOPMENT_INSTALL_SETTING_PREFIX}strata");
         host.save_local_setting(&key, &serde_json::to_value(&installed).unwrap())
@@ -7569,6 +7631,7 @@ pub(crate) mod tests {
                 preferences: None,
                 sandbox: None,
                 tools: None,
+                engine_routes: None,
                 key_id: "test".into(),
                 signature: "test-signature".into(),
             },
@@ -8035,6 +8098,7 @@ pub(crate) mod tests {
             installed_at: "now".into(),
             sandbox: sandbox.clone(),
             tools: None,
+            engine_routes: None,
         };
         let public = PublicPluginInstallState {
             fingerprint,
@@ -8049,6 +8113,7 @@ pub(crate) mod tests {
             preferences_schema: None,
             sandbox,
             tools: None,
+            engine_routes: None,
             installed_at: "now".into(),
         };
         // What an older node saved: the same state without the field.
@@ -8101,6 +8166,7 @@ pub(crate) mod tests {
             preferences_schema: None,
             sandbox: None,
             tools: None,
+            engine_routes: None,
             installed_at: "2026-09-24T00:00:00Z".into(),
         };
         database
@@ -8950,7 +9016,7 @@ pub(crate) mod tests {
         );
         let receiver = manager.runtime_for("receiver").expect("runtime");
         receiver
-            .install_development_artifact(b"receiver build", None, None)
+            .install_development_artifact(b"receiver build", None, None, None)
             .await
             .expect("install the receiving plugin");
         let (before, _) = manager.events_after(None);
@@ -9071,7 +9137,7 @@ pub(crate) mod tests {
     /// Installs `runtime` with the declared tools, for tests outside this module.
     pub(crate) async fn plugin_tools_install(runtime: &PluginRuntime) {
         runtime
-            .install_development_artifact(b"tools build", None, Some(plugin_tools_declared()))
+            .install_development_artifact(b"tools build", None, Some(plugin_tools_declared()), None)
             .await
             .expect("install");
     }
@@ -9094,7 +9160,7 @@ pub(crate) mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
         assert!(crate::plugin_tools::groups(&manager).await.is_empty());
-        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()), None)
             .await
             .expect("install");
         let groups = crate::plugin_tools::groups(&manager).await;
@@ -9111,7 +9177,7 @@ pub(crate) mod tests {
         let _serial = REAL_HOST.lock().await;
         let directory = tempfile::tempdir().expect("tempdir");
         let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
-        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()), None)
             .await
             .expect("install");
         let blocks = crate::plugin_tools::call_plugins(
@@ -9156,7 +9222,7 @@ pub(crate) mod tests {
         let _serial = REAL_HOST.lock().await;
         let directory = tempfile::tempdir().expect("tempdir");
         let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
-        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()), None)
             .await
             .expect("install");
         let big = crate::plugin_tools::call_plugins(
@@ -9197,7 +9263,7 @@ pub(crate) mod tests {
         let _serial = REAL_HOST.lock().await;
         let directory = tempfile::tempdir().expect("tempdir");
         let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
-        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()), None)
             .await
             .expect("install");
         let output = crate::plugin_tools::call_plugins(
@@ -9232,7 +9298,7 @@ pub(crate) mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let (manager, chat, _environment) = plugin_tools_manager(&directory).await;
         let mut changed = manager.tools_changed();
-        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()))
+        chat.install_development_artifact(b"chat build", None, Some(plugin_tools_declared()), None)
             .await
             .expect("install");
         changed.try_recv().expect("installing fires it");
@@ -9352,6 +9418,7 @@ pub(crate) mod tests {
             .install_development_artifact(
                 b"local development artifact",
                 Some(sandbox.clone()),
+                None,
                 None,
             )
             .await

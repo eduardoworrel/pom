@@ -60,8 +60,9 @@ pub fn routes() -> Router<GatewayState> {
         // (`crate::plugin_engine_route`); the body is the engine's, not a prompt.
         .route(
             "/v1/engines/:code/*path",
-            post(crate::plugin_engine_route::engine_route)
-                .layer(DefaultBodyLimit::max(PROMPT_BODY_LIMIT)),
+            post(crate::plugin_engine_route::engine_route).layer(DefaultBodyLimit::max(
+                crate::plugin_engine_route::MAX_ROUTE_BODY,
+            )),
         )
         // Browser-based harnesses preflight before posting.
         .route("/v1/chat/completions", axum::routing::options(preflight))
