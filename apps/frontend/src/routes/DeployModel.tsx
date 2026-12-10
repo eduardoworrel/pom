@@ -1165,11 +1165,14 @@ export function DeployModel() {
   }
 
   /** The screen's picks as the request wants them; "link" sends nothing. */
+  // A Basalt pack is its own projector: vision is a switch, never another file.
+  const ownProjector = chosen.endsWith(".basalt");
+
   function sidecarChoices() {
     const choice = (pick: SidecarPick) =>
       pick.mode === "link" ? undefined : { mode: pick.mode, file: pick.mode === "file" ? pick.file ?? null : null };
     return {
-      ...(choice(visionPick) ? { vision_choice: choice(visionPick) } : {}),
+      ...(!ownProjector && choice(visionPick) ? { vision_choice: choice(visionPick) } : {}),
       ...(choice(mtpPick) ? { mtp_choice: choice(mtpPick) } : {}),
     };
   }
@@ -1193,7 +1196,7 @@ export function DeployModel() {
         // The projector only matters with vision on; without it, a path the
         // screen still holds must not reach (or refuse) the deployment. A
         // projector picked among the network's sidecars replaces the path.
-        ...(useVision && selectedMmprojPath && visionPick.mode === "link" && !planSidecars?.options.some((option) => option.kind === "mmproj")
+        ...(!ownProjector && useVision && selectedMmprojPath && visionPick.mode === "link" && !planSidecars?.options.some((option) => option.kind === "mmproj")
           ? { mmproj_path: selectedMmprojPath }
           : {}),
         ...sidecarChoices(),
@@ -1784,6 +1787,7 @@ export function DeployModel() {
                 path: mmprojPath,
                 candidates: mmprojCandidates,
                 reason: mmprojReason,
+                own: ownProjector,
                 onChange: setUseVision,
                 onPathChange: setSelectedMmprojPath,
               }}

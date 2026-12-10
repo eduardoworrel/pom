@@ -227,6 +227,8 @@ export interface VisionControl {
   path?: string | null;
   candidates: string[];
   reason?: string | null;
+  /** The model carries its own projector (a Basalt pack): only the switch, no file to pick. */
+  own?: boolean;
   onChange: (next: boolean) => void;
   onPathChange: (next: string) => void;
 }
@@ -680,7 +682,9 @@ export function DeploymentInspector({
               onToggle={() => vision.onChange(!vision.enabled)}
             />
           </InspectorRow>
-          {vision.enabled && sidecars && !readOnly ? (
+          {vision.own ? (
+            <p className="px-0.5 text-[0.6rem] leading-relaxed text-faint">{t("deploy.visionOwnProjector")}</p>
+          ) : vision.enabled && sidecars && !readOnly ? (
             <div className="px-0.5 py-1.5">
               <p className="mb-1 text-[0.6rem] text-muted">{t("sidecars.vision")}</p>
               <SidecarPicker
