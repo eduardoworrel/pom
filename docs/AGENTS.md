@@ -32,6 +32,9 @@ separately). Layout:
   inference engine; the node keeps using the internal planner
   (`crates/node/src/routing/pipeline.rs`) while equivalence coverage grows.
   The root README.md points to it.
+- `outside-pull-requests.md` - how outside pull requests are handled: target
+  `develop`, tests, the security questions, core or plugin, finishing them on
+  the author's branch without rewriting their commits.
 - `kv-cache-device-placement.md` - investigation of separating the weights
   device from the KV cache device, including the pending decision that needs a
   new API in the llama.cpp fork.
@@ -76,6 +79,9 @@ separately). Layout:
   seven defects it found.
 - `2026-11-29-multi-network-release-notes.md` - draft notes for the release
   that ships multi-network membership, with the protocol 2 break.
+- `2026-12-10-first-outside-pull-requests.md` - the review of the first
+  outside pull requests (engine routes, model packages, an ARM fix): the
+  operator's questions, the security findings and the decisions.
 - `pipeline-telemetry.md` - distributed pipeline telemetry: the
   `outside-node` math, the missing second peer in decode and the
   `remote-stream` instrumentation.

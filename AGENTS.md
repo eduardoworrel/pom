@@ -104,6 +104,15 @@ being worked on, and to pull those changes on the cluster machines. This does
 not cover rewriting published history (force push) or pushing to `main` of
 this repository.
 
+## Outside pull requests
+
+They target `develop` (one opened on `main` is retargeted), get their tests
+run, a security review against the invariants below and a "core or plugin"
+question, and the team may finish them on the author's branch with commits on
+top and a merge commit, never rewriting the author's commits. Nothing is
+posted on GitHub without the operator. → `docs/architecture/outside-pull-requests.md`
+(the history of the first ones: `docs/reports/2026-12-10-first-outside-pull-requests.md`)
+
 ## Commands
 
 ```bash
