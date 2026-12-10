@@ -469,9 +469,13 @@ fields are optional numbers. The catalog lists a folder holding the descriptor
 (`catalog::scan_package_dir`, before the Hugging Face scan: the descriptor wins
 over a `config.json` in the same folder) with that `format`, the declared
 fields, and the size of every file under it. A descriptor that does not read
-leaves the folder unlisted by this scan. The planner drops a model whose
-`total_layers` is zero or absent, so an engine that does not slice declares a
-nominal value. Only a plugin service whose `folder_formats` lists that
+leaves the folder unlisted by this scan, and so do a descriptor over 64 KiB
+and a folder holding a symbolic link that resolves outside it
+(`package_stays_inside`). A package is never sliced: its `total_layers` is the
+descriptor's when given, else 1, so the planner places it whole and the
+Dashboard and the map read full coverage. A model format with external
+references (ONNX external data `location`) is the engine's to check at load:
+it must refuse a reference that leaves the folder. Only a plugin service whose `folder_formats` lists that
 `format` runs the package, whole, with the folder as `model_path`
 (`serviceRunsModel`); the Deploy screen hides it from llama.cpp, the slicing
 screen leaves it out and the Models screen shows it as a folder, as for a

@@ -31,7 +31,7 @@ cataloged with `format: "safetensors"` and `architecture` = the folder's
 gets a folder. `folder_formats` does the same for a model package, a folder of
 the engine's own files that carries a `pom-model.json` descriptor
 (`{"format", "architecture", "total_layers"?, "context_length"?, "hidden_size"?}`,
-`deployment.md` 1.6.3); the catalog lists it with that `format`, and
+`deployment.md` 1.6.3; `total_layers` defaults to 1; the engine refuses an external data reference, like ONNX `location`, that leaves the folder); the catalog lists it with that `format`, and
 `engine.load.model_path` is the folder. `basalt_architectures` does the same for Basalt packs
 (`*.basalt`, `format: "basalt"`): `model_path` is the pack file.
 `gpu_compute_capabilities` names the NVIDIA compute capabilities the engine

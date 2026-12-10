@@ -1581,6 +1581,42 @@ fn find_package_folders(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The largest model package descriptor read (`pom-model.json`).
+const MAX_PACKAGE_DESCRIPTOR_BYTES: u64 = 64 * 1024;
+
+/// Whether every symbolic link under a package folder resolves inside it. A
+/// model format with external references (ONNX external data `location`)
+/// is the engine's to check when it loads; the catalog refuses a folder whose
+/// links already leave it.
+fn package_stays_inside(folder: &Path) -> bool {
+    let Ok(root) = std::fs::canonicalize(folder) else {
+        return false;
+    };
+    fn walk(dir: &Path, root: &Path, depth: usize) -> bool {
+        if depth > MAX_WALK_DEPTH {
+            return true;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return true;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_symlink() {
+                match std::fs::canonicalize(entry.path()) {
+                    Ok(target) if target.starts_with(root) => {}
+                    _ => return false,
+                }
+            } else if kind.is_dir() && !walk(&entry.path(), root, depth + 1) {
+                return false;
+            }
+        }
+        true
+    }
+    walk(&root, &root, 0)
+}
+
 /// The size of every file under a model package folder (the folder's own
 /// files and its subfolders', which hold graphs and head files).
 fn folder_bytes(folder: &Path, depth: usize) -> u64 {
@@ -1604,13 +1640,25 @@ fn folder_bytes(folder: &Path, depth: usize) -> u64 {
 /// "total_layers"?, "context_length"?, "hidden_size"?}`. `format` and
 /// `architecture` are plain names (lowercase letters, digits, `.`, `_`, `-`);
 /// `format` is the one a service lists in `folder_formats`, and may not be
-/// `gguf` or `safetensors`, which keep their meaning. `total_layers` is what the
-/// planner needs of any model (zero or absent: the model is never planned), so
-/// an engine that does not slice declares a nominal value. A descriptor that
+/// `gguf` or `safetensors`, which keep their meaning. A package is never sliced;
+/// `total_layers` is the author's count when given, else 1, so the planner
+/// places it and the Dashboard reads its coverage. A descriptor over 64 KiB, or
+/// a folder with a link that leaves it, is not listed. A descriptor that
 /// does not read this way leaves the folder to the other scans. The descriptor
 /// wins over a `config.json` in the same folder.
 pub(crate) fn describe_package_folder(library: &Path, folder: &Path) -> Option<DiscoveredModel> {
-    let text = std::fs::read_to_string(folder.join(crate::brand::package_filename())).ok()?;
+    let descriptor_path = folder.join(crate::brand::package_filename());
+    // The descriptor is small: a larger file is not one, and is never read whole.
+    let meta = std::fs::symlink_metadata(&descriptor_path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_PACKAGE_DESCRIPTOR_BYTES {
+        return None;
+    }
+    // Every file of a package lives inside its folder: a link that leaves it
+    // (to a key, another model, a system file) refuses the package.
+    if !package_stays_inside(folder) {
+        return None;
+    }
+    let text = std::fs::read_to_string(&descriptor_path).ok()?;
     let descriptor: serde_json::Value = serde_json::from_str(&text).ok()?;
     let plain = |key: &str| {
         descriptor
@@ -1664,7 +1712,11 @@ pub(crate) fn describe_package_folder(library: &Path, folder: &Path) -> Option<D
         embedding_length: number("hidden_size"),
         context_length: number("context_length"),
         is_moe: false,
-        total_layers: number("total_layers"),
+        // A package is never sliced, but every screen that reads coverage needs a count:
+        // the author's, else one indivisible unit.
+        total_layers: number("total_layers")
+            .filter(|layers| *layers > 0)
+            .or(Some(1)),
         quant: None,
         shard_range: None,
         shard_group: None,
@@ -4108,5 +4160,58 @@ mod part_naming_tests {
         scan_package_dir(library.path(), &mut found);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "Outer");
+    }
+
+    #[test]
+    fn a_package_without_a_layer_count_is_one_unit() {
+        let library = tempfile::tempdir().unwrap();
+        package(
+            library.path(),
+            "p",
+            r#"{"format":"s1s2","architecture":"s1s2"}"#,
+        );
+        let mut found = Vec::new();
+        scan_package_dir(library.path(), &mut found);
+        assert_eq!(found[0].total_layers, Some(1));
+    }
+
+    #[test]
+    fn a_large_descriptor_is_not_read() {
+        let library = tempfile::tempdir().unwrap();
+        let padding = " ".repeat(70 * 1024);
+        package(
+            library.path(),
+            "p",
+            &format!(r#"{{"format":"s1s2","architecture":"s1s2"}}{padding}"#),
+        );
+        let mut found = Vec::new();
+        scan_package_dir(library.path(), &mut found);
+        assert!(found.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_package_with_a_link_outside_its_folder_is_not_listed() {
+        let library = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.key"), b"k").unwrap();
+        let folder = package(
+            library.path(),
+            "p",
+            r#"{"format":"s1s2","architecture":"s1s2"}"#,
+        );
+        std::os::unix::fs::symlink(
+            outside.path().join("secret.key"),
+            folder.join("onnx/data.bin"),
+        )
+        .unwrap();
+        let mut found = Vec::new();
+        scan_package_dir(library.path(), &mut found);
+        assert!(found.is_empty());
+        std::fs::remove_file(folder.join("onnx/data.bin")).unwrap();
+        std::os::unix::fs::symlink(folder.join("tokenizer.json"), folder.join("onnx/tok.json"))
+            .unwrap();
+        scan_package_dir(library.path(), &mut found);
+        assert_eq!(found.len(), 1, "a link inside the folder is fine");
     }
 }
