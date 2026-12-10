@@ -1,6 +1,6 @@
 # Engine operations - design
 
-Date: 2026-12-09. Status: proposed, design for review. It answers two outside
+Date: 2026-12-09, revised 2026-12-10 with the operator's decisions. Status: proposed, design for review. It answers two outside
 pull requests (plugin engine routes, `/v1/engines/:code/*path`, and model
 package folders with a `pom-model.json` descriptor) and keeps their intent.
 
@@ -34,37 +34,55 @@ The core knows no engine and no operation by name.
 
 ## Part 1 - Declared operations
 
-### Declaration (service, `host.services`)
+### Declaration (manifest, then service)
 
-An inference service adds an optional `operations` array beside the fields it
-publishes today. Older nodes ignore the field; older plugins do not send it.
+An engine declares its operations **in its manifest**, in a new optional
+`engine_operations` section, so the operator sees them before installing
+(below). At run time the inference service repeats them in an optional
+`operations` array in `host.services`; the node serves only operations that
+appear in both, with the manifest's limits, so a running plugin can never
+open a route the operator did not see. Older nodes ignore both fields; older
+plugins do not send them.
 
 ```json
-"operations": [
+"engine_operations": [
   {"name": "decide",
    "max_body_kb": 256,
    "accept": ["application/json"],
    "produce": ["application/json"],
    "stream": false,
    "timeout_s": 60,
-   "unit": "request",
-   "roles": ["admin", "worker", "visitor"]}
+   "roles": ["admin", "worker", "visitor"],
+   "log_input": true}
 ]
 ```
 
 | Field | Rule |
 |---|---|
-| `name` | `[a-z0-9][a-z0-9._-]{0,47}`, may contain `/` between segments, no `..`, at most 32 operations per service. |
+| `name` | `[a-z0-9][a-z0-9._-]{0,47}`, may contain `/` between segments, no `..`, at most 32 operations per plugin. |
 | `max_body_kb` | 1..4096. The node refuses a larger body with 413 before reading past the limit. Default 256. |
-| `accept` | Request media types, from an allowlist: `application/json`, `audio/wav`, `audio/ogg`, `image/png`, `image/jpeg`, `image/webp`. Default `application/json`. |
+| `accept` | Request media types, from an allowlist: `application/json`, `audio/wav`, `audio/ogg`, `audio/webm`, `image/png`, `image/jpeg`, `image/webp`, `video/mp4`, `video/webm`. Default `application/json`. |
 | `produce` | Response media types, from an allowlist: `application/json`, `text/event-stream`, `audio/wav`, `audio/ogg`. Never `text/html`, `text/javascript`, `image/svg+xml` or anything a browser executes. |
 | `stream` | `true` lets the answer be `text/event-stream`, relayed as it arrives. |
 | `timeout_s` | 1..600, default 60. The node cancels the upstream call and answers 504. |
-| `unit` | How the call is metered: `request` (one unit per call) or `gpu_second` (the engine reports `x_pom.usage.gpu_ms` in its JSON answer or the last SSE event; the node bounds it by the wall time it measured). |
-| `roles` | Which roles may call it, a subset of the deployment's own access rules. Default: the same roles that may use the model on `/v1`. |
+| `roles` | Which roles may call it, a subset of the deployment's own access rules. Default: the same roles that may use the model on `/v1`, visitors included. |
+| `log_input` | Whether the request body is kept in the audit (Part 5). Default `true`. Only an operation whose `accept` holds no JSON type (audio, image, video) may set `false`. |
 
 An invalid entry drops that operation only, with a line in the plugin's log
 and on the Services screen.
+
+### Install and update confirmation
+
+The Plugins screen's install dialog already shows what a release's sandbox
+asks for (`Plugins.tsx`, `install-sandbox-note`). It gains a second note,
+**Routes this plugin registers**, read from the release manifest's
+`engine_operations`: one line per operation with its public path
+(`POST /v1/engines/<code>/<name>`), the media it takes and returns, the
+roles that may call it, and whether its input is kept in the audit. An
+update whose manifest adds an operation, widens `roles` or `max_body_kb`, or
+turns `log_input` off is marked as widening, in amber, like a sandbox that
+asks for more. The plugin's card on the Plugins screen lists the same routes
+after install.
 
 ### Public route
 
@@ -81,15 +99,14 @@ The node:
    `engine:<code>/<operation>`.
 2. Resolves the model to a deployment whose service is `<code>` and whose
    service declares `<operation>`; otherwise 404 with a fixed message.
-3. Checks the caller's role against `roles`, the deployment's access rules
-   and, for a visitor, the prepaid credit gate with the declared `unit`
-   (Part 2).
+3. Checks the caller's role against `roles` and the deployment's access
+   rules and, only when the deployment sets a price (Part 2), the prepaid
+   credit gate.
 4. Picks the machine with the same planner as generation: a live peer that
    announces `engine/plugin-v1:<code>` and serves the model, least busy
    first, round robin across equals.
 5. Relays the body with the limits above (below).
-6. Writes one audit record: key, caller, model, operation, bytes in and out,
-   duration, status, units. Never the body.
+6. Writes one audit record for every call, always (Part 5).
 
 ### Between machines
 
@@ -106,7 +123,13 @@ a target that announces it, so a mixed network keeps working.
 
 The node posts to `POST /pom/op/<operation>` on `engine.upstream`, with the
 same `Authorization: Bearer <token>` as `/pom/generate` and the request's
-`content-type`. The plugin sees loopback only, as today.
+`content-type`. The plugin sees loopback only, as today. The node adds who
+is calling, so a plugin that charges on its own can do it:
+`x-pom-caller-role` (`admin`, `worker`, `visitor`), `x-pom-key-id` (the
+key's non-secret id), `x-pom-network` (the network the call came in on),
+`x-pom-gateway-node` (the node that took the request) and `x-pom-request-id`
+(the audit record's id). The node strips any `x-pom-*` header the client
+sent; the plugin trusts these only on its loopback with its token.
 
 ### Relay rules (the response)
 
@@ -136,18 +159,30 @@ gateway uses for generation; a full queue answers 429 with `retry-after`.
 
 ## Part 2 - Metering
 
-Billing and quota are counted in tokens today. An operation adds a second
-usage kind beside tokens, keyed by the operation's `unit`:
+The node meters every call in **milliseconds of GPU**, always, whatever any
+billing does:
 
-- the visitor credit gate admits a call only if the caller's credit covers
-  the deployment's price for one unit (`request`) or for `timeout_s`
-  (`gpu_second`, settled to the measured value after the call);
-- the deployment gains optional prices per operation unit, zero by default,
-  so nothing is charged until an admin sets one;
-- the statistics and request log screens show operations as their own rows.
+- the plugin reports `x_pom.usage.gpu_ms` in its JSON answer or in the last
+  SSE event (an `x-pom-gpu-ms` response trailer for media answers);
+- the node measures the call's wall time on the serving machine and records
+  `gpu_ms = min(reported, wall_ms)`, and `wall_ms` beside it; a missing
+  report is recorded as `wall_ms` with `gpu_ms_reported: false`, so the plugin
+  can never bill more than the time the call really took.
 
-An operation is never admitted with zero cost to a visitor just because it
-counts no tokens.
+Charging is optional and never the core's default:
+
+- **Free by default.** Visitors may call an operation whenever the
+  deployment's access rules and the operation's `roles` let them; nothing is
+  charged.
+- **The plugin charges.** With the caller's identity on every call (Plugin
+  side) and the measured usage in the audit, a plugin may run its own
+  billing.
+- **The POM charges.** An admin may set a price per GPU millisecond on the
+  deployment; only then does the visitor credit gate apply, admitting a call
+  whose credit covers `timeout_s` and settling the measured `gpu_ms` after.
+
+The statistics screen shows operations as their own rows, by GPU
+milliseconds.
 
 ## Part 3 - API key scopes
 
@@ -164,13 +199,25 @@ The API keys screen offers the engines and operations the network serves.
 ## Part 4 - Model packages in the catalog
 
 So the Deploy screen can place an engine's models, the catalog accepts a
-model package folder: a folder with a `pom-model.json` descriptor.
+model package folder: a folder with a `pom-model.json` descriptor. This
+follows the Basalt pack precedent (`deployment.md`, 1.6.2): a format a plugin
+engine runs whole, offered only to a service that names its architecture.
 
 ```json
-{"format": "package", "service": "<code>", "architecture": "<name>",
- "name": "<display>", "size_bytes": 123, "files": [{"path": "model.onnx", "sha256": "..."}]}
+{"format": "package", "kind": "llm", "service": "<code>", "architecture": "<name>",
+ "name": "<display>", "layers"?: 24, "size_bytes": 123,
+ "files": [{"path": "model.onnx", "sha256": "..."}]}
 ```
 
+- **Models screen.** `kind` (`llm`, `image` or `audio`, default `llm`) puts
+  the package in that tab of the Models screen, beside GGUF and safetensors,
+  with a badge naming the format and the engine. It gets no GGUF actions.
+- **Layers.** A package is never sliced. The node gives it a layer count so
+  every screen that reads coverage keeps working (the Dashboard's coverage,
+  the map's `L<covered>/<total>`, the peer card's range): `layers` from the
+  descriptor when the author knows it, else `1`. Its deployment covers the
+  whole range on one machine, so the Dashboard shows full coverage. The count
+  is shown, never used to plan slices.
 - The descriptor is read only if it is at most 64 KiB.
 - Every `files[].path` is relative, normalized, and must resolve inside the
   folder after symlinks are resolved; a file outside the folder rejects the
@@ -179,20 +226,43 @@ model package folder: a folder with a `pom-model.json` descriptor.
   files) are checked the same way: the catalog walks the references it knows
   and refuses one that leaves the folder; the engine plugin must apply the
   same rule when it loads, because the catalog cannot know every format.
-- The package carries no layer count (`total_layers` stays `None`); the
-  planner places it as one step on one machine, as a plugin service without
-  `stages`.
 - The Deploy screen offers the package only to a service that lists its
-  `architecture` in a new optional `package_architectures` field, only on
-  machines that publish that service.
+  `architecture` in a new optional `package_architectures` field (beside
+  `hf_architectures` and `basalt_architectures`), only on machines that
+  publish that service.
 - `engine.load.model_path` is the folder.
 - The downloader may fetch a package (the descriptor plus its listed files,
   each checked against its `sha256`) and nothing outside that list.
 
+## Part 5 - Audit: every call recorded
+
+The node is the proxy of every declared operation and records every call,
+with **no exception**: no local-only, no unlogged mode, no key or role that
+skips it. One record per call, in the same audit pipeline as `/v1`
+(`backend/reqlog.rs`, read by the logs plugin), with a new kind `engine_op`:
+
+- **Metadata:** time, request id, key id, caller role, network, gateway
+  node, serving node, engine, operation, model, status, `gpu_ms`, `wall_ms`,
+  bytes in and out.
+- **Request body:** JSON kept whole (it is bounded by `max_body_kb`). Media
+  bodies (audio, image, video) are kept as an attachment with their type,
+  size and SHA-256, unless the operation declares `log_input: false`; then
+  only type, size and SHA-256 are kept. This is the only exception, it is
+  visible in the install dialog, and it never applies to JSON input.
+- **Response body:** always kept. JSON whole; SSE as the array of its
+  events, in order; media as an attachment with type, size and SHA-256.
+- **Refusals too:** a call refused for scope, role, size, timeout or a
+  plugin error is recorded with its reason.
+- **Screen:** the logs plugin shows these records with a generic JSON viewer
+  and plays or previews kept media; the POM does not interpret the body.
+
+The audit's retention and who may read it are the existing rules of the
+request log.
+
 ## Compatibility
 
 Every field is optional and new. A node without this design ignores
-`operations` and `package_architectures`; a plugin without them is served as
+`engine_operations`, `operations` and `package_architectures`; a plugin without them is served as
 today. The internal route is gated by `engine/plugin-ops-v1`. No persisted
 format changes; API keys gain an optional field read as absent by older
 builds.
@@ -204,7 +274,9 @@ builds.
 | Undeclared paths reached | Only declared operations, validated names. |
 | Active content on the panel's origin | `produce` allowlist, node-set headers, `nosniff`, sandbox CSP. |
 | Any key reaches every engine | Explicit `engine:` scopes; unscoped keys do not open engines. |
-| Free GPU for visitors | Per-operation unit and credit gate. |
+| Unmetered GPU use | GPU milliseconds always measured, bounded by wall time; charging by the plugin or by a deployment price. |
+| Routes the operator never saw | Operations come from the manifest, shown at install; the running service may only repeat them. |
+| Silent use | Every call audited, bodies included; only media input may be omitted, declared. |
 | Memory exhaustion | Declared body limit enforced while reading, streamed relay, response cap, concurrency per engine. |
 | Information leaks | Status and error bodies normalized. |
 | A caller forges the declaration between nodes | The target checks its own running service. |
@@ -212,6 +284,8 @@ builds.
 
 ## Open questions
 
-- Whether `gpu_second` should be measured by the node from the plugin's GPU
-  process time instead of trusting the plugin's report bounded by wall time.
+- Whether the node should measure GPU time from the plugin process (NVML
+  per-process accounting) instead of the plugin's report bounded by wall
+  time.
+- Where media attachments live and how large the audit may grow.
 - Whether operations should also be exposed as MCP tools automatically.
