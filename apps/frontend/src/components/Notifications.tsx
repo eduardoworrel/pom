@@ -128,6 +128,12 @@ function Row({
   tone?: "iris" | "aqua" | "amber" | "rose";
   footer?: React.ReactNode;
 }) {
+  const { t } = useI18n();
+  // A long question (an agent's ask_user) folds: two lines of title, three of
+  // detail; a click on the text or "More details" opens it whole.
+  const long = title.length > 90 || (detail?.length ?? 0) > 180;
+  const [open, setOpen] = useState(false);
+  const folded = long && !open;
   return (
     <div className="flex gap-3 px-4 py-3">
       <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-muted">
@@ -135,7 +141,14 @@ function Row({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <p className="truncate text-[0.83rem] font-medium text-fg" title={title}>
+          <p
+            className={clsx(
+              "text-[0.83rem] font-medium text-fg",
+              long ? (folded ? "line-clamp-2 cursor-pointer break-words" : "cursor-pointer whitespace-pre-wrap break-words") : "truncate",
+            )}
+            title={long ? undefined : title}
+            onClick={long ? () => setOpen((value) => !value) : undefined}
+          >
             {title}
           </p>
           {aside && (
@@ -145,7 +158,19 @@ function Row({
           )}
         </div>
         {detail && (
-          <p className="break-path mt-0.5 text-xs leading-relaxed text-muted">{detail}</p>
+          <p className={clsx("mt-0.5 text-xs leading-relaxed text-muted", long ? (folded ? "line-clamp-3 break-words" : "whitespace-pre-wrap break-words") : "break-path")}>
+            {detail}
+          </p>
+        )}
+        {long && (
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            className="mt-1 text-[0.7rem] font-medium text-iris hover:underline"
+          >
+            {open ? t("notifications.lessDetails") : t("notifications.moreDetails")}
+          </button>
         )}
         {progress !== undefined && (
           <Progress value={progress} tone={tone ?? "iris"} className="mt-2" />

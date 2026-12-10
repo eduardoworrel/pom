@@ -282,19 +282,19 @@ fn built_in_tools() -> Vec<Value> {
         ),
         tool(
             ASK_USER_TOOL,
-            "Asks the person running this POM node a question and waits for the answer: a notice in the panel's bell with up to 6 options (mark the one you recommend), more than one choice when multiple is true, and a free text answer when allow_text is true. Use it when you need a decision or are unsure, not for routine progress. Waits up to wait_s seconds; if the person has not answered yet it says so with a notice_id: call again with only notice_id to keep waiting. The answer names the chosen options (and their numbers) and any text, or says the question expired.",
+            "Asks the person running this POM node a question and waits for the answer: a notice in the panel's bell with up to 10 options, each a sentence if needed (mark the one you recommend), more than one choice when multiple is true, and a free text answer when allow_text is true. Use it when you need a decision or are unsure, not for routine progress. Waits up to wait_s seconds; if the person has not answered yet it says so with a notice_id: call again with only notice_id to keep waiting. The answer names the chosen options (and their numbers) and any text, or says the question expired.",
             json!({
                 "type": "object",
                 "properties": {
-                    "question": { "type": "string", "description": "The question, one line (at most 200 bytes)" },
-                    "details": { "type": "string", "description": "Context shown under the question" },
+                    "question": { "type": "string", "description": "The question (at most 1000 bytes; longer context goes in details)" },
+                    "details": { "type": "string", "description": "Context shown under the question, folded behind More details (at most 4000 bytes)" },
                     "options": {
                         "type": "array",
-                        "items": { "type": "string", "maxLength": 40 },
-                        "maxItems": 6,
-                        "description": "0 to 6 short options; none needs allow_text"
+                        "items": { "type": "string", "maxLength": 300 },
+                        "maxItems": 10,
+                        "description": "0 to 10 options, each up to 300 characters; none needs allow_text"
                     },
-                    "recommended": { "type": "integer", "minimum": 1, "maximum": 6, "description": "The number (1-based) of the option you recommend" },
+                    "recommended": { "type": "integer", "minimum": 1, "maximum": 10, "description": "The number (1-based) of the option you recommend" },
                     "multiple": { "type": "boolean", "description": "The person may choose more than one option" },
                     "allow_text": { "type": "boolean", "description": "The person may also answer in their own words" },
                     "expires_in_s": { "type": "integer", "minimum": 60, "maximum": 86400, "description": "How long the question stays open (default 3600)" },
@@ -365,7 +365,22 @@ async fn ask_user(state: &GatewayState, arguments: &Value) -> CallToolResult {
                 }
                 Some(_) => return text_result("options must be an array of strings", true),
             };
-            let flag = |key: &str| arguments.get(key).and_then(Value::as_bool).unwrap_or(false);
+            // A model sometimes writes a flag or a number as text ("True", "2").
+            let flag = |key: &str| match arguments.get(key) {
+                Some(Value::Bool(value)) => *value,
+                Some(Value::String(text)) => {
+                    matches!(
+                        text.trim().to_ascii_lowercase().as_str(),
+                        "true" | "yes" | "1"
+                    )
+                }
+                _ => false,
+            };
+            let number = |key: &str| match arguments.get(key) {
+                Some(Value::String(text)) => text.trim().parse::<u64>().ok(),
+                Some(value) => value.as_u64(),
+                None => None,
+            };
             let asked = crate::plugins::CoreQuestion {
                 question: question.to_owned(),
                 details: arguments
@@ -373,29 +388,19 @@ async fn ask_user(state: &GatewayState, arguments: &Value) -> CallToolResult {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
                     .filter(|details| !details.trim().is_empty()),
-                recommended: arguments
-                    .get("recommended")
-                    .and_then(Value::as_u64)
+                recommended: number("recommended")
                     .and_then(|number| (number as usize).checked_sub(1)),
                 multiple: flag("multiple"),
                 allow_text: flag("allow_text"),
-                expires_in_s: arguments
-                    .get("expires_in_s")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(ASK_EXPIRY_DEFAULT_S),
+                expires_in_s: number("expires_in_s").unwrap_or(ASK_EXPIRY_DEFAULT_S),
                 options: options.clone(),
             };
+            if let Some(problem) = crate::plugins::question_problem(&asked) {
+                return text_result(format!("invalid question: {problem}"), true);
+            }
             match state.plugins.ask_user(&asked) {
                 Ok(id) => (id, Some(options)),
-                Err(_) => {
-                    return text_result(
-                        format!(
-                            "invalid question: a question of at most 200 bytes, 0 to {} options of at most 40 characters (none only with allow_text), recommended among them, expires_in_s from 60 to 86400",
-                            crate::plugins::MAX_QUESTION_OPTIONS
-                        ),
-                        true,
-                    )
-                }
+                Err(_) => return text_result("the question could not be raised", true),
             }
         }
     };
@@ -1062,6 +1067,32 @@ mod tests {
             .filter(|event| event["type"] == "plugin.notice")
             .last()
             .expect("a notice")
+    }
+
+    #[test]
+    fn a_question_with_sentences_for_options_is_taken() {
+        let long = |text: &str| text.to_owned();
+        let question = crate::plugins::CoreQuestion {
+            question: "Quero confirmar o estilo da imagem natalina. Qual prefere?".into(),
+            details: None,
+            options: vec![
+                long("Com chapéu de Papai Noel e luzes de Natal, cenário nevado"),
+                long("Decorado como árvore de Natal com presentes ao redor"),
+                long("Em ambiente aconchegante com lareira e enfeites natalinos"),
+            ],
+            recommended: Some(0),
+            multiple: false,
+            allow_text: true,
+            expires_in_s: 3600,
+        };
+        assert_eq!(crate::plugins::question_problem(&question), None);
+        let too_long = crate::plugins::CoreQuestion {
+            options: vec!["x".repeat(301)],
+            ..question
+        };
+        assert!(crate::plugins::question_problem(&too_long)
+            .unwrap()
+            .starts_with("option 1"));
     }
 
     #[tokio::test]

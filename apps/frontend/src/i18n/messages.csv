@@ -438,6 +438,7 @@ chat.imageRejected,Image rejected,Imagem recusada
 chat.imageStillTooLarge,the image still exceeds the available context even at 512 px,a imagem ainda excede o contexto disponível mesmo em 512 px
 chat.imageUnreadable,could not read the image,não foi possível ler a imagem
 chat.imageVisionUnavailable,This model does not support vision,este modelo não tem visão
+chat.modelAsks,The model asks,O modelo pergunta
 chat.incomplete,incomplete coverage,cobertura incompleta
 chat.interrupted,Interrupted.,Interrompido.
 chat.keyRejected,The connection key was rejected,A chave de conexão foi recusada
@@ -2672,6 +2673,8 @@ notifications.pluginNoticeAnswered,Answered: {action},Respondido: {action}
 notifications.noticeOtherAnswer,Or answer in your words,Ou responda com suas palavras
 notifications.noticeRecommended,recommended,recomendada
 notifications.noticeSend,Send,Enviar
+notifications.moreDetails,More details,Mais detalhes
+notifications.lessDetails,Less,Menos
 notifications.noticeYourAnswer,Your answer,Sua resposta
 notifications.pluginNoticeDismiss,Remove notice,Remover aviso
 notifications.pluginNoticeExpired,No longer takes an answer,Não aceita mais resposta

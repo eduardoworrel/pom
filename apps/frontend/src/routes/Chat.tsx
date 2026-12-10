@@ -41,6 +41,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { PluginEventCard } from "../components/PluginEventCard";
 import { eventBelongsTo, eventTurnText } from "../lib/chatEvents";
+import { ChatPendingQuestions } from "../components/ChatPendingQuestions";
 import { ChatNoticeQuestion, noticeOf } from "../components/ChatNoticeQuestion";
 import { storageKey } from "../lib/brand";
 import { useWindowFrame } from "../lib/inlineWindow";
@@ -1284,6 +1285,11 @@ function ChatScreen() {
     : available[0] ?? node.data?.active_model ?? cluster.data?.active_model ?? "";
   const chatCapabilities = useChatCapabilities(model);
   const streaming = streamingSessionId === session.id;
+  // When this turn began: a question the model raised in it is shown under the answer.
+  const [turnStartedAt, setTurnStartedAt] = useState(0);
+  useEffect(() => {
+    if (streaming) setTurnStartedAt(Date.now());
+  }, [streaming]);
   // Plugin events wait for the stream to end: a stream publishes its own copy
   // of the session and would drop a row added under it.
   useEffect(() => {
@@ -2185,6 +2191,7 @@ function ChatScreen() {
 
   sendRef.current = send;
 
+
   function askAboutTelemetry(question: ChatTelemetryQuestion) {
     void send(question);
   }
@@ -2753,6 +2760,8 @@ function ChatScreen() {
                     );
                   })}
                 </AnimatePresence>
+                {/* The model's own question (pom.ask_user) waits for the person here, as in the bell. */}
+                {streaming && <ChatPendingQuestions since={turnStartedAt} />}
                 {/* A model that is thinking already shows it in its own line. */}
                 {streaming &&
                   !session.messages[session.messages.length - 1]?.content &&

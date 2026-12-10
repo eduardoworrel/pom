@@ -3693,9 +3693,66 @@ pub(crate) struct CoreQuestion {
 }
 
 /// The most options `pom.ask_user` offers (a plugin's notice keeps 3).
-pub(crate) const MAX_QUESTION_OPTIONS: usize = 6;
+pub(crate) const MAX_QUESTION_OPTIONS: usize = 10;
+/// The longest `pom.ask_user` question: a model writes a sentence or two, the
+/// bell folds it and its details open on a click.
+pub(crate) const MAX_QUESTION_BYTES: usize = 1000;
+/// The longest `pom.ask_user` option: a model describes each choice in a
+/// sentence; the bell and the Chat wrap it (a plugin's actions keep 40).
+pub(crate) const MAX_QUESTION_OPTION_CHARS: usize = 300;
 /// The longest free text answer.
 const MAX_ANSWER_TEXT_CHARS: usize = 4000;
+
+/// What is wrong with a `pom.ask_user` question, in words the model can fix.
+pub(crate) fn question_problem(question: &CoreQuestion) -> Option<String> {
+    let title = question.question.trim();
+    if title.is_empty() {
+        return Some("the question is empty".into());
+    }
+    if title.len() > MAX_QUESTION_BYTES {
+        return Some(format!(
+            "the question has {} bytes, at most {MAX_QUESTION_BYTES}: put the rest in details",
+            title.len()
+        ));
+    }
+    if question
+        .details
+        .as_ref()
+        .is_some_and(|details| details.len() > MAX_NOTICE_BODY_BYTES)
+    {
+        return Some(format!("details are at most {MAX_NOTICE_BODY_BYTES} bytes"));
+    }
+    if question.options.len() > MAX_QUESTION_OPTIONS {
+        return Some(format!(
+            "{} options, at most {MAX_QUESTION_OPTIONS}",
+            question.options.len()
+        ));
+    }
+    if question.options.is_empty() && !question.allow_text {
+        return Some("no options: give options or allow_text true".into());
+    }
+    if let Some((number, _)) = question.options.iter().enumerate().find(|(_, label)| {
+        label.trim().is_empty() || label.chars().count() > MAX_QUESTION_OPTION_CHARS
+    }) {
+        return Some(format!(
+            "option {} is empty or longer than {MAX_QUESTION_OPTION_CHARS} characters",
+            number + 1
+        ));
+    }
+    if question
+        .recommended
+        .is_some_and(|index| index >= question.options.len())
+    {
+        return Some(format!(
+            "recommended must be the number of an option (1 to {})",
+            question.options.len()
+        ));
+    }
+    if !(1..=MAX_CONFIRM_EXPIRY_S).contains(&question.expires_in_s) {
+        return Some(format!("expires_in_s is 60 to {MAX_CONFIRM_EXPIRY_S}"));
+    }
+    None
+}
 
 /// How long a confirmation waits when the plugin names no expiry.
 pub(crate) const DEFAULT_CONFIRM_EXPIRY_S: u64 = 900;
@@ -4003,25 +4060,10 @@ impl PluginManager {
     /// `opt_1`..`opt_6`, the recommended one marked, and the payload fields
     /// `multiple` and `allow_text` the interface reads. Answers the notice id.
     pub(crate) fn ask_user(&self, question: &CoreQuestion) -> Result<String, PluginMessageError> {
-        let title = question.question.trim();
-        if title.is_empty()
-            || title.len() > MAX_NOTICE_TITLE_BYTES
-            || question
-                .details
-                .as_ref()
-                .is_some_and(|details| details.len() > MAX_NOTICE_BODY_BYTES)
-            || question.options.len() > MAX_QUESTION_OPTIONS
-            || (question.options.is_empty() && !question.allow_text)
-            || question
-                .recommended
-                .is_some_and(|index| index >= question.options.len())
-            || !(1..=MAX_CONFIRM_EXPIRY_S).contains(&question.expires_in_s)
-            || question.options.iter().any(|label| {
-                label.trim().is_empty() || label.chars().count() > MAX_ACTION_LABEL_CHARS
-            })
-        {
+        if question_problem(question).is_some() {
             return Err(PluginMessageError::Invalid);
         }
+        let title = question.question.trim();
         let actions: Vec<NoticeAction> = question
             .options
             .iter()

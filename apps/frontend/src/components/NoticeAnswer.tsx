@@ -36,6 +36,8 @@ export function NoticeAnswer({
   const [text, setText] = useState("");
   const labelOf = (id: string) => options.find((option) => option.id === id)?.label ?? id;
   const plain = !multiple && !allowText;
+  // Options written as sentences, or many of them, stack as full-width rows that wrap.
+  const stacked = options.length > 4 || options.some((option) => option.label.length > 40);
 
   const toggle = (id: string) =>
     setChosen((current) => (multiple ? (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) : current[0] === id ? [] : [id]));
@@ -58,7 +60,7 @@ export function NoticeAnswer({
   return (
     <form onSubmit={send} className="flex w-full flex-col gap-1.5" data-testid="notice-answer">
       {options.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className={stacked ? "flex flex-col gap-1.5" : "flex flex-wrap gap-1.5"}>
           {options.map((option) => {
             const on = chosen.includes(option.id);
             return (
@@ -69,13 +71,16 @@ export function NoticeAnswer({
                 aria-pressed={plain ? undefined : on}
                 onClick={() => (plain ? onAnswer({ action: option.id }, option.label) : toggle(option.id))}
                 className={clsx(
-                  "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris disabled:opacity-50",
+                  stacked
+                    ? "flex w-full items-start gap-2 whitespace-normal break-words rounded-lg border px-3 py-2 text-left text-xs font-medium leading-relaxed"
+                    : "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium",
+                  "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris disabled:opacity-50",
                   on ? "border-iris bg-iris/15 text-fg" : option.recommended ? "border-iris/60 bg-surface text-fg hover:bg-iris/10" : "border-line bg-surface text-fg hover:bg-line/40",
                 )}
               >
-                {on && <Check className="h-3 w-3" aria-hidden="true" />}
-                {option.label}
-                {option.recommended && <span className="text-[0.65rem] font-normal text-iris">{t("notifications.noticeRecommended")}</span>}
+                {on && <Check className={clsx("h-3 w-3", stacked && "mt-0.5 shrink-0")} aria-hidden="true" />}
+                {stacked ? <span className="min-w-0 flex-1">{option.label}</span> : option.label}
+                {option.recommended && <span className={clsx("text-[0.65rem] font-normal text-iris", stacked && "shrink-0")}>{t("notifications.noticeRecommended")}</span>}
               </button>
             );
           })}
