@@ -20,6 +20,8 @@ export interface InferenceServiceEntry {
   hfArchitectures: string[];
   /** Source GGUF architectures whose Basalt packs (`*.basalt`) it runs whole. */
   basaltArchitectures: string[];
+  /** NVIDIA compute capabilities its engine runs on (`12.0`); empty: any GPU. */
+  gpuComputeCapabilities: string[];
   /** The settings its engine takes (the union of what its machines publish). */
   settings: EngineSetting[];
   /** The POM deployment settings that apply to its engine, as it declares them. */
@@ -62,6 +64,7 @@ export function inferenceServiceCatalog(peers: PeerView[] | undefined): Inferenc
         architectures: [],
         hfArchitectures: [],
         basaltArchitectures: [],
+        gpuComputeCapabilities: [],
         settings: [],
         pomSettings: [],
         nodeIds: [],
@@ -89,6 +92,9 @@ export function inferenceServiceCatalog(peers: PeerView[] | undefined): Inferenc
       }
       for (const setting of service.pom_settings ?? []) {
         if (!entry.pomSettings.includes(setting)) entry.pomSettings.push(setting);
+      }
+      for (const capability of service.gpu_compute_capabilities ?? []) {
+        if (!entry.gpuComputeCapabilities.includes(capability)) entry.gpuComputeCapabilities.push(capability);
       }
       for (const architecture of service.basalt_architectures ?? []) {
         if (!entry.basaltArchitectures.includes(architecture)) entry.basaltArchitectures.push(architecture);
@@ -119,6 +125,18 @@ export function serviceRunsModel(
   if (format === "safetensors") return service.hfArchitectures.includes(architecture);
   if (format === "basalt") return service.basaltArchitectures.includes(architecture);
   return service.architectures.includes(architecture);
+}
+
+/** The GPUs of a machine the service runs on: those whose compute capability
+ *  it lists. A GPU of unknown capability (an older node) stays; the node and
+ *  the plugin check it again at load. */
+export function serviceGpus<T extends { compute_capability?: string | null }>(
+  service: Pick<InferenceServiceEntry, "gpuComputeCapabilities"> | null,
+  gpus: T[],
+): T[] {
+  const allowed = service?.gpuComputeCapabilities ?? [];
+  if (allowed.length === 0) return gpus;
+  return gpus.filter((gpu) => gpu.compute_capability == null || allowed.includes(gpu.compute_capability));
 }
 
 /** Whether POM's own engine (llama.cpp) runs a whole model: GGUF files only. */

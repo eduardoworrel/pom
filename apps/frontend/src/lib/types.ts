@@ -869,6 +869,8 @@ export interface PluginService {
   hf_architectures?: string[];
   /** Kind `inference`: the source GGUF architectures whose Basalt packs (`*.basalt`) its engine runs whole. */
   basalt_architectures?: string[];
+  /** Kind `inference`: the NVIDIA compute capabilities its engine runs on; absent: any GPU. */
+  gpu_compute_capabilities?: string[];
   /** Kind `inference`: the POM deployment settings that apply to its engine. */
   pom_settings?: PomSetting[];
   /** Kind `inference`: its engine reads images through the deployment's vision projector (`mmproj`). */
@@ -2447,6 +2449,10 @@ export interface DeployMachineGpu {
   index: number;
   name: string;
   vram_total_mb?: number | null;
+  /** `nvidia`, `amd`, ...; absent from older nodes. */
+  vendor?: string | null;
+  /** NVIDIA compute capability (`12.0`); absent when the node does not say. */
+  compute_capability?: string | null;
 }
 
 export type DeployStrategy = "simple" | "complete";

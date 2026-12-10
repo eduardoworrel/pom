@@ -78,7 +78,7 @@ import { DeployProgressModal } from "../components/DeployProgressModal";
 import { trackOf } from "../components/PipelineRail";
 import { fileSourceOn, tensorParallelModelsOf, wholeModelsOf } from "../lib/wholeModels";
 import { evenSplit, isWholeRangeSplit, splitOverMarked, validEnds, wholeRangesOf, type SplitBalance } from "../lib/wholeRanges";
-import { inferenceServicesOf, serviceRunsModel, defaultEngineRunsModel,
+import { inferenceServicesOf, serviceRunsModel, serviceGpus, defaultEngineRunsModel,
   serviceCutsRanges,
   serviceRunsSlices, serviceTakesDraft } from "../lib/inferenceServices";
 import {
@@ -1885,7 +1885,7 @@ export function DeployModel() {
             )}
             </> : (
             <MachinesTab
-              machines={orderedMapMachines}
+              machines={service ? orderedMapMachines.map((machine) => ({ ...machine, gpus: machine.gpus && serviceGpus(service, machine.gpus) })) : orderedMapMachines}
               rows={rows}
               total={wholeTotal}
               ends={wholeTotal == null ? [] : validEnds(wholeTotal, currentPlan?.layer_options?.cuts.map((cut) => cut.end_layer) ?? null)}

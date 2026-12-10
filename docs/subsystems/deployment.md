@@ -424,6 +424,17 @@ folder with its `range` (`plugin_engine::file_is_whole_model`). The deploy surve
 costed evenly per layer (`jobs_apply::folder_layer_options`): the folder has
 no GGUF layout to read.
 
+### 1.6.1.1 GPUs a plugin engine runs on
+
+A plugin service may list `gpu_compute_capabilities` (NVIDIA compute
+capabilities, `"12.0"`). Each node publishes its cards' capability in
+`gpu_ids[].compute_capability` (`gpu_identity.rs`, `nvidia-smi
+--query-gpu=index,uuid,compute_cap`), the deploy survey carries it with the
+vendor in `machines[].gpus`, and the Machines tab offers only the listed
+cards (`serviceGpus`; a card of unknown capability stays). At load the node
+drops the other cards from `gpus`/`gpu_devices`
+(`plugin_engine::compatible_gpus`) and refuses the load when none is left.
+
 ### 1.6.2 Basalt packs
 
 The catalog also lists a single `*.basalt` file (a Basalt engine pack: magic

@@ -282,6 +282,37 @@ pub(crate) fn chosen_gpus(
     (gpus, devices)
 }
 
+/// Keeps only the cards a service runs on (`gpu_compute_capabilities`): a
+/// card whose capability `gpu_ids` gives and the list leaves out is dropped;
+/// one of unknown capability is kept (the plugin checks it again). An empty
+/// list keeps every card.
+pub(crate) fn compatible_gpus(
+    (gpus, devices): (Vec<u32>, Vec<Value>),
+    ids: &[crate::gpu_identity::GpuId],
+    capabilities: &[String],
+) -> (Vec<u32>, Vec<Value>) {
+    if capabilities.is_empty() {
+        return (gpus, devices);
+    }
+    let runs = |index: u32| {
+        ids.iter()
+            .find(|id| id.index == index)
+            .and_then(|id| id.compute_capability.as_ref())
+            .is_none_or(|cap| capabilities.contains(cap))
+    };
+    let gpus = gpus.into_iter().filter(|index| runs(*index)).collect();
+    let devices = devices
+        .into_iter()
+        .filter(|device| {
+            device["index"]
+                .as_u64()
+                .and_then(|index| u32::try_from(index).ok())
+                .is_none_or(runs)
+        })
+        .collect();
+    (gpus, devices)
+}
+
 fn gpus_of(gpus: Vec<crate::sysmon::GpuStat>) -> (Vec<u32>, Vec<Value>) {
     let mut nvidia = Vec::new();
     let mut devices = Vec::new();
@@ -550,6 +581,27 @@ pub(crate) async fn run(
     // fails because of the outside world, and loading costs minutes.
     let listener = crate::infer_server::bind_dual_stack(cfg.inference_port).await?;
     let (gpus, gpu_devices) = chosen_gpus(node_gpus().await, cfg.gpus);
+    // A service that runs only some GPU architectures gets only those cards.
+    let capabilities = match PLUGINS.get() {
+        Some(plugins) => crate::plugin_services::node_services(plugins)
+            .await
+            .into_iter()
+            .find(|service| service.plugin_code == code && service.kind == "inference")
+            .map(|service| service.gpu_compute_capabilities)
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let (gpus, gpu_devices) = compatible_gpus(
+        (gpus, gpu_devices),
+        &crate::gpu_identity::gpu_ids().await,
+        &capabilities,
+    );
+    if !capabilities.is_empty() && gpus.is_empty() && gpu_devices.is_empty() {
+        anyhow::bail!(
+            "no GPU chosen on this machine runs {code}: it needs compute capability {}",
+            capabilities.join(" or ")
+        );
+    }
     // One stage of a split model: a later stage waits here for the earlier
     // stage's machine and keeps the relay to it while it serves.
     let (link, mut relay) = if crate::plugin_stage_link::is_stage(&cfg) {
@@ -2419,6 +2471,29 @@ mod tests {
         // a head without the sessions on could not restore what a prefill machine read: it reads its own prompt
         let _plain = state.loads.acquire("plain").await;
         assert_eq!(picked("plain").await, None);
+    }
+
+    #[test]
+    fn a_service_gets_only_the_gpus_of_its_compute_capabilities() {
+        let ids = vec![
+            crate::gpu_identity::GpuId {
+                index: 0,
+                id: "GPU-a".into(),
+                compute_capability: Some("8.6".into()),
+            },
+            crate::gpu_identity::GpuId {
+                index: 1,
+                id: "GPU-b".into(),
+                compute_capability: Some("12.0".into()),
+            },
+        ];
+        let devices = vec![json!({"index": 0}), json!({"index": 1})];
+        let caps = vec!["12.0".to_string(), "12.1".to_string()];
+        let (gpus, kept) = compatible_gpus((vec![0, 1], devices.clone()), &ids, &caps);
+        assert_eq!(gpus, vec![1]);
+        assert_eq!(kept, vec![json!({"index": 1})]);
+        let (gpus, _) = compatible_gpus((vec![0, 1], devices), &ids, &[]);
+        assert_eq!(gpus, vec![0, 1]);
     }
 
     #[test]

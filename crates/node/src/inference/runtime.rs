@@ -3285,6 +3285,7 @@ mod tests {
         vec![crate::gpu_identity::GpuId {
             index: 0,
             id: "GPU-lease".into(),
+            compute_capability: None,
         }]
     }
 
@@ -3372,6 +3373,7 @@ mod tests {
         vec![crate::gpu_identity::GpuId {
             index: 0,
             id: id.into(),
+            compute_capability: None,
         }]
     }
 
@@ -3434,10 +3436,12 @@ mod tests {
             crate::gpu_identity::GpuId {
                 index: 0,
                 id: "a".into(),
+                compute_capability: None,
             },
             crate::gpu_identity::GpuId {
                 index: 1,
                 id: "b".into(),
+                compute_capability: None,
             },
         ];
         assert_eq!(deployment_cards(None, &ids), vec!["a", "b"]);

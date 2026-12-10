@@ -84,6 +84,13 @@ pub(crate) struct PluginService {
     /// `catalog::describe_basalt`) its engine runs whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub basalt_architectures: Vec<String>,
+    /// Kind `inference`: the NVIDIA compute capabilities its engine runs on
+    /// (`"12.0"`, `"12.1"`). Empty: any GPU. The deploy screen offers only
+    /// the cards whose `gpu_ids` capability is listed (a card whose
+    /// capability is unknown stays offered) and the node hands the engine
+    /// only those (`plugin_engine::chosen_gpus`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gpu_compute_capabilities: Vec<String>,
     /// For a service of kind `inference`: its engine reads images through the
     /// deployment's vision projector (`mmproj_path`), so the deploy screen
     /// offers the projector for it.
@@ -318,6 +325,7 @@ impl PluginService {
             draft_architectures: Vec::new(),
             hf_architectures: Vec::new(),
             basalt_architectures: Vec::new(),
+            gpu_compute_capabilities: Vec::new(),
             vision: false,
             pom_settings: Vec::new(),
             components: Vec::new(),
@@ -764,6 +772,21 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
                 .map(|list| {
                     list.iter()
                         .filter_map(slug)
+                        .take(MAX_ARCHITECTURES)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            gpu_compute_capabilities: entry["gpu_compute_capabilities"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|value| value.as_str())
+                        .filter(|cap| {
+                            !cap.is_empty()
+                                && cap.len() <= 8
+                                && cap.chars().all(|c| c.is_ascii_digit() || c == '.')
+                        })
+                        .map(str::to_owned)
                         .take(MAX_ARCHITECTURES)
                         .collect()
                 })
