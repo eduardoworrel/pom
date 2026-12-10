@@ -53,6 +53,7 @@ plugins do not send them.
    "stream": false,
    "timeout_s": 60,
    "roles": ["admin", "worker", "visitor"],
+   "usage": {"unit": "gpu_ms"},
    "log_input": true}
 ]
 ```
@@ -66,6 +67,7 @@ plugins do not send them.
 | `stream` | `true` lets the answer be `text/event-stream`, relayed as it arrives. |
 | `timeout_s` | 1..600, default 60. The node cancels the upstream call and answers 504. |
 | `roles` | Which roles may call it, a subset of the deployment's own access rules. Default: the same roles that may use the model on `/v1`, visitors included. |
+| `usage` | How the operation is metered, chosen by the engine (Part 2): `{"unit": "gpu_ms"}`, `{"unit": "tokens"}` (input and output tokens, priced apart) or `{"unit": "work", "name": {"en", "pt-BR"}}` (a unit the engine defines: decisions, images, audio seconds...). Default `gpu_ms`. |
 | `log_input` | Whether the request body is kept in the audit (Part 5). Default `true`. Only an operation whose `accept` holds no JSON type (audio, image, video) may set `false`. |
 
 An invalid entry drops that operation only, with a line in the plugin's log
@@ -78,9 +80,9 @@ asks for (`Plugins.tsx`, `install-sandbox-note`). It gains a second note,
 **Routes this plugin registers**, read from the release manifest's
 `engine_operations`: one line per operation with its public path
 (`POST /v1/engines/<code>/<name>`), the media it takes and returns, the
-roles that may call it, and whether its input is kept in the audit. An
+roles that may call it, how it is metered, and whether its input is kept in the audit. An
 update whose manifest adds an operation, widens `roles` or `max_body_kb`, or
-turns `log_input` off is marked as widening, in amber, like a sandbox that
+changes `usage`, or turns `log_input` off is marked as widening, in amber, like a sandbox that
 asks for more. The plugin's card on the Plugins screen lists the same routes
 after install.
 
@@ -159,15 +161,25 @@ gateway uses for generation; a full queue answers 429 with `retry-after`.
 
 ## Part 2 - Metering
 
-The node meters every call in **milliseconds of GPU**, always, whatever any
-billing does:
+**The engine chooses the unit** of each operation in its manifest (`usage`),
+so it is shown at install. Three kinds:
 
-- the plugin reports `x_pom.usage.gpu_ms` in its JSON answer or in the last
-  SSE event (an `x-pom-gpu-ms` response trailer for media answers);
-- the node measures the call's wall time on the serving machine and records
-  `gpu_ms = min(reported, wall_ms)`, and `wall_ms` beside it; a missing
-  report is recorded as `wall_ms` with `gpu_ms_reported: false`, so the plugin
-  can never bill more than the time the call really took.
+| Unit | The plugin reports, in `x_pom.usage` of its JSON answer or last SSE event (an `x-pom-usage` response trailer for media answers) |
+|---|---|
+| `gpu_ms` | `gpu_ms` |
+| `tokens` | `input_tokens`, `output_tokens` |
+| `work` | `work` (a non-negative number of the unit the manifest names) |
+
+What the node always does, whatever the unit:
+
+- measures the call's wall time on the serving machine and records
+  `wall_ms`;
+- records the reported usage; for `gpu_ms` it records
+  `min(reported, wall_ms)`, so a plugin can never bill more GPU time than the
+  call took. Tokens and work cannot be checked by the node: they are recorded
+  as reported, beside `wall_ms`, so an admin can compare them;
+- a missing or malformed report is recorded as `usage_reported: false`, with
+  `wall_ms` only, and is never charged.
 
 Charging is optional and never the core's default:
 
@@ -175,14 +187,16 @@ Charging is optional and never the core's default:
   deployment's access rules and the operation's `roles` let them; nothing is
   charged.
 - **The plugin charges.** With the caller's identity on every call (Plugin
-  side) and the measured usage in the audit, a plugin may run its own
-  billing.
-- **The POM charges.** An admin may set a price per GPU millisecond on the
-  deployment; only then does the visitor credit gate apply, admitting a call
-  whose credit covers `timeout_s` and settling the measured `gpu_ms` after.
+  side) and the recorded usage, a plugin may run its own billing.
+- **The POM charges.** An admin may set a price on the deployment in the
+  operation's unit (per GPU millisecond; per input and per output token; per
+  unit of work). Only then does the visitor credit gate apply: it admits a
+  call whose credit covers a ceiling (`timeout_s` of GPU, or a per-call
+  ceiling the admin sets for tokens and work) and settles the recorded usage
+  after.
 
-The statistics screen shows operations as their own rows, by GPU
-milliseconds.
+The statistics screen shows operations as their own rows, in their unit.
+The install dialog shows each operation's unit.
 
 ## Part 3 - API key scopes
 
@@ -243,7 +257,7 @@ skips it. One record per call, in the same audit pipeline as `/v1`
 
 - **Metadata:** time, request id, key id, caller role, network, gateway
   node, serving node, engine, operation, model, status, `gpu_ms`, `wall_ms`,
-  bytes in and out.
+  bytes in and out, the usage unit and the reported usage.
 - **Request body:** JSON kept whole (it is bounded by `max_body_kb`). Media
   bodies (audio, image, video) are kept as an attachment with their type,
   size and SHA-256, unless the operation declares `log_input: false`; then
@@ -274,7 +288,7 @@ builds.
 | Undeclared paths reached | Only declared operations, validated names. |
 | Active content on the panel's origin | `produce` allowlist, node-set headers, `nosniff`, sandbox CSP. |
 | Any key reaches every engine | Explicit `engine:` scopes; unscoped keys do not open engines. |
-| Unmetered GPU use | GPU milliseconds always measured, bounded by wall time; charging by the plugin or by a deployment price. |
+| Unmetered use | Every call metered in the unit the engine declared, wall time always measured, GPU time bounded by it; charging by the plugin or by a deployment price. |
 | Routes the operator never saw | Operations come from the manifest, shown at install; the running service may only repeat them. |
 | Silent use | Every call audited, bodies included; only media input may be omitted, declared. |
 | Memory exhaustion | Declared body limit enforced while reading, streamed relay, response cap, concurrency per engine. |
