@@ -635,7 +635,11 @@ async fn auto_head(
         if let Some(holder) =
             crate::plugin_session::holder_of(model, key).filter(|head| heads.contains(head))
         {
-            if keeps(&holder, &format!("the conversation {key}"), SESSION_MOVE_LOAD_GAP) {
+            if keeps(
+                &holder,
+                &format!("the conversation {key}"),
+                SESSION_MOVE_LOAD_GAP,
+            ) {
                 return Some(holder);
             }
         }

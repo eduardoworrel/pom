@@ -79,6 +79,11 @@ pub(crate) struct PluginService {
     /// Empty: it runs GGUF files only (`architectures`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hf_architectures: Vec<String>,
+    /// Kind `inference`: the architectures (`general.architecture` of the
+    /// source GGUF) whose Basalt packs (`*.basalt`,
+    /// `catalog::describe_basalt`) its engine runs whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub basalt_architectures: Vec<String>,
     /// For a service of kind `inference`: its engine reads images through the
     /// deployment's vision projector (`mmproj_path`), so the deploy screen
     /// offers the projector for it.
@@ -312,6 +317,7 @@ impl PluginService {
             stage_ranges: Vec::new(),
             draft_architectures: Vec::new(),
             hf_architectures: Vec::new(),
+            basalt_architectures: Vec::new(),
             vision: false,
             pom_settings: Vec::new(),
             components: Vec::new(),
@@ -754,6 +760,15 @@ pub(crate) fn parse_services(plugin_code: &str, answer: &Value) -> Vec<PluginSer
                 .unwrap_or_default(),
             settings: parse_settings(&entry["settings"]),
             hf_architectures: entry["hf_architectures"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(slug)
+                        .take(MAX_ARCHITECTURES)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            basalt_architectures: entry["basalt_architectures"]
                 .as_array()
                 .map(|list| {
                     list.iter()

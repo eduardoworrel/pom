@@ -867,6 +867,8 @@ export interface PluginService {
   draft_architectures?: string[];
   /** Kind `inference`: the Hugging Face `model_type`s whose model folders its engine runs whole. */
   hf_architectures?: string[];
+  /** Kind `inference`: the source GGUF architectures whose Basalt packs (`*.basalt`) its engine runs whole. */
+  basalt_architectures?: string[];
   /** Kind `inference`: the POM deployment settings that apply to its engine. */
   pom_settings?: PomSetting[];
   /** Kind `inference`: its engine reads images through the deployment's vision projector (`mmproj`). */

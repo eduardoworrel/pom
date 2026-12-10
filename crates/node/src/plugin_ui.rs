@@ -1213,7 +1213,8 @@ mod tests {
 
         let mut service = base.clone();
         service["surface"] = json!("service");
-        let parsed = PluginUiManifest::parse("tts", service.clone()).expect("service is resident by default");
+        let parsed = PluginUiManifest::parse("tts", service.clone())
+            .expect("service is resident by default");
         assert!(parsed.surface.is_service());
         let shown = serde_json::to_value(&parsed).unwrap();
         assert_eq!(shown["surface"], "service");

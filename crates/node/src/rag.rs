@@ -1134,6 +1134,7 @@ mod tests {
             stage_ranges: Vec::new(),
             draft_architectures: Vec::new(),
             hf_architectures: Vec::new(),
+            basalt_architectures: Vec::new(),
             vision: false,
             pom_settings: Vec::new(),
             components: Vec::new(),

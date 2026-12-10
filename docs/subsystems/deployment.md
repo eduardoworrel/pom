@@ -424,6 +424,20 @@ folder with its `range` (`plugin_engine::file_is_whole_model`). The deploy surve
 costed evenly per layer (`jobs_apply::folder_layer_options`): the folder has
 no GGUF layout to read.
 
+### 1.6.2 Basalt packs
+
+The catalog also lists a single `*.basalt` file (a Basalt engine pack: magic
+`BASALTMF`, version 2) with `format: "basalt"` (`catalog::scan_basalt_dir`,
+`describe_basalt`), read from the 64 KiB header and the `meta` section alone:
+its `gguf_kv` gives `general.architecture` and `<arch>.block_count`,
+`context_length`, `embedding_length` and `expert_count`. Only a plugin
+service whose `basalt_architectures` names that architecture runs it, whole,
+with the file as `model_path`; the pack carries its own drafter and
+projector, so the apply looks for no MTP sibling. The Deploy screen hides
+packs from llama.cpp and matches them by `basalt_architectures`
+(`serviceRunsModel`); a pack is never sliced and gets no GGUF actions on the
+Models screen.
+
 ## 1.7 Image model components
 
 An image model (a diffusion model, a text encoder and a VAE) is served by

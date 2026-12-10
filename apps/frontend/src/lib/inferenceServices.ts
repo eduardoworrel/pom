@@ -18,6 +18,8 @@ export interface InferenceServiceEntry {
   architectures: string[];
   /** Hugging Face `model_type`s whose folders (safetensors) it runs whole. */
   hfArchitectures: string[];
+  /** Source GGUF architectures whose Basalt packs (`*.basalt`) it runs whole. */
+  basaltArchitectures: string[];
   /** The settings its engine takes (the union of what its machines publish). */
   settings: EngineSetting[];
   /** The POM deployment settings that apply to its engine, as it declares them. */
@@ -59,6 +61,7 @@ export function inferenceServiceCatalog(peers: PeerView[] | undefined): Inferenc
         name: service.name,
         architectures: [],
         hfArchitectures: [],
+        basaltArchitectures: [],
         settings: [],
         pomSettings: [],
         nodeIds: [],
@@ -87,6 +90,9 @@ export function inferenceServiceCatalog(peers: PeerView[] | undefined): Inferenc
       for (const setting of service.pom_settings ?? []) {
         if (!entry.pomSettings.includes(setting)) entry.pomSettings.push(setting);
       }
+      for (const architecture of service.basalt_architectures ?? []) {
+        if (!entry.basaltArchitectures.includes(architecture)) entry.basaltArchitectures.push(architecture);
+      }
       for (const architecture of service.hf_architectures ?? []) {
         if (!entry.hfArchitectures.includes(architecture)) entry.hfArchitectures.push(architecture);
       }
@@ -111,6 +117,7 @@ export function serviceRunsModel(
 ): boolean {
   if (architecture == null) return false;
   if (format === "safetensors") return service.hfArchitectures.includes(architecture);
+  if (format === "basalt") return service.basaltArchitectures.includes(architecture);
   return service.architectures.includes(architecture);
 }
 

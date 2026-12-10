@@ -13,6 +13,7 @@ by the plugin code.
  "version": "<runtime version>", "detail": "<= 190 chars, no secret>",
  "architectures": ["<GGUF general.architecture>", "..."],
  "hf_architectures"?: ["<Hugging Face config.json model_type>", "..."],
+ "basalt_architectures"?: ["<general.architecture of a .basalt pack>", "..."],
  "settings": [{"key", "type": "number|integer|boolean|select", "label": {"en","pt-BR"},
                "description": {"en","pt-BR"}, "min"?, "max"?, "options"?, "placement"?: "pom"}],
  "stages"?: true, "vision"?: true, "logs": true,
@@ -25,7 +26,8 @@ listed and only on machines that publish it. `hf_architectures` opts the
 engine into Hugging Face model folders (`config.json` + `*.safetensors`,
 cataloged with `format: "safetensors"` and `architecture` = the folder's
 `model_type`): `engine.load.model_path` is then the folder. llama.cpp never
-gets a folder. `settings` are the engine's, drawn
+gets a folder. `basalt_architectures` does the same for Basalt packs
+(`*.basalt`, `format: "basalt"`): `model_path` is the pack file. `settings` are the engine's, drawn
 in the inspector and sent back in `engine.load.settings`; `pom_settings` names
 POM settings that apply to this engine's deployments.
 

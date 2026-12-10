@@ -166,6 +166,9 @@ pub struct DiscoveredModel {
     /// folder: `config.json` and its `*.safetensors`), which only a plugin
     /// engine that names the format runs; absent for a GGUF, every other
     /// entry. `architecture` is then the folder's `model_type`.
+    /// `Some("basalt")` for a Basalt pack (one `*.basalt` file), described
+    /// from its `meta` section's `gguf_kv`; only a plugin engine whose
+    /// `basalt_architectures` names its architecture runs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
 }
@@ -1304,7 +1307,8 @@ enum EnrichResult {
 /// Read the header for one item after the fast inventory is already visible.
 fn enrich_model(model: &mut DiscoveredModel) -> EnrichResult {
     if model.format.is_some() {
-        // A Hugging Face folder: described from its config.json at discovery.
+        // A Hugging Face folder or a Basalt pack: described from its
+        // config.json or `meta` section at discovery.
         // Its identity is the folder's own (`current_metadata_identity`), so
         // the catalog sees it as current and does not enrich it again.
         model.metadata_identity = current_metadata_identity(model);
@@ -1551,6 +1555,143 @@ fn find_hf_folders(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     for child in children {
         find_hf_folders(&child, depth + 1, out);
     }
+}
+
+/// Basalt model packs under `dir`: single `*.basalt` files (magic
+/// `BASALTMF`, version 2). Read from the pack's header and its `meta`
+/// section alone (no weight is opened): `gguf_kv` gives the architecture,
+/// layers, context and embedding width as the source GGUF had them.
+fn scan_basalt_dir(dir: &Path, out: &mut Vec<DiscoveredModel>) {
+    let mut files = Vec::new();
+    find_basalt(dir, 0, &mut files);
+    for file in files {
+        let path = file.display().to_string();
+        if out.iter().any(|model| model.path == path) {
+            continue;
+        }
+        if let Some(model) = describe_basalt(dir, &file) {
+            out.push(model);
+        }
+    }
+}
+
+fn find_basalt(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > MAX_WALK_DEPTH {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() && !name.starts_with('.') => {
+                find_basalt(&entry.path(), depth + 1, out)
+            }
+            Ok(_) if name.ends_with(".basalt") => out.push(entry.path()),
+            _ => {}
+        }
+    }
+}
+
+const BASALT_MAGIC: &[u8; 8] = b"BASALTMF";
+const BASALT_VERSION: u32 = 2;
+const BASALT_HEADER_BYTES: usize = 64 << 10;
+const BASALT_ENTRY_BYTES: usize = 128;
+/// The `meta` JSON of a real pack is a few MiB (it lists every tensor).
+const BASALT_META_MAX: u64 = 256 << 20;
+
+/// The `meta` section of a `.basalt` file, parsed. `None` when the file is
+/// not a version 2 pack or the section is missing or unreadable.
+fn read_basalt_meta(file: &Path) -> Option<serde_json::Value> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file).ok()?;
+    let mut head = vec![0u8; BASALT_HEADER_BYTES];
+    f.read_exact(&mut head).ok()?;
+    if &head[..8] != BASALT_MAGIC {
+        return None;
+    }
+    let u32_at = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap());
+    let u64_at = |at: usize| u64::from_le_bytes(head[at..at + 8].try_into().unwrap());
+    if u32_at(8) != BASALT_VERSION {
+        return None;
+    }
+    let count = u32_at(12) as usize;
+    let max = (BASALT_HEADER_BYTES - 64) / BASALT_ENTRY_BYTES;
+    for i in 0..count.min(max) {
+        let at = 64 + i * BASALT_ENTRY_BYTES;
+        let name = &head[at..at + 64];
+        let name = &name[..name.iter().position(|b| *b == 0).unwrap_or(64)];
+        if name != b"meta" {
+            continue;
+        }
+        let (offset, size) = (u64_at(at + 64), u64_at(at + 72));
+        if size > BASALT_META_MAX {
+            return None;
+        }
+        f.seek(SeekFrom::Start(offset)).ok()?;
+        let mut bytes = vec![0u8; size as usize];
+        f.read_exact(&mut bytes).ok()?;
+        return serde_json::from_slice(&bytes).ok();
+    }
+    None
+}
+
+pub(crate) fn describe_basalt(library: &Path, file: &Path) -> Option<DiscoveredModel> {
+    let meta = read_basalt_meta(file)?;
+    let kv = meta.get("gguf_kv")?;
+    let architecture = kv
+        .get("general.architecture")
+        .and_then(|value| value.as_str())?
+        .to_string();
+    let number = |key: &str| {
+        kv.get(format!("{architecture}.{key}"))
+            .and_then(|value| value.as_u64())
+            .and_then(|value| u32::try_from(value).ok())
+    };
+    let name = file
+        .strip_prefix(library)
+        .ok()
+        .filter(|relative| !relative.as_os_str().is_empty())
+        .unwrap_or(file)
+        .display()
+        .to_string();
+    let path = file.display().to_string();
+    let mut model = DiscoveredModel {
+        id: format!("basalt:{path}"),
+        name,
+        source: ModelSource::Folder,
+        source_label: ModelSource::Folder.label(),
+        path,
+        mmproj_path: None,
+        mmproj_candidates: Vec::new(),
+        mmproj_reason: None,
+        identity_names: Vec::new(),
+        size_bytes: std::fs::metadata(file).map(|meta| meta.len()).unwrap_or(0),
+        multipart: false,
+        multipart_parts: Vec::new(),
+        multipart_error: None,
+        metadata_error: None,
+        metadata_identity: None,
+        embedding_length: number("embedding_length"),
+        context_length: number("context_length"),
+        is_moe: number("expert_count").is_some_and(|n| n > 1),
+        total_layers: number("block_count"),
+        architecture: Some(architecture),
+        quant: None,
+        shard_range: None,
+        shard_group: None,
+        sha256: None,
+        model_label: None,
+        pom_id: None,
+        tensor_parallel: false,
+        tp_rank: None,
+        tp_size: None,
+        capabilities: None,
+        format: Some("basalt".into()),
+    };
+    model.metadata_identity = current_metadata_identity(&model);
+    Some(model)
 }
 
 /// The size of the `*.safetensors` under a model folder: at its root or in
@@ -2178,6 +2319,7 @@ pub fn discover_fast(model_dirs: &[PathBuf], shard_dir: &Path) -> Catalog {
             source => scan_gguf_dir(dir, source, &mut models, &mut scanned),
         }
         scan_hf_dir(dir, &mut models);
+        scan_basalt_dir(dir, &mut models);
     }
 
     models.sort_by(|a, b| {
@@ -3632,5 +3774,58 @@ mod part_naming_tests {
         assert_eq!(found[0].architecture.as_deref(), Some("qwen4_exp"));
         assert_eq!(found[0].total_layers, Some(48));
         assert_eq!(found[0].size_bytes, 3000);
+    }
+    fn basalt_pack(meta: &str) -> Vec<u8> {
+        let mut file = vec![0u8; 64 << 10];
+        file[..8].copy_from_slice(b"BASALTMF");
+        file[8..12].copy_from_slice(&2u32.to_le_bytes());
+        file[12..16].copy_from_slice(&1u32.to_le_bytes());
+        file[64..68].copy_from_slice(b"meta");
+        let offset = file.len() as u64;
+        file[128..136].copy_from_slice(&offset.to_le_bytes());
+        file[136..144].copy_from_slice(&(meta.len() as u64).to_le_bytes());
+        file.extend_from_slice(meta.as_bytes());
+        file
+    }
+
+    #[test]
+    fn a_basalt_pack_is_read_from_its_meta_section() {
+        let library = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(library.path().join("packs")).unwrap();
+        let pack = basalt_pack(
+            r#"{"format":"basalt","version":2,"gguf_kv":{"general.architecture":"qwen4exp","qwen4exp.block_count":41,"qwen4exp.context_length":1048576,"qwen4exp.embedding_length":2048,"qwen4exp.expert_count":256}}"#,
+        );
+        std::fs::write(
+            library.path().join("packs/Qwen4-35B-A3B-NVFP4.basalt"),
+            &pack,
+        )
+        .unwrap();
+        std::fs::write(library.path().join("packs/broken.basalt"), b"not a pack").unwrap();
+        let mut found = Vec::new();
+        scan_basalt_dir(library.path(), &mut found);
+        assert_eq!(found.len(), 1);
+        let model = &found[0];
+        assert_eq!(model.format.as_deref(), Some("basalt"));
+        assert_eq!(model.name, "packs/Qwen4-35B-A3B-NVFP4.basalt");
+        assert_eq!(model.architecture.as_deref(), Some("qwen4exp"));
+        assert_eq!(model.total_layers, Some(41));
+        assert_eq!(model.context_length, Some(1048576));
+        assert_eq!(model.embedding_length, Some(2048));
+        assert!(model.is_moe);
+        assert_eq!(model.size_bytes, pack.len() as u64);
+        let mut enriched = found[0].clone();
+        assert!(matches!(enrich_model(&mut enriched), EnrichResult::Ready));
+        assert!(metadata_is_current(&enriched));
+    }
+
+    #[test]
+    fn a_basalt_file_of_another_version_is_skipped() {
+        let library = tempfile::tempdir().unwrap();
+        let mut pack = basalt_pack(r#"{"gguf_kv":{"general.architecture":"gemma4"}}"#);
+        pack[8..12].copy_from_slice(&1u32.to_le_bytes());
+        std::fs::write(library.path().join("old.basalt"), &pack).unwrap();
+        let mut found = Vec::new();
+        scan_basalt_dir(library.path(), &mut found);
+        assert!(found.is_empty());
     }
 }
